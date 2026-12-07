@@ -5,7 +5,7 @@ import type { Track } from '../lib/types'
 import { fmtClockDuration, fmtNum, fmtTime, fmtTimeSec } from '../lib/units'
 import { overlayBeat, overlayValuesAt, videoInSession, type OverlaySource } from '../lib/videoData'
 import { exportVideo, readVideoInfo, type VideoExport, type VideoInfo } from '../lib/videoFile'
-import { drawOverlay, overlayCells, VIDEO_METRICS } from '../lib/videoOverlay'
+import { drawOverlay, overlayCells, VALUE_COLORS, VIDEO_METRICS } from '../lib/videoOverlay'
 import { IconPause, IconPlay } from './icons'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from './ui'
 
@@ -127,6 +127,30 @@ const PLACES: { value: VideoStyle['place']; label: string; at: string }[] = [
   { value: 'bottom', label: 'In basso al centro', at: 'bottom-1.5 left-1/2 -translate-x-1/2' },
   { value: 'bottom-right', label: 'In basso a destra', at: 'bottom-1.5 right-1.5' },
 ]
+
+/** The colour of the numbers, from a few that read well over the sea. */
+function ColorPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="space-y-1">
+      <p className="text-ink-2">Colore dei numeri</p>
+      <div role="radiogroup" aria-label="Colore dei numeri" className="flex flex-wrap gap-3">
+        {VALUE_COLORS.map((c) => (
+          <button
+            key={c.value}
+            type="button"
+            role="radio"
+            aria-checked={value === c.value}
+            aria-label={c.label}
+            title={c.label}
+            onClick={() => onChange(c.value)}
+            className={`size-9 rounded-full border border-black/25 ring-offset-2 ring-offset-surface ${value === c.value ? 'ring-2 ring-ink' : ''}`}
+            style={{ backgroundColor: c.value }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 /** Where the numbers go, picked on a small frame of the video's own shape. */
 function PlacePicker({ value, onChange, aspect }: { value: VideoStyle['place']; onChange: (v: VideoStyle['place']) => void; aspect: number }) {
@@ -417,6 +441,7 @@ function Player({
                 { value: 'text', label: 'Solo testo' },
               ]}
             />
+            <ColorPicker value={style.color ?? VALUE_COLORS[0].value} onChange={(color) => restyle({ color })} />
             <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
               <div className="space-y-1">
                 <p className="text-ink-2">Posizione</p>

@@ -6,8 +6,15 @@ import type { OverlaySource, OverlayValues } from './videoData'
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 const FONT = '"Barlow Condensed", "Helvetica Neue", Helvetica, Arial, sans-serif'
-/** The numbers wear the app's colour. */
-const valueColor = () => getComputedStyle(document.documentElement).getPropertyValue('--accent-btn').trim() || '#c8f31d'
+/** Colours the numbers can wear, bright enough over water and sky; the first is the app's own. */
+export const VALUE_COLORS: { value: string; label: string }[] = [
+  { value: '#ff7a1a', label: 'Arancione' },
+  { value: '#ffffff', label: 'Bianco' },
+  { value: '#ffd60a', label: 'Giallo' },
+  { value: '#b5f23d', label: 'Verde' },
+  { value: '#3fc8ff', label: 'Azzurro' },
+  { value: '#ff4f7b', label: 'Rosa' },
+]
 const LABEL_COLOR = 'rgba(255, 255, 255, 0.78)'
 
 /** The numbers a video can show, in the order they are drawn. */
@@ -160,7 +167,7 @@ export function drawOverlay(ctx: Ctx, w: number, h: number, cells: OverlayCell[]
 
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
-  const value = valueColor()
+  const value = style.color ?? VALUE_COLORS[0].value
   cells.forEach((c, n) => {
     const x = x0 + cellW * (n % cols) + short * 0.03 * k
     const y = y0 + rowH * Math.floor(n / cols)

@@ -19,6 +19,8 @@ export interface VideoStyle {
   size: number
   /** How much of the video shows through the background (0 = none). */
   clear: number
+  /** The numbers' colour; the app's orange when not chosen. */
+  color?: string
 }
 
 export interface Settings {
