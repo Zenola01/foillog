@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSettings, type VideoMetric } from '../lib/settings'
+import { useSettings, type VideoMetric, type VideoStyle } from '../lib/settings'
 import { isCoarsePointer } from '../lib/theme'
 import type { Track } from '../lib/types'
 import { fmtClockDuration, fmtNum, fmtTime, fmtTimeSec } from '../lib/units'
@@ -7,7 +7,7 @@ import { overlayBeat, overlayValuesAt, videoInSession, type OverlaySource } from
 import { exportVideo, readVideoInfo, type VideoExport, type VideoInfo } from '../lib/videoFile'
 import { drawOverlay, overlayCells, VIDEO_METRICS } from '../lib/videoOverlay'
 import { IconPause, IconPlay } from './icons'
-import { btnGhost, btnPrimary, btnSecondary, card } from './ui'
+import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from './ui'
 
 /** How often the slider, the clock and the map follow the video. */
 const FOLLOW_MS = 250
@@ -119,6 +119,35 @@ export function VideoTab({
   )
 }
 
+const PLACES: { value: VideoStyle['place']; label: string; at: string }[] = [
+  { value: 'top-left', label: 'In alto a sinistra', at: 'top-1.5 left-1.5' },
+  { value: 'top', label: 'In alto al centro', at: 'top-1.5 left-1/2 -translate-x-1/2' },
+  { value: 'top-right', label: 'In alto a destra', at: 'top-1.5 right-1.5' },
+  { value: 'bottom-left', label: 'In basso a sinistra', at: 'bottom-1.5 left-1.5' },
+  { value: 'bottom', label: 'In basso al centro', at: 'bottom-1.5 left-1/2 -translate-x-1/2' },
+  { value: 'bottom-right', label: 'In basso a destra', at: 'bottom-1.5 right-1.5' },
+]
+
+/** Where the numbers go, picked on a small frame of the video's own shape. */
+function PlacePicker({ value, onChange, aspect }: { value: VideoStyle['place']; onChange: (v: VideoStyle['place']) => void; aspect: number }) {
+  return (
+    <div role="radiogroup" aria-label="Posizione dei dati" className="relative w-32 rounded-md border border-line bg-surface-2" style={{ aspectRatio: aspect }}>
+      {PLACES.map((p) => (
+        <button
+          key={p.value}
+          type="button"
+          role="radio"
+          aria-checked={value === p.value}
+          aria-label={p.label}
+          title={p.label}
+          onClick={() => onChange(p.value)}
+          className={`absolute h-3.5 w-7 rounded-sm transition-colors ${p.at} ${value === p.value ? 'bg-accent-btn' : 'bg-[var(--axis)] hover:bg-ink-2'}`}
+        />
+      ))}
+    </div>
+  )
+}
+
 function Player({
   file,
   info,
@@ -139,7 +168,8 @@ function Player({
   changeButton: ReactNode
 }) {
   const { settings, update } = useSettings()
-  const { speedUnit: unit, distUnit, videoMetrics: metrics } = settings
+  const { speedUnit: unit, distUnit, videoMetrics: metrics, videoStyle: style } = settings
+  const [styling, setStyling] = useState(false)
   const source = useMemo<OverlaySource>(() => ({ track: tr, windDir }), [tr, windDir])
   const offered = useMemo(() => VIDEO_METRICS.filter((m) => m.available(source)), [source])
   // What was chosen on another session may not exist on this one (no heart rate, say).
@@ -209,7 +239,7 @@ function Player({
         if (c.height !== ch) c.height = ch
         const ctx = c.getContext('2d')!
         ctx.clearRect(0, 0, cw, ch)
-        drawOverlay(ctx, cw, ch, overlayCells(overlayValuesAt(source, ms), shown, unit, distUnit))
+        drawOverlay(ctx, cw, ch, overlayCells(overlayValuesAt(source, ms), shown, unit, distUnit), style)
       }
       if (now - followed >= FOLLOW_MS) {
         followed = now
@@ -220,7 +250,7 @@ function Player({
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [visible, start, source, shown, unit, distUnit])
+  }, [visible, start, source, shown, unit, distUnit, style])
 
   const toggle = () => {
     const v = video.current
@@ -236,7 +266,7 @@ function Player({
     const running = exportVideo(
       file,
       info,
-      (ctx, w, h, s) => drawOverlay(ctx, w, h, overlayCells(overlayValuesAt(source, start + s * 1000), shown, unit, distUnit)),
+      (ctx, w, h, s) => drawOverlay(ctx, w, h, overlayCells(overlayValuesAt(source, start + s * 1000), shown, unit, distUnit), style),
       setMaking,
     )
     job.current = running
@@ -264,6 +294,11 @@ function Player({
   }
   const toggleMetric = (k: VideoMetric) => {
     update({ videoMetrics: metrics.includes(k) ? metrics.filter((x) => x !== k) : [...metrics, k] })
+    setMade(null)
+  }
+  // A video already made no longer matches what is shown.
+  const restyle = (patch: Partial<VideoStyle>) => {
+    update({ videoStyle: { ...style, ...patch } })
     setMade(null)
   }
   const nudge = (ms: number, label: string) => (
@@ -363,6 +398,63 @@ function Player({
                 </button>
               )
             })}
+          </div>
+        )}
+      </div>
+      <div>
+        <button type="button" aria-expanded={styling} className={`${btnGhost} -ml-2.5`} onClick={() => setStyling((s) => !s)}>
+          Aspetto {styling ? '▴' : '▾'}
+        </button>
+        {styling && (
+          <div className="mt-1.5 space-y-3 text-sm">
+            <Segmented
+              label="Stile dei dati"
+              value={style.look}
+              onChange={(look) => restyle({ look })}
+              options={[
+                { value: 'panel', label: 'Pannello' },
+                { value: 'boxes', label: 'Riquadri' },
+                { value: 'text', label: 'Solo testo' },
+              ]}
+            />
+            <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+              <div className="space-y-1">
+                <p className="text-ink-2">Posizione</p>
+                <PlacePicker value={style.place} onChange={(place) => restyle({ place })} aspect={aspect} />
+              </div>
+              <div className="min-w-[12rem] flex-1 space-y-3">
+                <label className="block">
+                  <span className="flex justify-between text-ink-2">
+                    Dimensione <span className="tabular">{fmtNum(style.size * 100, 0)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.1}
+                    value={style.size}
+                    onChange={(e) => restyle({ size: Number(e.target.value) })}
+                    className="w-full accent-[var(--accent-btn)]"
+                  />
+                </label>
+                {style.look !== 'text' && (
+                  <label className="block">
+                    <span className="flex justify-between text-ink-2">
+                      Trasparenza dello sfondo <span className="tabular">{fmtNum(style.clear * 100, 0)}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={0.9}
+                      step={0.05}
+                      value={style.clear}
+                      onChange={(e) => restyle({ clear: Number(e.target.value) })}
+                      className="w-full accent-[var(--accent-btn)]"
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

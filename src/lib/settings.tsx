@@ -9,6 +9,18 @@ export type LiveMetric = 'spd' | 'vmg' | 'twa' | 'crs' | 'dist' | 'foil' | 'hr' 
 /** Numbers that can be written over a video. */
 export type VideoMetric = Exclude<LiveMetric, 'foil'>
 
+/** How the numbers look over a video. */
+export interface VideoStyle {
+  /** One panel, a box for each number, or the numbers alone with a shadow. */
+  look: 'panel' | 'boxes' | 'text'
+  /** Where they go: centred at the top or the bottom, or in a corner (one under the other). */
+  place: 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+  /** Size against the usual one (1). */
+  size: number
+  /** How much of the video shows through the background (0 = none). */
+  clear: number
+}
+
 export interface Settings {
   speedUnit: SpeedUnit
   distUnit: DistUnit
@@ -17,12 +29,15 @@ export interface Settings {
   liveMetrics: LiveMetric[]
   /** The numbers written over a video. */
   videoMetrics: VideoMetric[]
+  videoStyle: VideoStyle
   /** Several riders on one map: whole tracks, or only the trail each one leaves. */
   trailMode: 'full' | 'tail'
   /** Share of the upwind and downwind legs, best first, behind the "best legs" averages (1 = all). */
   topShare: number
   /** Gear list while signed out; signed in, it lives in the profile. */
   gear: GearItem[]
+  /** Under the tracks: the map, or the satellite pictures. */
+  basemap: 'map' | 'satellite'
 }
 
 const KEY = 'foillog.settings'
@@ -33,9 +48,11 @@ const DEFAULTS: Settings = {
   riderName: '',
   liveMetrics: ['spd', 'vmg'],
   videoMetrics: ['spd', 'vmg', 'twa'],
+  videoStyle: { look: 'panel', place: 'bottom', size: 1, clear: 0.26 },
   trailMode: 'full',
   topShare: 0.2,
   gear: [],
+  basemap: 'map',
 }
 
 function load(): Settings {

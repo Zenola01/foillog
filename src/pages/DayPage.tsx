@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { EChart } from '../components/EChart'
 import { LiveInfo } from '../components/LiveInfo'
+import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { RequireAuth } from '../components/RequireAuth'
@@ -11,6 +12,7 @@ import { sharedWind } from '../lib/analysis/wind'
 import { compareSpeedOption } from '../lib/charts'
 import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
+import { useFullscreen } from '../lib/fullscreen'
 import type { LiveRider } from '../lib/liveMetrics'
 import { useSettings, type Settings } from '../lib/settings'
 import type { SessionData } from '../lib/store'
@@ -139,6 +141,7 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
   const t0 = Math.min(...rows.map((r) => Date.parse(r.started_at)))
   const t1 = Math.max(...rows.map((r) => Date.parse(r.ended_at)))
   const replay = useReplay(t0, t1)
+  const stage = useFullscreen()
   // Foil state is not stored in the cloud: recomputed here (one pass per track) for the map and the live numbers.
   const foils = useMemo(
     () => loaded.map((r) => detectFoil(r.data!.track, settings.foilOnKn).foil),
@@ -212,9 +215,11 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
       </ul>
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-5">
-        <div className="space-y-2 lg:sticky lg:top-[4.25rem] lg:self-start">
-          {tracks ? (
-            <div className="map-edge">
+        <MapStage
+          stage={stage}
+          frame="map-edge"
+          map={(full, inset) =>
+            tracks ? (
               <MapView
                 tracks={mapTracks}
                 cursor={cursor}
@@ -222,20 +227,29 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
                 windDir={shared}
                 windByRider={windByRider}
                 overlay={loaded.length > 1 ? <LiveInfo riders={live} cursor={cursor} /> : undefined}
+                fullscreen={full}
+                onFullscreen={stage.toggle}
+                bottomInset={inset}
                 className="size-full"
               />
-            </div>
-          ) : (
-            <div className="map-edge flex items-center justify-center text-ink-2">Carico le tracce…</div>
-          )}
-          <ReplayBar replay={replay} t0={t0} t1={t1} />
-          {loaded.length > 1 && <TrailToggle value={settings.trailMode} onChange={(trailMode) => update({ trailMode })} />}
-          {wind && (
-            <p className="px-1 text-sm text-ink-2">
-              Vento del modello meteo: {fmtSpeed(wind.speed, unit)} {u}, raffiche {fmtSpeed(wind.gust, unit)} {u}, da {compass(wind.dir)}
-            </p>
-          )}
-        </div>
+            ) : (
+              <div className="flex size-full items-center justify-center text-ink-2">Carico le tracce…</div>
+            )
+          }
+          controls={
+            <>
+              <ReplayBar replay={replay} t0={t0} t1={t1} />
+              {loaded.length > 1 && <TrailToggle value={settings.trailMode} onChange={(trailMode) => update({ trailMode })} />}
+            </>
+          }
+          after={
+            wind && (
+              <p className="px-1 text-sm text-ink-2">
+                Vento del modello meteo: {fmtSpeed(wind.speed, unit)} {u}, raffiche {fmtSpeed(wind.gust, unit)} {u}, da {compass(wind.dir)}
+              </p>
+            )
+          }
+        />
 
         <div className="mt-4 space-y-4 lg:mt-0">
           <div className={`${card} overflow-x-auto`}>

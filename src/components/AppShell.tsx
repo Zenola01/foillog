@@ -16,10 +16,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   const active = NAV.findIndex((n) => (n.end ? pathname === n.to : pathname.startsWith(n.to)))
   // A block body: an effect must return nothing or a cleanup function, never scrollTo's result.
   useEffect(() => {
-    window.scrollTo(0, 0)
+    main.current?.scrollTo(0, 0)
   }, [pathname])
+  // The window itself never scrolls; iOS may leave it moved after the keyboard closes, so it goes back.
+  useEffect(() => {
+    const settle = () =>
+      requestAnimationFrame(() => {
+        if (window.scrollY !== 0) window.scrollTo(0, 0)
+      })
+    window.addEventListener('focusout', settle)
+    return () => window.removeEventListener('focusout', settle)
+  }, [])
   return (
-    <div className="flex min-h-dvh flex-col">
+    // The screen is the app's own: the page scrolls inside main, and the bars are part of the layout
+    // rather than fixed to the window, which iOS 26 can leave stuck halfway up the screen.
+    <div className="relative flex h-dvh flex-col overflow-clip">
       <button
         type="button"
         onClick={() => main.current?.focus()}
@@ -28,7 +39,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Vai al contenuto
       </button>
       {/* On a phone the page is the whole screen: only the navigation stays, at the bottom. */}
-      <header className="safe-top sticky top-0 z-30 hidden bg-page md:block">
+      <header className="safe-top z-30 hidden shrink-0 bg-page md:block">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
           <Link to="/" translate="no" className="flex items-center gap-2 font-display text-[21px] font-bold">
             <Logo className="h-7 w-7" />
@@ -50,12 +61,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
       </header>
-      <main ref={main} tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-28 outline-none md:pt-4 md:pb-12">
-        <div key={pathname} className="page-enter">
-          {children}
+      <main ref={main} tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain outline-none">
+        <div className="mx-auto w-full max-w-6xl px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-28 md:pt-4 md:pb-12">
+          <div key={pathname} className="page-enter">
+            {children}
+          </div>
         </div>
       </main>
-      <nav className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30 md:hidden" aria-label="Sezioni">
+      <nav className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30 md:hidden" aria-label="Sezioni">
         <div className="relative grid grid-cols-5 rounded-2xl border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
           {active >= 0 && (
             <span aria-hidden className="slide absolute inset-y-1 left-0 w-1/5 px-1" style={{ transform: `translateX(${active * 100}%)` }}>

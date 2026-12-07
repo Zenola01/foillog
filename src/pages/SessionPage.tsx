@@ -3,9 +3,11 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { BestLegsCard } from '../components/BestLegs'
 import { useConfirm } from '../components/Confirm'
 import { EChart, type Chart } from '../components/EChart'
-import { IconBack, IconEdit, IconTrash, IconX } from '../components/icons'
+import { IconBack, IconEdit, IconTrash } from '../components/icons'
 import { MetricChecks } from '../components/LiveInfo'
+import { HeelTab, Orientation } from '../components/HeelTab'
 import { ManeuversTab } from '../components/Maneuvers'
+import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { bandNote, useVsBest, VsBestSummary, whose, WindSpeedField, type VsBest, type Whose } from '../components/Polars'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
@@ -18,11 +20,12 @@ import { WindDial } from '../components/WindDial'
 import { rangeStats } from '../lib/analysis/analyze'
 import { bestLegs } from '../lib/analysis/bestLegs'
 import { lacksPerf } from '../lib/analysis/scores'
-import { courseOf, DOWNWIND_MIN, UPWIND_MAX } from '../lib/analysis/pointsOfSail'
+import { courseOf, DOWNWIND_MIN, lacksPolar, UPWIND_MAX } from '../lib/analysis/pointsOfSail'
 import { hasHeartRate, indexAtTime } from '../lib/analysis/series'
 import { useAuth } from '../lib/auth'
-import { heartRateOption, histogramOption, orientationOption, polarOption, speedOption, type PolarLine } from '../lib/charts'
+import { heartRateOption, histogramOption, polarOption, speedOption, type PolarLine } from '../lib/charts'
 import { analyzeInWorker } from '../lib/engine'
+import { useFullscreen } from '../lib/fullscreen'
 import { norm360 } from '../lib/geo'
 import { pastOfRecord, pastOfRow, useHistory, type PastSession } from '../lib/history'
 import { useLibrary } from '../lib/library'
@@ -46,7 +49,7 @@ import {
   SPEED_SHORT,
 } from '../lib/units'
 
-type Tab = 'grafici' | 'manovre' | 'andature' | 'bordi' | 'video'
+type Tab = 'grafici' | 'manovre' | 'andature' | 'sbandamento' | 'bordi' | 'video'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'grafici', label: 'Grafici' },
   { id: 'manovre', label: 'Manovre' },
@@ -128,7 +131,8 @@ function LocalSession({ id }: { id: string }) {
           s.tacks !== a.summary.tacks ||
           s.foilTime !== a.summary.foilTime ||
           s.polar === undefined ||
-          lacksPerf(s)
+          lacksPerf(s) ||
+          lacksPolar(s)
         if (changed) void updateSession(r.id, { summary: a.summary, foilOnKn: settings.foilOnKn })
       })
       .catch((e: Error) => alive && setError(e.message))
@@ -248,6 +252,8 @@ export function SessionView({
   const [range, setRange] = useState<[number, number] | null>(null)
   const [selMnv, setSelMnv] = useState<number | null>(null)
   const [tab, setTab] = useState<Tab>('grafici')
+  // Heel gets a tab of its own when the device measures it.
+  const tabs = useMemo(() => (tr.roll ? [...TABS.slice(0, 3), { id: 'sbandamento' as const, label: 'Sbandamento' }, ...TABS.slice(3)] : TABS), [tr.roll])
   // Once opened, the video tab stays mounted: leaving it must not lose the chosen video.
   const videoOpened = useRef(false)
   if (tab === 'video') videoOpened.current = true
@@ -267,34 +273,7 @@ export function SessionView({
   )
   const boardInfo = useMemo(() => boardRows(rider, settings), [rider, settings])
 
-  // The replay over the whole screen. Its column keeps its height meanwhile, so that the page behind
-  // does not move; nothing scrolls under it, and Esc (or leaving the browser's own full screen) closes it.
-  const [full, setFull] = useState(false)
-  const column = useRef<HTMLDivElement>(null)
-  const [held, setHeld] = useState(0)
-  useEffect(() => {
-    if (!full) return
-    const root = document.documentElement
-    root.style.overflow = 'hidden'
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false)
-    const onScreen = () => !document.fullscreenElement && setFull(false)
-    window.addEventListener('keydown', onKey)
-    document.addEventListener('fullscreenchange', onScreen)
-    return () => {
-      root.style.overflow = ''
-      window.removeEventListener('keydown', onKey)
-      document.removeEventListener('fullscreenchange', onScreen)
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-    }
-  }, [full])
-  const toggleFull = () => {
-    if (!full) {
-      setHeld(column.current?.offsetHeight ?? 0)
-      // Where the browser allows it (computers, iPad), its own bars go too; the iPhone has the app's screen.
-      if (document.fullscreenEnabled) void document.documentElement.requestFullscreen().catch(() => {})
-    }
-    setFull(!full)
-  }
+  const stage = useFullscreen()
 
   // Speed chart and its zoom, which doubles as the range selection.
   const chartRef = useRef<Chart | null>(null)
@@ -389,53 +368,53 @@ export function SessionView({
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-5">
-        {/* Map and replay; over the whole screen, the replay alone. */}
-        <div ref={column} className={full ? undefined : 'lg:sticky lg:top-[4.25rem] lg:self-start'} style={full ? { height: held } : undefined}>
-          <div className={full ? 'fixed inset-0 z-40 flex flex-col bg-page' : 'space-y-2'}>
-            <div className={full ? 'map-full relative min-h-0 flex-1' : 'map-hero relative'}>
-              <MapView
-                tracks={mapTracks}
-                cursor={cursor}
-                range={range}
-                segments={tab === 'bordi' ? top?.segments : null}
-                maneuvers={a.maneuvers}
-                stops={stopPoints}
-                selectedManeuver={selMnv}
-                onManeuverClick={(k) => {
-                  pickManeuver(k)
-                  setTab('manovre')
-                }}
-                pin={pin}
-                windDir={wind.dir}
-                speedDomain={domain}
-                trail={settings.trailMode}
-                legend={{ min: sp(domain[0]), max: sp(domain[1]), unit: u }}
-                boardInfo={boardInfo}
-                fullscreen={full}
-                className="size-full"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  if (full) setFull(false)
-                  // Back where it came from; a session opened from a link has nowhere to go back to but the list.
-                  else if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1)
-                  else navigate('/')
-                }}
-                aria-label={full ? 'Esci dallo schermo intero' : 'Indietro'}
-                className="press absolute top-[calc(env(safe-area-inset-top)+0.5rem)] left-2 flex size-10 items-center justify-center rounded-full bg-surface/90 text-ink"
-              >
-                {full ? <IconX width={22} height={22} /> : <IconBack width={22} height={22} />}
-              </button>
-            </div>
-            <div className={full ? 'mx-auto w-full max-w-3xl space-y-2 px-2 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]' : 'space-y-2'}>
+        {/* Map and replay, in the page or over the whole screen. */}
+        <MapStage
+          stage={stage}
+          frame="map-hero"
+          map={(full, inset) => (
+            <MapView
+              tracks={mapTracks}
+              cursor={cursor}
+              range={range}
+              segments={tab === 'bordi' ? top?.segments : null}
+              maneuvers={a.maneuvers}
+              stops={stopPoints}
+              selectedManeuver={selMnv}
+              onManeuverClick={(k) => {
+                pickManeuver(k)
+                setTab('manovre')
+              }}
+              pin={pin}
+              windDir={wind.dir}
+              speedDomain={domain}
+              trail={settings.trailMode}
+              legend={{ min: sp(domain[0]), max: sp(domain[1]), unit: u }}
+              boardInfo={boardInfo}
+              fullscreen={full}
+              onFullscreen={stage.toggle}
+              bottomInset={inset}
+              className="size-full"
+            />
+          )}
+          corner={
+            <button
+              type="button"
+              // Back where it came from; a session opened from a link has nowhere to go back to but the list.
+              onClick={() => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/'))}
+              aria-label="Indietro"
+              className="press absolute top-[calc(env(safe-area-inset-top)+0.5rem)] left-2 flex size-10 items-center justify-center rounded-full bg-surface/90 text-ink"
+            >
+              <IconBack width={22} height={22} />
+            </button>
+          }
+          controls={
+            <>
               <ReplayBar
                 replay={replay}
                 t0={t0}
                 t1={t1}
                 profile={speedLine}
-                full={full}
-                onFull={toggleFull}
                 actions={
                   <button
                     type="button"
@@ -451,25 +430,27 @@ export function SessionView({
                 {dataOpen && <MetricChecks id={dataId} riders={[rider]} omit={['foil']} className="mt-2 border-t border-line px-1 pt-2 font-sans text-sm" />}
               </ReplayBar>
               <TrailToggle value={settings.trailMode} onChange={(trailMode) => updateSettings({ trailMode })} />
-              {!full && (a.maneuvers.length > 0 || a.stops.length > 0) && (
-                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-ink-2">
+            </>
+          }
+          after={
+            (a.maneuvers.length > 0 || a.stops.length > 0) && (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-ink-2">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--good)' }} /> manovra in foil
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--critical)' }} /> manovra toccata o caduta
+                </span>
+                {a.stops.length > 0 && (
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--good)' }} /> manovra in foil
+                    <span className="h-2.5 w-2.5 rounded-md border-2" style={{ borderColor: 'var(--critical)' }} /> caduta o sosta
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--critical)' }} /> manovra toccata o caduta
-                  </span>
-                  {a.stops.length > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="h-2.5 w-2.5 rounded-md border-2" style={{ borderColor: 'var(--critical)' }} /> caduta o sosta
-                    </span>
-                  )}
-                  <span>Tocca un pallino per i dettagli.</span>
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
+                )}
+                <span>Tocca un pallino per i dettagli.</span>
+              </p>
+            )
+          }
+        />
 
         <div className="mt-4 space-y-4 lg:mt-0">
           {/* Header */}
@@ -679,7 +660,7 @@ export function SessionView({
           )}
 
           {/* Tabs */}
-          <SlidingTabs tabs={TABS} value={tab} onChange={setTab} label="Dettagli" />
+          <SlidingTabs tabs={tabs} value={tab} onChange={setTab} label="Dettagli" />
 
           {tab === 'grafici' && (
             <div className="space-y-4">
@@ -692,12 +673,13 @@ export function SessionView({
                 <EChart option={speed.option} height={280} label="Velocità nel tempo" onInit={onSpeedInit} onOption={onSpeedOption} />
               </div>
               <Histogram tr={tr} a={a} unit={unit} colors={colors} />
-              {(tr.roll || tr.pitch) && <Orientation data={data} colors={colors} coarse={coarse} />}
+              {!tr.roll && tr.pitch && <Orientation tr={tr} colors={colors} coarse={coarse} />}
               {hasHeartRate(tr) && <HeartRate data={data} colors={colors} coarse={coarse} />}
             </div>
           )}
 
           {tab === 'manovre' && <ManeuversTab a={a} tr={tr} unit={unit} colors={colors} selected={selMnv} onPick={pickManeuver} onSelect={setSelMnv} />}
+          {tab === 'sbandamento' && <HeelTab heel={a.heel} tr={tr} unit={unit} colors={colors} coarse={coarse} />}
           {tab === 'andature' && (
             <SailTab
               a={a}
@@ -836,17 +818,6 @@ function Histogram({ tr, a, unit, colors }: { tr: SessionData['track']; a: Sessi
       <p className="card-title">Velocità in foil</p>
       <p className="text-xs text-ink-2">Minuti passati in ogni fascia di velocità.</p>
       <EChart option={option} height={220} label="Distribuzione della velocità in foil" />
-    </div>
-  )
-}
-
-function Orientation({ data, colors, coarse }: { data: SessionData; colors: ThemeColors; coarse: boolean }) {
-  const option = useMemo(() => orientationOption(data.track, colors, coarse), [data, colors, coarse])
-  return (
-    <div className={`${card} p-3`}>
-      <p className="card-title">Sbandamento e beccheggio</p>
-      <p className="text-xs text-ink-2">Dall'orientamento registrato dal Vakaros, in gradi.</p>
-      <EChart option={option} height={240} label="Sbandamento e beccheggio nel tempo" />
     </div>
   )
 }

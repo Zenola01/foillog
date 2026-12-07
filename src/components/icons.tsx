@@ -70,16 +70,18 @@ export const IconX = (p: SVGProps<SVGSVGElement>) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 )
-export const IconExpand = (p: SVGProps<SVGSVGElement>) => (
+/** Ten seconds back or forward, the way video players show it. */
+const skip10 = (p: SVGProps<SVGSVGElement>, back: boolean) => (
   <svg {...base(p)}>
-    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+    <path d={back ? 'M12 4.5A8 8 0 1 0 20 12.5' : 'M12 4.5A8 8 0 1 1 4 12.5'} />
+    <path d={back ? 'M14.5 2 12 4.5 14.5 7' : 'M9.5 2 12 4.5 9.5 7'} />
+    <text x="12" y="15.6" fontSize="7.4" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">
+      10
+    </text>
   </svg>
 )
-export const IconShrink = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}>
-    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
-  </svg>
-)
+export const IconBack10 = (p: SVGProps<SVGSVGElement>) => skip10(p, true)
+export const IconForward10 = (p: SVGProps<SVGSVGElement>) => skip10(p, false)
 export const IconTrash = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />

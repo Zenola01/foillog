@@ -3,8 +3,9 @@ import { analyzeTrack } from '../src/lib/analysis/analyze'
 import { bestLegs } from '../src/lib/analysis/bestLegs'
 import { processTrack } from '../src/lib/analysis/clean'
 import { findLegs, findTurns } from '../src/lib/analysis/maneuvers'
+import { lacksPolar, pointsOfSail, POLAR_VERSION } from '../src/lib/analysis/pointsOfSail'
 import { estimateWind, sharedWind } from '../src/lib/analysis/wind'
-import { angDiff, axialDist, bearing, haversine } from '../src/lib/geo'
+import { angDiff, axialDist, bearing, haversine, norm180 } from '../src/lib/geo'
 import { TrackBuilder } from '../src/lib/parsers/trackBuilder'
 import { simulate, type SimLeg } from '../src/lib/sim'
 import { kn, simRaw, simTrack, T0 } from './helpers'
@@ -136,13 +137,38 @@ describe('wind and manoeuvres', () => {
     expect(a.sail?.upwind.P?.angle).toBeCloseTo(55, -1)
     expect(a.polar!.length).toBeGreaterThan(4)
     const up = a.polar!.find((b) => Math.abs(b.twa - 57.5) < 3)
-    expect(kn(up?.speed)).toBeCloseTo(16, 0)
+    // A high percentile of a noisy 16 kn: a little over it, more so without the slow seconds around the turns.
+    expect(kn(up?.speed)).toBeGreaterThan(15.5)
+    expect(kn(up?.speed)).toBeLessThan(17)
     // The summary keeps the same polar, compact, for the best polars over many sessions.
     expect(a.summary.polar).toHaveLength(a.polar!.length)
     const kept = a.summary.polar!.find(([twa]) => twa === up!.twa)!
     expect(kept[1]).toBeCloseTo(up!.speed, 2)
     expect(kept[2]).toBe(Math.round(up!.seconds))
     expect(analyzeTrack(tr, null, { foilOnKn: 7, windOverride: null }).summary.polar === undefined).toBe(false)
+  })
+
+  it('leaves the manoeuvres out of the polar, and a few seconds on either side of them', () => {
+    const legs: SimLeg[] = [
+      { twa: 140, seconds: 60, kn: 20 },
+      { twa: -140, seconds: 60, kn: 20 },
+      { twa: 140, seconds: 60, kn: 20 },
+    ]
+    const tr = simTrack({ windFrom: 270, legs })
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.maneuvers).toHaveLength(2)
+    const raw = findLegs(tr)
+    const seconds = (r: ReturnType<typeof pointsOfSail>) => r.polar.reduce((s, b) => s + b.seconds, 0)
+    const all = seconds(pointsOfSail(tr, a.foil, 270, raw))
+    const kept = seconds(pointsOfSail(tr, a.foil, 270, raw, a.maneuvers))
+    // About 4 s before and 4 s after each of the two jibes.
+    expect(all - kept).toBeGreaterThan(10)
+    expect(all - kept).toBeLessThan(24)
+    // What the analysis keeps is the polar without them, marked as such.
+    expect(a.polar!.reduce((s, b) => s + b.seconds, 0)).toBeCloseTo(kept, 5)
+    expect(a.summary.polarV).toBe(POLAR_VERSION)
+    expect(lacksPolar(a.summary)).toBe(false)
+    expect(lacksPolar({ ...a.summary, polarV: undefined })).toBe(true)
   })
 })
 
@@ -274,5 +300,33 @@ describe('shared wind', () => {
     expect(sharedWind([{ dir: 80, weight: 1 }, { dir: 200, weight: 1 }])).toBeNull()
     expect(sharedWind([{ dir: null, weight: 1 }])).toBeNull()
     expect(sharedWind([{ dir: 82, weight: 0.6 }, { dir: null, weight: 0 }])).toBeCloseTo(82)
+  })
+})
+
+describe('heel', () => {
+  const legs: SimLeg[] = [
+    { twa: 55, seconds: 60, kn: 16 },
+    { twa: -55, seconds: 60, kn: 16 },
+    { twa: 55, seconds: 60, kn: 20 },
+    { twa: -55, seconds: 60, kn: 20 },
+  ]
+  const base = simTrack({ windFrom: 270, legs })
+  const windward = (deg: (i: number) => number) => Float32Array.from(base.t, (_, i) => (norm180(270 - base.crs[i]) > 0 ? deg(i) : -deg(i)))
+
+  it('reads the heel towards the wind on either tack', () => {
+    // Roll is positive with the starboard side down: on starboard tack that is towards the wind.
+    const a = analyzeTrack({ ...base, roll: windward(() => 15) }, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.heel!.sides.up.S!.median).toBeCloseTo(15, 0)
+    expect(a.heel!.sides.up.P!.median).toBeCloseTo(15, 0)
+    expect(a.heel!.usual.up).toBeCloseTo(15, 0)
+    expect(analyzeTrack(base, null, { foilOnKn: 7, windOverride: 270 }).heel).toBeNull()
+  })
+
+  it('gives the VMG at each heel', () => {
+    // Leaning more on the faster legs: the VMG at 20° comes out higher than at 10°.
+    const a = analyzeTrack({ ...base, roll: windward((i) => (base.spd[i] > 9 ? 20 : 10)) }, null, { foilOnKn: 7, windOverride: 270 })
+    const at = (h: number) => a.heel!.steps.up.find((s) => s.heel === h)
+    expect(kn(at(10)?.vmg)).toBeCloseTo(16 * Math.cos((55 * Math.PI) / 180), 0)
+    expect(kn(at(20)?.vmg)).toBeCloseTo(20 * Math.cos((55 * Math.PI) / 180), 0)
   })
 })

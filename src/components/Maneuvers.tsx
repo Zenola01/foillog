@@ -10,6 +10,7 @@ import {
   type RateSource,
 } from '../lib/analysis/maneuverDetail'
 import { maneuverOption, type ManeuverLine } from '../lib/charts'
+import { scrollToTop } from '../lib/scroll'
 import type { SessionData } from '../lib/store'
 import type { ThemeColors } from '../lib/theme'
 import type { Maneuver, SessionAnalysis, Tack } from '../lib/types'
@@ -373,7 +374,7 @@ function Overlay({
                   ? () => {
                       onPick(focus.index)
                       // On a phone the map is up above; on a large screen it stays beside the charts.
-                      if (!window.matchMedia('(min-width: 1024px)').matches) window.scrollTo({ top: 0, behavior: 'smooth' })
+                      if (!window.matchMedia('(min-width: 1024px)').matches) scrollToTop(true)
                     }
                   : undefined
               }

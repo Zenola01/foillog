@@ -1,5 +1,5 @@
 import { hasHeartRate } from './analysis/series'
-import type { VideoMetric } from './settings'
+import type { VideoMetric, VideoStyle } from './settings'
 import { compass, fmtDist, fmtNum, fmtSpeed, SPEED_SHORT, type DistUnit, type SpeedUnit } from './units'
 import type { OverlaySource, OverlayValues } from './videoData'
 
@@ -67,68 +67,112 @@ export function overlayColumns(n: number): number {
  * A value with each digit in a cell of the same width, as this face's digits differ and the numbers
  * would otherwise shake as they change. Returns how wide it came out.
  */
-function drawValue(ctx: Ctx, text: string, x: number, y: number): number {
+function drawValue(ctx: Ctx, text: string, x: number, y: number, put: (s: string, x: number, y: number) => void): number {
   const cell = Math.max(...[...'0123456789'].map((d) => ctx.measureText(d).width))
   let at = x
   for (const ch of text) {
     const width = ctx.measureText(ch).width
     const digit = ch >= '0' && ch <= '9'
-    ctx.fillText(ch, digit ? at + (cell - width) / 2 : at, y)
+    put(ch, digit ? at + (cell - width) / 2 : at, y)
     at += digit ? cell : width
   }
   return at - x
 }
 
-/** The chosen numbers in a band at the bottom of a frame of w×h pixels, sized on its short side. */
-export function drawOverlay(ctx: Ctx, w: number, h: number, cells: OverlayCell[]) {
-  if (!cells.length) return
-  const base = Math.min(w, h)
-  const cols = overlayColumns(cells.length)
-  const rows = Math.ceil(cells.length / cols)
+/** Where the numbers go in a frame of w×h pixels, and how big: worked out apart from the drawing, to be tested. */
+export function overlayBox(w: number, h: number, n: number, style: Pick<VideoStyle, 'place' | 'size'>) {
+  const short = Math.min(w, h)
+  const corner = style.place !== 'top' && style.place !== 'bottom'
+  // Across a band at the top or bottom; one under the other in a corner (two columns when many).
+  const cols = corner ? (n <= 4 ? 1 : 2) : overlayColumns(n)
+  const rows = Math.ceil(n / cols)
+  const margin = short * 0.055
+  let base = short * style.size
   const fullCell = base * 0.31
-  const cellW = Math.min(fullCell, (w - base * 0.07) / cols)
+  // A band never runs off the sides, a corner keeps to under half the frame.
+  let cellW = Math.min(fullCell, ((corner ? w * 0.48 : w) - 2 * margin) / cols)
+  let rowH = base * 0.165 * (rows > 1 ? 0.88 : 1)
+  // Never taller than the frame either: a column of six in a corner of a wide video shrinks to fit.
+  const fit = Math.min(1, (h - 2 * margin) / (rowH * rows))
+  base *= fit
+  cellW *= fit
+  rowH *= fit
   // Narrower cells take slightly smaller numbers, so that value and unit still fit.
-  const k = Math.min(1, (cellW / fullCell) * 1.15)
-  const rowH = base * 0.165 * (rows > 1 ? 0.88 : 1)
+  const k = Math.min(1, (cellW / (fullCell * fit)) * 1.15) * (base / short)
   const panelW = cellW * cols
   const panelH = rowH * rows
-  const x0 = (w - panelW) / 2
-  const y0 = h - panelH - base * 0.055
+  const x0 = style.place.endsWith('left') ? margin : style.place.endsWith('right') ? w - panelW - margin : (w - panelW) / 2
+  const y0 = style.place.startsWith('top') ? margin : h - panelH - margin
+  return { cols, rows, cellW, rowH, panelW, panelH, x0, y0, k, short }
+}
+
+/** The chosen numbers over a frame of w×h pixels, the way the style says, sized on the frame's short side. */
+export function drawOverlay(ctx: Ctx, w: number, h: number, cells: OverlayCell[], style: VideoStyle) {
+  if (!cells.length) return
+  const { cols, rows, cellW, rowH, panelW, panelH, x0, y0, k, short } = overlayBox(w, h, cells.length, style)
+  const unit = short * k
+  const back = `rgba(10, 13, 15, ${(1 - style.clear).toFixed(2)})`
 
   ctx.save()
-  ctx.fillStyle = 'rgba(10, 13, 15, 0.74)'
-  ctx.beginPath()
-  ctx.roundRect(x0, y0, panelW, panelH, base * 0.014)
-  ctx.fill()
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'
-  ctx.lineWidth = Math.max(1, base * 0.002)
-  ctx.beginPath()
-  for (let c = 1; c < cols; c++) {
-    ctx.moveTo(x0 + cellW * c, y0 + rowH * 0.18)
-    ctx.lineTo(x0 + cellW * c, y0 + panelH - rowH * 0.18)
+  if (style.look === 'panel') {
+    ctx.fillStyle = back
+    ctx.beginPath()
+    ctx.roundRect(x0, y0, panelW, panelH, unit * 0.014)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)'
+    ctx.lineWidth = Math.max(1, unit * 0.002)
+    ctx.beginPath()
+    for (let c = 1; c < cols; c++) {
+      ctx.moveTo(x0 + cellW * c, y0 + rowH * 0.18)
+      ctx.lineTo(x0 + cellW * c, y0 + panelH - rowH * 0.18)
+    }
+    for (let r = 1; r < rows; r++) {
+      ctx.moveTo(x0 + unit * 0.025, y0 + rowH * r)
+      ctx.lineTo(x0 + panelW - unit * 0.025, y0 + rowH * r)
+    }
+    ctx.stroke()
+  } else if (style.look === 'boxes') {
+    const gap = unit * 0.012
+    ctx.fillStyle = back
+    cells.forEach((_, n) => {
+      ctx.beginPath()
+      ctx.roundRect(x0 + cellW * (n % cols) + gap / 2, y0 + rowH * Math.floor(n / cols) + gap / 2, cellW - gap, rowH - gap, unit * 0.014)
+      ctx.fill()
+    })
+  } else {
+    // No background: a thin dark edge with a soft shadow keeps the numbers readable over sky, foam and water.
+    ctx.shadowBlur = unit * 0.014
+    ctx.shadowOffsetY = unit * 0.003
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'
+    ctx.lineWidth = unit * 0.007
+    ctx.lineJoin = 'round'
   }
-  for (let r = 1; r < rows; r++) {
-    ctx.moveTo(x0 + base * 0.025, y0 + rowH * r)
-    ctx.lineTo(x0 + panelW - base * 0.025, y0 + rowH * r)
+  const outline = style.look === 'text'
+  /** Writes `s`; without a background, over its dark edge, which alone casts the shadow. */
+  const put = (s: string, x: number, y: number) => {
+    if (outline) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.7)'
+      ctx.strokeText(s, x, y)
+      ctx.shadowColor = 'transparent'
+    }
+    ctx.fillText(s, x, y)
   }
-  ctx.stroke()
 
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
   const value = valueColor()
   cells.forEach((c, n) => {
-    const x = x0 + cellW * (n % cols) + base * 0.03 * k
+    const x = x0 + cellW * (n % cols) + short * 0.03 * k
     const y = y0 + rowH * Math.floor(n / cols)
     ctx.fillStyle = LABEL_COLOR
-    ctx.font = `600 ${base * 0.034 * k}px ${FONT}`
-    ctx.fillText(c.label, x, y + rowH * 0.3)
+    ctx.font = `600 ${unit * 0.034}px ${FONT}`
+    put(c.label, x, y + rowH * 0.3)
     ctx.fillStyle = value
-    ctx.font = `700 ${base * 0.09 * k}px ${FONT}`
-    const valueW = drawValue(ctx, c.value, x, y + rowH * 0.84)
+    ctx.font = `700 ${unit * 0.09}px ${FONT}`
+    const valueW = drawValue(ctx, c.value, x, y + rowH * 0.84, put)
     ctx.fillStyle = LABEL_COLOR
-    ctx.font = `500 ${base * 0.032 * k}px ${FONT}`
-    ctx.fillText(c.note, x + valueW + base * 0.008, y + rowH * 0.84)
+    ctx.font = `500 ${unit * 0.032}px ${FONT}`
+    put(c.note, x + valueW + unit * 0.008, y + rowH * 0.84)
   })
   ctx.restore()
 }

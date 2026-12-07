@@ -3,7 +3,7 @@ import type { VideoMetric } from '../src/lib/settings'
 import type { Track } from '../src/lib/types'
 import { exportSize } from '../src/lib/videoFile'
 import { overlayValuesAt, parseCreationDate, valuesAt as readValues, videoInSession, videoStart, WHOLE_SECOND_SHIFT_MS } from '../src/lib/videoData'
-import { overlayCells, overlayColumns, VIDEO_METRICS } from '../src/lib/videoOverlay'
+import { overlayBox, overlayCells, overlayColumns, VIDEO_METRICS } from '../src/lib/videoOverlay'
 
 const T0 = Date.UTC(2026, 10, 5, 13, 0, 0)
 
@@ -187,5 +187,42 @@ describe('size of the exported video', () => {
     expect(exportSize(3840, 2160)).toEqual([1920, 1080])
     expect(exportSize(1280, 720)).toEqual([1280, 720])
     expect(exportSize(1081, 1921).every((v) => v % 2 === 0)).toBe(true)
+  })
+})
+
+describe('where the numbers go over a video', () => {
+  const W = 1920
+  const H = 1080
+
+  it('puts a band at the bottom or the top, centred', () => {
+    const b = overlayBox(W, H, 3, { place: 'bottom', size: 1 })
+    expect(b.cols).toBe(3)
+    expect(b.x0 + b.panelW / 2).toBeCloseTo(W / 2, 5)
+    expect(b.y0 + b.panelH).toBeLessThan(H)
+    expect(b.y0).toBeGreaterThan(H / 2)
+    expect(overlayBox(W, H, 3, { place: 'top', size: 1 }).y0).toBeLessThan(H / 4)
+  })
+
+  it('puts them one under the other in a corner', () => {
+    const left = overlayBox(W, H, 3, { place: 'top-left', size: 1 })
+    expect(left.cols).toBe(1)
+    expect(left.rows).toBe(3)
+    expect(left.x0).toBeLessThan(W / 10)
+    const right = overlayBox(W, H, 3, { place: 'bottom-right', size: 1 })
+    expect(right.x0 + right.panelW).toBeGreaterThan(W * 0.9)
+    expect(right.y0 + right.panelH).toBeGreaterThan(H * 0.9)
+  })
+
+  it('grows and shrinks with the size, and never leaves the frame', () => {
+    const small = overlayBox(W, H, 2, { place: 'bottom', size: 0.6 })
+    const big = overlayBox(W, H, 2, { place: 'bottom', size: 1.5 })
+    expect(big.rowH).toBeGreaterThan(small.rowH * 2)
+    for (const place of ['top-left', 'bottom-right', 'top', 'bottom'] as const) {
+      const b = overlayBox(W, H, 7, { place, size: 1.6 })
+      expect(b.x0).toBeGreaterThanOrEqual(0)
+      expect(b.y0).toBeGreaterThanOrEqual(0)
+      expect(b.x0 + b.panelW).toBeLessThanOrEqual(W)
+      expect(b.y0 + b.panelH).toBeLessThanOrEqual(H)
+    }
   })
 })

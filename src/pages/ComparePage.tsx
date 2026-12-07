@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { BestLegsCompare } from '../components/BestLegs'
 import { EChart } from '../components/EChart'
 import { LiveInfo } from '../components/LiveInfo'
+import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { TrackThumb } from '../components/TrackThumb'
@@ -13,6 +14,7 @@ import { polarOption } from '../lib/charts'
 import { useAuth } from '../lib/auth'
 import { asRecord, feed, getSession, loadTrack } from '../lib/cloud'
 import { analyzeInWorker } from '../lib/engine'
+import { useFullscreen } from '../lib/fullscreen'
 import { useLibrary } from '../lib/library'
 import type { LiveRider } from '../lib/liveMetrics'
 import { useSettings, type Settings } from '../lib/settings'
@@ -273,6 +275,7 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
   const clockStart = Math.min(...series.map((s) => s.a.summary.start))
   const clockEnd = Math.max(...series.map((s) => s.a.summary.end))
   const replay = useReplay(clockStart, clockEnd)
+  const stage = useFullscreen()
 
   const mapTracks = useMemo<MapTrack[]>(
     () => series.map((s) => ({ id: s.rec.id, track: s.data.track, foil: s.a.foil, color: s.color, label: s.name })),
@@ -332,8 +335,10 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
       </ul>
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-5">
-        <div className="space-y-2 lg:sticky lg:top-[4.25rem] lg:self-start">
-          <div className="map-edge">
+        <MapStage
+          stage={stage}
+          frame="map-edge"
+          map={(full, inset) => (
             <MapView
               tracks={mapTracks}
               cursor={cursor}
@@ -341,12 +346,19 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
               windDir={wind}
               windByRider={windByRider}
               overlay={<LiveInfo riders={riders} cursor={cursor} />}
+              fullscreen={full}
+              onFullscreen={stage.toggle}
+              bottomInset={inset}
               className="size-full"
             />
-          </div>
-          <ReplayBar replay={replay} t0={clockStart} t1={clockEnd} />
-          <TrailToggle value={settings.trailMode} onChange={(trailMode) => update({ trailMode })} />
-        </div>
+          )}
+          controls={
+            <>
+              <ReplayBar replay={replay} t0={clockStart} t1={clockEnd} />
+              <TrailToggle value={settings.trailMode} onChange={(trailMode) => update({ trailMode })} />
+            </>
+          }
+        />
 
         <div className="mt-4 space-y-4 lg:mt-0">
           <CompareTable series={series} settings={settings} />

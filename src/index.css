@@ -114,9 +114,23 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The window never scrolls: the page scrolls inside the app's main area (AppShell). */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Not scroll containers at all: a focused field cannot shift the page, and the menu bar with it. */
+body,
+#root {
+  overflow: clip;
+}
+
 body {
   font-family: var(--font-sans);
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
 }
 
 button,
@@ -195,6 +209,44 @@ thead th {
 .map-hero .maplibregl-ctrl-top-right,
 .map-full .maplibregl-ctrl-top-right {
   top: env(safe-area-inset-top);
+}
+/* Over the whole screen, turned sideways too: clear of the notch and of the panel over the bottom. */
+.map-full .maplibregl-ctrl-top-right,
+.map-full .maplibregl-ctrl-bottom-right {
+  right: env(safe-area-inset-right);
+}
+.map-full .map-corner {
+  left: max(0.5rem, env(safe-area-inset-left));
+}
+.map-view .maplibregl-ctrl-bottom-right,
+.map-view .maplibregl-ctrl-bottom-left {
+  bottom: var(--map-inset, 0px);
+}
+/* Over the whole screen the replay floats over the map's bottom: upright, one thing under the other;
+   turned sideways, side by side, so that the map keeps most of the screen. */
+.stage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.stage-controls > .replay-bar {
+  flex: 1 1 340px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.stage-controls > [role="radiogroup"] {
+  flex: 0 0 auto;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+/* The map's own buttons (satellite, whole screen) look like its zoom. */
+.maplibregl-ctrl-group button.fl-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+.maplibregl-ctrl-group button.fl-btn[aria-pressed="true"] {
+  color: var(--accent-text);
 }
 .map-edge {
   margin-inline: -1rem;

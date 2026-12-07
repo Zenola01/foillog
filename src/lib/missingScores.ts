@@ -1,5 +1,6 @@
 import { createStore, get, set, type UseStore } from 'idb-keyval'
 import { useEffect, useState } from 'react'
+import { lacksPolar } from './analysis/pointsOfSail'
 import { lacksPerf, perfKey } from './analysis/scores'
 import { loadTrack, updateSession, type CloudSession } from './cloud'
 import { analyzeInWorker } from './engine'
@@ -12,15 +13,18 @@ import type { SessionPerf, SessionSummary } from './types'
 const tried = new Set<string>()
 
 /**
- * Sessions analysed before scores were kept get them now, one at a time and out of sight, so that
- * nobody has to open each one: your own in the crew (`rows`) and those kept on this device (`local`).
+ * Sessions analysed before scores were kept, or before the polar left the manoeuvres out, are
+ * analysed again now, one at a time and out of sight, so that nobody has to open each one: your own
+ * in the crew (`rows`) and those kept on this device (`local`).
  */
 export function useMissingScores(rows: CloudSession[] | null, local: SessionRecord[], onCrewSummary: (id: string, summary: SessionSummary) => void) {
   const { foilOnKn } = useSettings().settings
   const { updateSession: updateLocal, mirror } = useLibrary()
   useEffect(() => {
-    const crew = (rows ?? []).filter((r) => lacksPerf(r.summary) && !tried.has(r.id))
-    const device = local.filter((s) => lacksPerf(s.summary) && !tried.has(s.id))
+    // Older polars are brought up to date the same way: the best polars come from the summaries.
+    const old = (s: SessionSummary) => lacksPerf(s) || lacksPolar(s)
+    const crew = (rows ?? []).filter((r) => old(r.summary) && !tried.has(r.id))
+    const device = local.filter((s) => old(s.summary) && !tried.has(s.id))
     if (!crew.length && !device.length) return
     for (const s of [...crew, ...device]) tried.add(s.id)
     void (async () => {

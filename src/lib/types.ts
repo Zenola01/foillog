@@ -1,6 +1,8 @@
 // Shared data types. Internal units: time in Unix ms, speed in m/s,
 // distance in metres, angles in degrees (true north, clockwise).
 
+import type { HeelAnalysis } from './analysis/heel'
+
 export type SourceFormat = 'gpx' | 'vkx' | 'csv'
 
 /** Columnar track exactly as read from a file. NaN marks a missing value. */
@@ -254,6 +256,8 @@ export interface SessionSummary {
    * sessions analysed before it was kept; null without a wind direction.
    */
   polar?: PolarPoint[] | null
+  /** How the polar was worked out (POLAR_VERSION): older ones are worked out again by their owner. */
+  polarV?: number
   /**
    * What the scores come from, kept instead of the scores so that their scale can change without
    * analysing anything again. Missing or older on sessions analysed before; null without a wind direction.
@@ -283,6 +287,8 @@ export interface SessionAnalysis {
   vmg: Float32Array | null
   sail: SailStats | null
   polar: PolarBin[] | null
+  /** Heel on the steady legs, when the device measures it and the wind is known. */
+  heel: HeelAnalysis | null
 }
 
 export interface AnalysisOptions {

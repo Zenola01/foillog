@@ -1,9 +1,20 @@
 import { norm180, RAD } from '../geo'
-import type { PolarBin, SailStats, SideStats, SpeedRecord, Tack, Track } from '../types'
+import type { PolarBin, SailStats, SessionSummary, SideStats, SpeedRecord, Tack, Track } from '../types'
 import { movingAverage, pointWeights, segmentIds, weightedPercentile } from './series'
 
 const POLAR_BIN = 5
 const POLAR_MIN_SECONDS = 5
+/**
+ * Kept out of the statistics and the polar on either side of a manoeuvre (ms): bearing away into a
+ * jibe or heading up out of a tack still looks like a steady leg, but it is part of the turn.
+ */
+const AWAY_FROM_TURNS_MS = 4000
+
+/** How the polar is worked out; a summary with an older one gets it worked out again. */
+export const POLAR_VERSION = 2
+
+/** A summary whose polar was worked out the older way, with the moments around the manoeuvres in it. */
+export const lacksPolar = (s: SessionSummary) => s.windDir != null && s.polarV !== POLAR_VERSION
 
 /**
  * Points of sail by |TWA|: upwind under UPWIND_MAX, downwind over DOWNWIND_MIN, a reach in between.
@@ -26,14 +37,22 @@ export interface SailResult {
   vmg: Float32Array
   stats: SailStats
   polar: PolarBin[]
+  /** The moments the statistics and the polar use: on a steady leg, on the foil, away from the manoeuvres. */
+  steady: Uint8Array
 }
 
 /**
  * True wind angle (positive = starboard tack) and VMG for each point, plus per-tack statistics
- * and the polar. Statistics use only steady legs on the foil: through a tack the bow briefly
- * points into the wind at speed, which would inflate both VMG and the polar.
+ * and the polar. Statistics use only steady legs on the foil, away from the manoeuvres: through a
+ * tack the bow briefly points into the wind at speed, which would inflate both VMG and the polar.
  */
-export function pointsOfSail(tr: Track, foil: Uint8Array, windDir: number, legs: { i0: number; i1: number }[]): SailResult {
+export function pointsOfSail(
+  tr: Track,
+  foil: Uint8Array,
+  windDir: number,
+  legs: { i0: number; i1: number }[],
+  maneuvers: { i0: number; i1: number }[] = [],
+): SailResult {
   const { spd, crs } = tr
   const n = spd.length
   const twa = new Float32Array(n)
@@ -45,6 +64,12 @@ export function pointsOfSail(tr: Track, foil: Uint8Array, windDir: number, legs:
   const w = pointWeights(tr)
   const steady = new Uint8Array(n)
   for (const l of legs) for (let i = l.i0; i <= l.i1; i++) if (foil[i]) steady[i] = 1
+  for (const m of maneuvers) {
+    const from = tr.t[m.i0] - AWAY_FROM_TURNS_MS
+    const to = tr.t[m.i1] + AWAY_FROM_TURNS_MS
+    for (let i = m.i0; i >= 0 && tr.t[i] >= from; i--) steady[i] = 0
+    for (let i = m.i0; i < n && tr.t[i] <= to; i++) steady[i] = 0
+  }
   // Smoothed speed for the polar: its 90th percentile would otherwise pick up GPS noise.
   const s3 = movingAverage(tr, spd, 1500)
 
@@ -88,7 +113,7 @@ export function pointsOfSail(tr: Track, foil: Uint8Array, windDir: number, legs:
     if (seconds < POLAR_MIN_SECONDS) continue
     polar.push({ twa: b * POLAR_BIN - 180 + POLAR_BIN / 2, speed: weightedPercentile(pairs, 0.9), seconds })
   }
-  return { twa, vmg, stats, polar }
+  return { twa, vmg, stats, polar, steady }
 }
 
 /** Best 10 s average VMG within a leg, upwind (sign 1) or downwind (sign -1, returned as a positive number). */

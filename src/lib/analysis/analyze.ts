@@ -12,8 +12,9 @@ import type {
   WindEstimate,
 } from '../types'
 import { detectFoil } from './foil'
+import { heelAnalysis } from './heel'
 import { findLegs, findManeuvers, findStops, findTurns, tackOf, type RawLeg } from './maneuvers'
-import { pointsOfSail } from './pointsOfSail'
+import { pointsOfSail, POLAR_VERSION } from './pointsOfSail'
 import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
 import { bestDistanceWindow, bestNTimeWindows, bestTimeWindow } from './speed'
@@ -47,7 +48,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
   const W = wind.dir
   const maneuvers = W != null ? findManeuvers(tr, rawLegs, turns, foil, W) : []
   const stops = findStops(tr, foil, maneuvers)
-  const sail = W != null ? pointsOfSail(tr, foil, W, rawLegs) : null
+  const sail = W != null ? pointsOfSail(tr, foil, W, rawLegs, maneuvers) : null
   const legs = rawLegs.map((l) => describeLeg(tr, l, foil, W))
 
   // Totals.
@@ -125,6 +126,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     avgHr: hrN ? hrSum / hrN : null,
     maxHr: hrN ? hrMax : null,
     polar: sail ? sail.polar.map((b): PolarPoint => [b.twa, Math.round(b.speed * 100) / 100, Math.round(b.seconds)]) : null,
+    polarV: POLAR_VERSION,
     perf: W != null ? sessionPerf(legs, maneuvers) : null,
     center: [sLat / n, sLon / n],
     bbox: [minLat, minLon, maxLat, maxLon],
@@ -145,6 +147,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     vmg: sail?.vmg ?? null,
     sail: st ?? null,
     polar: sail?.polar ?? null,
+    heel: sail ? heelAnalysis(tr, sail.steady, sail.twa, sail.vmg) : null,
   }
 }
 

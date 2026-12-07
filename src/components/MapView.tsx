@@ -1,11 +1,11 @@
-import { GeoJSONSource, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
+import { GeoJSONSource, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type IControl, type StyleSpecification } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Feature, FeatureCollection } from 'geojson'
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { indexAtTime } from '../lib/analysis/series'
 import { alpha, mix } from '../lib/charts'
 import { EARTH_RADIUS, RAD } from '../lib/geo'
-import type { Settings } from '../lib/settings'
+import { useSettings, type Settings } from '../lib/settings'
 import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
 import type { Maneuver, Track } from '../lib/types'
 import { compass } from '../lib/units'
@@ -14,9 +14,69 @@ import { Segmented } from './ui'
 // MapLibre 6 looks for its worker next to its own module, which no longer exists once bundled.
 setWorkerUrl(workerUrl)
 
+/**
+ * Satellite pictures: Esri World Imagery, free with its credit for a project like this one (no fee, no
+ * adverts, well under a million tiles a month).
+ */
+const SATELLITE: StyleSpecification = {
+  version: 8,
+  sources: {
+    satellite: {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19,
+      attribution: 'Immagini © Esri, Maxar, Earthstar Geographics e la comunità GIS',
+    },
+  },
+  layers: [{ id: 'satellite', type: 'raster', source: 'satellite' }],
+}
+
 const STYLES = {
   light: 'https://tiles.openfreemap.org/styles/positron',
   dark: 'https://tiles.openfreemap.org/styles/dark',
+  satellite: SATELLITE,
+}
+type StyleKey = keyof typeof STYLES
+const styleKey = (dark: boolean, satellite: boolean): StyleKey => (satellite ? 'satellite' : dark ? 'dark' : 'light')
+
+const ICON = (paths: string) =>
+  `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+const ICONS = {
+  layers: ICON('<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/>'),
+  expand: ICON('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  shrink: ICON('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
+}
+
+/** Buttons of our own among the map's controls, under the zoom: they keep its look and place. */
+class MapButtons implements IControl {
+  private box = document.createElement('div')
+  private buttons = new Map<string, HTMLButtonElement>()
+  constructor() {
+    this.box.className = 'maplibregl-ctrl maplibregl-ctrl-group'
+  }
+  add(id: string, onClick: () => void) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'fl-btn'
+    b.addEventListener('click', onClick)
+    this.box.appendChild(b)
+    this.buttons.set(id, b)
+  }
+  set(id: string, label: string, icon: keyof typeof ICONS, pressed?: boolean) {
+    const b = this.buttons.get(id)
+    if (!b) return
+    b.title = label
+    b.setAttribute('aria-label', label)
+    if (pressed != null) b.setAttribute('aria-pressed', String(pressed))
+    b.innerHTML = ICONS[icon]
+  }
+  onAdd() {
+    return this.box
+  }
+  onRemove() {
+    this.box.remove()
+  }
 }
 
 export interface MapTrack {
@@ -64,6 +124,10 @@ interface Props {
   boardInfo?: (i: number) => BoardRow[]
   /** Over the whole screen: one finger moves the map, as there is no page to scroll past. */
   fullscreen?: boolean
+  /** With it, a button on the map goes in and out of the whole screen. */
+  onFullscreen?: () => void
+  /** Height (px) covered at the bottom by a panel over the map: the tracks are fitted above it, the credits moved up. */
+  bottomInset?: number
   className?: string
 }
 
@@ -325,14 +389,26 @@ function MapViewImpl(props: Props) {
   // Only the trail, while the replay runs: nothing else on the water.
   const tailAlone = trail === 'tail' && replaying && !range && !segments?.length
   const { dark, colors } = useTheme()
+  const { settings, update } = useSettings()
+  const satellite = settings.basemap === 'satellite'
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [styleGen, setStyleGen] = useState(0)
   /** False while a style is loading: sources and layers cannot be touched then. */
   const styleReady = useRef(false)
-  const styleUrl = useRef(dark ? STYLES.dark : STYLES.light)
+  const shownStyle = useRef(styleKey(dark, satellite))
   const clickRef = useRef(onManeuverClick)
   clickRef.current = onManeuverClick
+  const buttons = useRef<MapButtons | null>(null)
+  // The map's buttons are made once: they call whatever is current.
+  const toggleSatellite = useRef(() => {})
+  toggleSatellite.current = () => update({ basemap: satellite ? 'map' : 'satellite' })
+  const fullRef = useRef(props.onFullscreen)
+  fullRef.current = props.onFullscreen
+  const inset = useRef(0)
+  inset.current = props.bottomInset ?? 0
+  /** Room around the tracks when they are fitted to the map, above any panel over its bottom. */
+  const fitPadding = () => ({ top: 36, right: 36, left: 36, bottom: 36 + inset.current })
   const cursorMarkers = useRef<(Boat | null)[]>([])
   const pinMarker = useRef<Marker | null>(null)
 
@@ -355,7 +431,7 @@ function MapViewImpl(props: Props) {
     const coarse = isCoarsePointer()
     const map = new MapLibreMap({
       container: box.current!,
-      style: styleUrl.current,
+      style: STYLES[shownStyle.current],
       bounds: bounds.isEmpty() ? undefined : bounds,
       fitBoundsOptions: { padding: 36 },
       attributionControl: { compact: true },
@@ -374,6 +450,11 @@ function MapViewImpl(props: Props) {
     })
     map.touchZoomRotate.disableRotation()
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    const own = new MapButtons()
+    own.add('basemap', () => toggleSatellite.current())
+    if (fullRef.current) own.add('full', () => fullRef.current?.())
+    map.addControl(own, 'top-right')
+    buttons.current = own
     // Folded into its button from the start, as it is after the first drag: the numbers on the map stay readable.
     map.once('load', () => box.current?.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'))
     map.on('style.load', () => {
@@ -396,24 +477,30 @@ function MapViewImpl(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Light/dark basemap. A full style swap drops our layers; style.load re-adds them.
+  // Light, dark or satellite basemap. A full style swap drops our layers; style.load re-adds them.
   useEffect(() => {
-    const url = dark ? STYLES.dark : STYLES.light
-    if (url === styleUrl.current) return
-    styleUrl.current = url
+    const key = styleKey(dark, satellite)
+    if (key === shownStyle.current) return
+    shownStyle.current = key
     styleReady.current = false
-    mapRef.current?.setStyle(url, { diff: false })
-  }, [dark])
+    mapRef.current?.setStyle(STYLES[key], { diff: false })
+  }, [dark, satellite])
+
+  useEffect(() => {
+    buttons.current?.set('basemap', satellite ? 'Torna alla mappa' : 'Vista satellitare', 'layers', satellite)
+    buttons.current?.set('full', fullscreen ? 'Esci dallo schermo intero' : 'Mappa a schermo intero', fullscreen ? 'shrink' : 'expand')
+  }, [satellite, fullscreen])
 
   // Fit to the tracks when the set of tracks changes.
   const trackKey = tracks.map((t) => t.id).join(',')
   useEffect(() => {
     const map = mapRef.current
-    if (map && !bounds.isEmpty()) map.fitBounds(bounds, { padding: 36, animate: false })
+    if (map && !bounds.isEmpty()) map.fitBounds(bounds, { padding: fitPadding(), animate: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackKey])
 
-  // Into the whole screen and back: gestures as fits the size, and the tracks fitted again to it.
+  // Into the whole screen and back: gestures as fits the size, and the tracks fitted again to it once
+  // the panel over the bottom has been measured (next frame).
   const wasFull = useRef(fullscreen)
   useEffect(() => {
     const map = mapRef.current
@@ -423,8 +510,30 @@ function MapViewImpl(props: Props) {
       if (fullscreen) map.cooperativeGestures.disable()
       else map.cooperativeGestures.enable()
     }
-    map.resize()
-    if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 36, animate: false })
+    const id = requestAnimationFrame(() => {
+      map.resize()
+      if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: fitPadding(), animate: false })
+    })
+    return () => cancelAnimationFrame(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullscreen, bounds])
+
+  // Over the whole screen, turned sideways or back (or the browser's own full screen): the tracks are
+  // fitted again to the new shape once it has settled.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !fullscreen || bounds.isEmpty()) return
+    let timer = 0
+    const refit = () => {
+      clearTimeout(timer)
+      timer = window.setTimeout(() => map.fitBounds(bounds, { padding: fitPadding(), animate: false }), 250)
+    }
+    window.addEventListener('resize', refit)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('resize', refit)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullscreen, bounds])
 
   useEffect(() => {
@@ -436,7 +545,8 @@ function MapViewImpl(props: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleReady.current) return
-    const img = windArrowImage(colors.ink2)
+    // White over the pictures of the sea, which are dark whatever the theme.
+    const img = windArrowImage(satellite ? '#ffffff' : colors.ink2)
     if (map.hasImage('fl-wind-arrow')) map.updateImage('fl-wind-arrow', img)
     else map.addImage('fl-wind-arrow', img, { pixelRatio: 2 })
     const data = windDir != null ? windGrid(bounds) : empty
@@ -463,7 +573,7 @@ function MapViewImpl(props: Props) {
       )
     }
     if (windDir != null) map.setLayoutProperty('fl-wind', 'icon-rotate', windDir)
-  }, [styleGen, windDir, bounds, colors])
+  }, [styleGen, windDir, bounds, colors, satellite])
 
   // Track lines.
   useEffect(() => {
@@ -711,14 +821,14 @@ function MapViewImpl(props: Props) {
   }, [tailAlone, pin, tracks, colors, styleGen])
 
   return (
-    <div className={`relative overflow-hidden ${className ?? ''}`}>
+    <div className={`map-view relative overflow-hidden ${className ?? ''}`} style={{ '--map-inset': `${props.bottomInset ?? 0}px` } as CSSProperties}>
       {/* MapLibre's stylesheet sets position:relative on this node (and wins over Tailwind's layered
           utilities), so it is sized with height/width rather than absolute insets. */}
       <div ref={box} className="h-full w-full" />
-      {props.overlay && <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-3.75rem)] flex-col items-start gap-1.5">{props.overlay}</div>}
+      {props.overlay && <div className="map-corner pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-3.75rem)] flex-col items-start gap-1.5">{props.overlay}</div>}
       {/* What the colours and the arrows on the water mean, small along the bottom: the map is the picture. */}
       {(windDir != null || !!windByRider?.length || legend) && (
-        <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap items-end gap-1.5 font-display text-[15px] leading-none font-semibold tabular">
+        <div className="map-corner pointer-events-none absolute bottom-[calc(0.5rem+var(--map-inset))] left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap items-end gap-1.5 font-display text-[15px] leading-none font-semibold tabular">
           {windDir != null && (
             <div className="flex h-8 items-center gap-1.5 rounded-full bg-surface/90 pr-3 pl-1.5">
               <svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true">

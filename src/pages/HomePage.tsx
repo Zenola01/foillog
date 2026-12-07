@@ -48,7 +48,7 @@ function DayMark({ at }: { at: number }) {
   const d = new Date(at)
   const { top, year } = dayWords(d)
   return (
-    <h2 className="sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-10 self-start text-center font-display leading-none md:top-[4.25rem]">
+    <h2 className="sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-10 self-start text-center font-display leading-none md:top-3">
       <span className="block text-[15px] font-semibold text-ink-2 first-letter:uppercase">{top}</span>
       <span className="big-number my-0.5 block text-[34px]">{d.getDate()}</span>
       <span className="block text-[15px] font-semibold whitespace-nowrap text-ink-2">
@@ -234,7 +234,7 @@ export default function HomePage() {
 
       <div className={view === 'mine' ? 'space-y-5 lg:grid lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0' : 'space-y-5'}>
       {view === 'mine' && (
-        <div className="space-y-4 lg:sticky lg:top-[4.25rem]">
+        <div className="space-y-4 lg:sticky lg:top-4">
           {latest && (
             <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block rounded-3xl">
               <ScoreHero
