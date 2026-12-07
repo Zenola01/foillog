@@ -316,17 +316,19 @@ describe('heel', () => {
   it('reads the heel towards the wind on either tack', () => {
     // Roll is positive with the starboard side down: on starboard tack that is towards the wind.
     const a = analyzeTrack({ ...base, roll: windward(() => 15) }, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.heel!.sides.up.S!.median).toBeCloseTo(15, 0)
-    expect(a.heel!.sides.up.P!.median).toBeCloseTo(15, 0)
-    expect(a.heel!.usual.up).toBeCloseTo(15, 0)
+    expect(a.heel!.up!.heel).toBeCloseTo(15, 0)
+    expect(a.heel!.up!.S).toBeCloseTo(15, 0)
+    expect(a.heel!.up!.P).toBeCloseTo(15, 0)
+    expect(a.heel!.down).toBeNull()
     expect(analyzeTrack(base, null, { foilOnKn: 7, windOverride: 270 }).heel).toBeNull()
   })
 
-  it('gives the VMG at each heel', () => {
-    // Leaning more on the faster legs: the VMG at 20° comes out higher than at 10°.
-    const a = analyzeTrack({ ...base, roll: windward((i) => (base.spd[i] > 9 ? 20 : 10)) }, null, { foilOnKn: 7, windOverride: 270 })
-    const at = (h: number) => a.heel!.steps.up.find((s) => s.heel === h)
-    expect(kn(at(10)?.vmg)).toBeCloseTo(16 * Math.cos((55 * Math.PI) / 180), 0)
-    expect(kn(at(20)?.vmg)).toBeCloseTo(20 * Math.cos((55 * Math.PI) / 180), 0)
+  it('tells the tacks apart, and leaning away from the wind', () => {
+    const starboard = (i: number) => norm180(270 - base.crs[i]) > 0
+    const a = analyzeTrack({ ...base, roll: windward((i) => (starboard(i) ? 10 : 20)) }, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.heel!.up!.S).toBeCloseTo(10, 0)
+    expect(a.heel!.up!.P).toBeCloseTo(20, 0)
+    const away = analyzeTrack({ ...base, roll: windward(() => -5) }, null, { foilOnKn: 7, windOverride: 270 })
+    expect(away.heel!.up!.heel).toBeCloseTo(-5, 0)
   })
 })

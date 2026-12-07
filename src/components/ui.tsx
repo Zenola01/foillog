@@ -122,19 +122,15 @@ export function SlidingTabs<T extends string>({ tabs, value, onChange, label }: 
   const box = useRef<HTMLDivElement>(null)
   const marker = useSlidingMarker(box, '[aria-selected="true"]', value)
   return (
-    // When they do not all fit across (a phone, six tabs), the row scrolls sideways.
-    <div ref={box} role="tablist" aria-label={label} className="relative flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div ref={box} role="tablist" aria-label={label} className="relative flex gap-1 border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.id}
           type="button"
           role="tab"
           aria-selected={value === t.id}
-          onClick={(e) => {
-            onChange(t.id)
-            e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
-          }}
-          className={`flex-1 shrink-0 px-2 py-2.5 font-display text-[17px] font-semibold whitespace-nowrap transition-colors ${value === t.id ? 'text-ink' : 'text-ink-2 hover:text-ink'}`}
+          onClick={() => onChange(t.id)}
+          className={`flex-1 px-1 py-2.5 font-display text-[17px] font-semibold transition-colors ${value === t.id ? 'text-ink' : 'text-ink-2 hover:text-ink'}`}
         >
           {t.label}
         </button>

@@ -147,7 +147,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     vmg: sail?.vmg ?? null,
     sail: st ?? null,
     polar: sail?.polar ?? null,
-    heel: sail ? heelAnalysis(tr, sail.steady, sail.twa, sail.vmg) : null,
+    heel: sail ? heelAnalysis(tr, sail.steady, sail.twa) : null,
   }
 }
 

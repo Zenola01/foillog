@@ -5,7 +5,6 @@ import { useConfirm } from '../components/Confirm'
 import { EChart, type Chart } from '../components/EChart'
 import { IconBack, IconEdit, IconTrash } from '../components/icons'
 import { MetricChecks } from '../components/LiveInfo'
-import { HeelTab, Orientation } from '../components/HeelTab'
 import { ManeuversTab } from '../components/Maneuvers'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
@@ -19,11 +18,12 @@ import { VideoTab } from '../components/VideoTab'
 import { WindDial } from '../components/WindDial'
 import { rangeStats } from '../lib/analysis/analyze'
 import { bestLegs } from '../lib/analysis/bestLegs'
+import type { CourseHeel } from '../lib/analysis/heel'
 import { lacksPerf } from '../lib/analysis/scores'
 import { courseOf, DOWNWIND_MIN, lacksPolar, UPWIND_MAX } from '../lib/analysis/pointsOfSail'
 import { hasHeartRate, indexAtTime } from '../lib/analysis/series'
 import { useAuth } from '../lib/auth'
-import { heartRateOption, histogramOption, polarOption, speedOption, type PolarLine } from '../lib/charts'
+import { heartRateOption, histogramOption, orientationOption, polarOption, speedOption, type PolarLine } from '../lib/charts'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { norm360 } from '../lib/geo'
@@ -49,7 +49,7 @@ import {
   SPEED_SHORT,
 } from '../lib/units'
 
-type Tab = 'grafici' | 'manovre' | 'andature' | 'sbandamento' | 'bordi' | 'video'
+type Tab = 'grafici' | 'manovre' | 'andature' | 'bordi' | 'video'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'grafici', label: 'Grafici' },
   { id: 'manovre', label: 'Manovre' },
@@ -252,8 +252,6 @@ export function SessionView({
   const [range, setRange] = useState<[number, number] | null>(null)
   const [selMnv, setSelMnv] = useState<number | null>(null)
   const [tab, setTab] = useState<Tab>('grafici')
-  // Heel gets a tab of its own when the device measures it.
-  const tabs = useMemo(() => (tr.roll ? [...TABS.slice(0, 3), { id: 'sbandamento' as const, label: 'Sbandamento' }, ...TABS.slice(3)] : TABS), [tr.roll])
   // Once opened, the video tab stays mounted: leaving it must not lose the chosen video.
   const videoOpened = useRef(false)
   if (tab === 'video') videoOpened.current = true
@@ -660,7 +658,7 @@ export function SessionView({
           )}
 
           {/* Tabs */}
-          <SlidingTabs tabs={tabs} value={tab} onChange={setTab} label="Dettagli" />
+          <SlidingTabs tabs={TABS} value={tab} onChange={setTab} label="Dettagli" />
 
           {tab === 'grafici' && (
             <div className="space-y-4">
@@ -673,13 +671,12 @@ export function SessionView({
                 <EChart option={speed.option} height={280} label="Velocità nel tempo" onInit={onSpeedInit} onOption={onSpeedOption} />
               </div>
               <Histogram tr={tr} a={a} unit={unit} colors={colors} />
-              {!tr.roll && tr.pitch && <Orientation tr={tr} colors={colors} coarse={coarse} />}
+              {(tr.roll || tr.pitch) && <Orientation data={data} colors={colors} coarse={coarse} />}
               {hasHeartRate(tr) && <HeartRate data={data} colors={colors} coarse={coarse} />}
             </div>
           )}
 
           {tab === 'manovre' && <ManeuversTab a={a} tr={tr} unit={unit} colors={colors} selected={selMnv} onPick={pickManeuver} onSelect={setSelMnv} />}
-          {tab === 'sbandamento' && <HeelTab heel={a.heel} tr={tr} unit={unit} colors={colors} coarse={coarse} />}
           {tab === 'andature' && (
             <SailTab
               a={a}
@@ -822,6 +819,17 @@ function Histogram({ tr, a, unit, colors }: { tr: SessionData['track']; a: Sessi
   )
 }
 
+function Orientation({ data, colors, coarse }: { data: SessionData; colors: ThemeColors; coarse: boolean }) {
+  const option = useMemo(() => orientationOption(data.track, colors, coarse), [data, colors, coarse])
+  return (
+    <div className={`${card} p-3`}>
+      <p className="card-title">Sbandamento e beccheggio</p>
+      <p className="text-xs text-ink-2">Dall'orientamento registrato dal Vakaros, in gradi.</p>
+      <EChart option={option} height={240} label="Sbandamento e beccheggio nel tempo" />
+    </div>
+  )
+}
+
 function HeartRate({ data, colors, coarse }: { data: SessionData; colors: ThemeColors; coarse: boolean }) {
   const option = useMemo(() => heartRateOption(data.track, colors, coarse), [data, colors, coarse])
   return (
@@ -857,6 +865,7 @@ function SailTab({
   onEditWind?: () => void
 }) {
   const u = SPEED_SHORT[unit]
+  const heel = a.heel?.up || a.heel?.down ? a.heel : null
   const option = useMemo(() => {
     if (!a.polar) return null
     const lines: PolarLine[] = [{ name: 'Questa uscita', color: colors.series[0], bins: a.polar }]
@@ -897,6 +906,12 @@ function SailTab({
           unit={u}
           sub={vs?.vmg.down ? `${who.short}: ${fmtSpeed(vs.vmg.down.v, unit)} ${u}` : 'media su 10 s'}
         />
+        {heel && (
+          <>
+            <HeelTile label="Sbandamento in bolina" heel={heel.up} />
+            <HeelTile label="Sbandamento in poppa" heel={heel.down} />
+          </>
+        )}
       </div>
       <button type="button" className={`${btnGhost} -my-1`} onClick={onBest}>
         Bordi migliori di bolina e poppa
@@ -955,6 +970,24 @@ function SailTab({
         </p>
       </div>
     </div>
+  )
+}
+
+const signedDeg = (v: number) => {
+  const r = Math.round(v)
+  return `${r < 0 ? '−' : ''}${Math.abs(r)}°`
+}
+
+/** The usual heel on a course, towards the wind or away from it, and on each tack. */
+function HeelTile({ label, heel }: { label: string; heel: CourseHeel | null }) {
+  if (!heel) return <StatTile label={label} value="–" />
+  return (
+    <StatTile
+      label={label}
+      value={`${Math.abs(Math.round(heel.heel))}°`}
+      unit={heel.heel < 0 ? 'sottovento' : 'sopravento'}
+      sub={heel.S == null ? 'mure a sinistra' : heel.P == null ? 'mure a dritta' : `dritta ${signedDeg(heel.S)} · sinistra ${signedDeg(heel.P)}`}
+    />
   )
 }
 

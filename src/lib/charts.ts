@@ -1,5 +1,4 @@
 import type { EChartsCoreOption } from 'echarts/core'
-import { HEEL_STEP, type HeelStep } from './analysis/heel'
 import { MIN_HR, pointWeights } from './analysis/series'
 import type { ThemeColors } from './theme'
 import type { PolarBin, SessionAnalysis, Track } from './types'
@@ -209,65 +208,6 @@ export function histogramOption(tr: Track, a: SessionAnalysis, unit: SpeedUnit, 
         barCategoryGap: '14%',
         itemStyle: { color: c.accent, borderRadius: [4, 4, 0, 0] },
         emphasis: { itemStyle: { color: alpha(c.accent, 0.75) } },
-      },
-    ],
-  }
-}
-
-/**
- * The VMG (on a reach, the speed) at each heel on one course: at which heel the rider went fastest.
- * Dots and a line rather than bars, as the axis does not start at zero; the best one stands out, and a
- * dashed line marks the usual heel.
- */
-export function heelSpeedOption(steps: HeelStep[], usual: number | null, reach: boolean, unit: SpeedUnit, c: ThemeColors): EChartsCoreOption {
-  const u = SPEED_SHORT[unit]
-  const values = steps.map((s) => Math.round(toUnit(s.vmg, unit) * 10) / 10)
-  const best = values.indexOf(Math.max(...values))
-  const at = usual == null ? -1 : steps.findIndex((s) => usual >= s.heel && usual < s.heel + HEEL_STEP)
-  return {
-    animation: false,
-    grid: { left: 40, right: 14, top: 26, bottom: 30 },
-    tooltip: {
-      ...tooltipBase(c),
-      trigger: 'item',
-      formatter: (p: { dataIndex: number }) => {
-        const s = steps[p.dataIndex]
-        return (
-          `<b style="font-size:15px">${fmtNum(values[p.dataIndex])} ${u}</b> <span style="color:${c.ink2}">${reach ? 'velocità' : 'VMG'}</span><br>` +
-          `<span style="color:${c.ink2}">sbandamento ${s.heel}°–${s.heel + HEEL_STEP}°, ${fmtNum(s.seconds / 60)} min</span>`
-        )
-      },
-    },
-    xAxis: {
-      type: 'category',
-      data: steps.map((s) => `${s.heel}°`),
-      axisLine: { lineStyle: { color: c.axis } },
-      axisTick: { show: false },
-      axisLabel: { color: c.muted, hideOverlap: true },
-    },
-    yAxis: valueAxis(c, u, { scale: true }),
-    series: [
-      {
-        type: 'line',
-        data: values.map((v, k) => ({
-          value: v,
-          symbolSize: k === best ? 13 : 8,
-          itemStyle: { color: k === best ? c.accent : c.ink2, borderColor: c.surface, borderWidth: 2 },
-        })),
-        symbol: 'circle',
-        lineStyle: { width: 2, color: c.axis },
-        emphasis: { disabled: true },
-        markLine:
-          at >= 0
-            ? {
-                silent: true,
-                symbol: 'none',
-                animation: false,
-                lineStyle: { color: c.muted, type: 'dashed', width: 1 },
-                label: { color: c.ink2, formatter: 'di solito', position: 'insideEndTop' },
-                data: [{ xAxis: at }],
-              }
-            : undefined,
       },
     ],
   }
