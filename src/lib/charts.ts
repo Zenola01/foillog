@@ -1,8 +1,7 @@
 import type { EChartsCoreOption } from 'echarts/core'
-import { MIN_HR, pointWeights } from './analysis/series'
 import type { ThemeColors } from './theme'
-import type { PolarBin, SessionAnalysis, Track } from './types'
-import { fmtClockDuration, fmtNum, fmtTime, fmtTimeSec, MS_TO_KN, SPEED_SHORT, toUnit, type SpeedUnit } from './units'
+import type { PolarBin, Track } from './types'
+import { fmtClockDuration, fmtNum, fmtTime, fmtTimeSec, SPEED_SHORT, toUnit, type SpeedUnit } from './units'
 
 // ECharts options. Marks follow the data-viz spec: 2px lines with a 10% area wash, solid
 // hairline grid, one y-axis per chart, values leading in tooltips with a line key per series.
@@ -91,210 +90,6 @@ function zoom(c: ThemeColors, coarse: boolean, relative: boolean) {
   }
   // On touch screens only the slider zooms, so a finger on the plot still scrolls the page.
   return coarse ? [slider] : [{ type: 'inside', filterMode: 'none', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false }, slider]
-}
-
-/** Speed over time with the foil threshold; the slider selects a stretch of the session. */
-export function speedOption(p: {
-  tr: Track
-  a: SessionAnalysis
-  unit: SpeedUnit
-  c: ThemeColors
-  foilKn: number
-  coarse: boolean
-}): { option: EChartsCoreOption; index: Int32Array } {
-  const { tr, a, unit, c } = p
-  const n = tr.t.length
-  const data: [number, number | null][] = []
-  const index: number[] = []
-  for (let i = 0; i < n; i++) {
-    if (tr.gap[i] && i > 0) {
-      data.push([tr.t[i] - 1, null])
-      index.push(-1)
-    }
-    data.push([tr.t[i], Math.round(toUnit(tr.spd[i], unit) * 10) / 10])
-    index.push(i)
-  }
-  const u = SPEED_SHORT[unit]
-  const option: EChartsCoreOption = {
-    animation: false,
-    grid: { left: 42, right: 14, top: 26, bottom: 62 },
-    tooltip: {
-      ...tooltipBase(c),
-      trigger: 'axis',
-      axisPointer: { type: 'line', lineStyle: { color: c.muted, width: 1 } },
-      formatter: (ps: { dataIndex: number }[]) => {
-        const i = index[ps[0]?.dataIndex ?? -1]
-        if (i == null || i < 0) return ''
-        const twa = a.twa ? Math.round(a.twa[i]) : null
-        const side = twa == null ? '' : `, ${Math.abs(twa)}° ${twa >= 0 ? 'dritta' : 'sinistra'}`
-        return `<b style="font-size:15px">${fmtNum(toUnit(tr.spd[i], unit))} ${u}</b> <span style="color:${c.ink2}">${fmtTimeSec(tr.t[i])}</span><br><span style="color:${c.ink2}">${a.foil[i] ? 'in foil' : 'non in foil'}${side}</span>`
-      },
-    },
-    xAxis: timeAxis(c, false),
-    yAxis: valueAxis(c, u, { min: 0 }),
-    dataZoom: zoom(c, p.coarse, false),
-    series: [
-      {
-        id: 'speed',
-        name: 'Velocità',
-        type: 'line',
-        data,
-        showSymbol: false,
-        sampling: 'lttb',
-        connectNulls: false,
-        lineStyle: { width: 2, color: c.accent, join: 'round', cap: 'round' },
-        itemStyle: { color: c.accent },
-        areaStyle: { color: c.accent, opacity: 0.1 },
-        emphasis: { disabled: true },
-        markLine: {
-          symbol: 'none',
-          silent: true,
-          animation: false,
-          lineStyle: { color: c.muted, width: 1, type: 'solid' },
-          label: { color: c.ink2, formatter: 'soglia foil', position: 'insideEndTop', fontSize: 11 },
-          data: [{ yAxis: Math.round(toUnit(p.foilKn / MS_TO_KN, unit) * 10) / 10 }],
-        },
-      },
-    ],
-  }
-  return { option, index: Int32Array.from(index) }
-}
-
-/** Time spent in each speed band while foiling. */
-export function histogramOption(tr: Track, a: SessionAnalysis, unit: SpeedUnit, c: ThemeColors): EChartsCoreOption {
-  const w = pointWeights(tr)
-  const step = unit === 'ms' ? 0.5 : unit === 'kmh' ? 2 : 1
-  const mins = new Map<number, number>()
-  for (let i = 0; i < tr.t.length; i++) {
-    if (!a.foil[i]) continue
-    const b = Math.floor(toUnit(tr.spd[i], unit) / step)
-    mins.set(b, (mins.get(b) ?? 0) + w[i] / 60)
-  }
-  const keys = [...mins.keys()].sort((x, y) => x - y)
-  const lo = keys[0] ?? 0
-  const hi = keys[keys.length - 1] ?? 0
-  const cats: string[] = []
-  const vals: number[] = []
-  for (let b = lo; b <= hi; b++) {
-    cats.push(fmtNum(b * step, step < 1 ? 1 : 0))
-    vals.push(Math.round((mins.get(b) ?? 0) * 10) / 10)
-  }
-  const u = SPEED_SHORT[unit]
-  return {
-    animation: false,
-    grid: { left: 40, right: 12, top: 26, bottom: 30 },
-    tooltip: {
-      ...tooltipBase(c),
-      trigger: 'item',
-      formatter: (p: { dataIndex: number; value: number }) =>
-        `<b style="font-size:15px">${fmtNum(p.value)} min</b><br><span style="color:${c.ink2}">tra ${fmtNum((lo + p.dataIndex) * step, step < 1 ? 1 : 0)} e ${fmtNum((lo + p.dataIndex + 1) * step, step < 1 ? 1 : 0)} ${u}</span>`,
-    },
-    xAxis: {
-      type: 'category',
-      data: cats,
-      name: u,
-      nameLocation: 'end',
-      nameTextStyle: { color: c.muted },
-      axisLine: { lineStyle: { color: c.axis } },
-      axisTick: { show: false },
-      axisLabel: { color: c.muted, hideOverlap: true },
-    },
-    yAxis: valueAxis(c, 'min'),
-    series: [
-      {
-        type: 'bar',
-        data: vals,
-        barMaxWidth: 24,
-        barCategoryGap: '14%',
-        itemStyle: { color: c.accent, borderRadius: [4, 4, 0, 0] },
-        emphasis: { itemStyle: { color: alpha(c.accent, 0.75) } },
-      },
-    ],
-  }
-}
-
-/** Heel and pitch from the Vakaros orientation, same unit so one axis. */
-export function orientationOption(tr: Track, c: ThemeColors, coarse: boolean): EChartsCoreOption {
-  const roll: [number, number | null][] = []
-  const pitch: [number, number | null][] = []
-  const step = Math.max(1, Math.floor(tr.t.length / 12000))
-  for (let i = 0; i < tr.t.length; i += step) {
-    // Standing still or carrying the board ashore the angles are meaningless (±180°) and would
-    // flatten the chart: leave those stretches out.
-    const moving = tr.spd[i] >= 2.5
-    if (tr.roll) roll.push([tr.t[i], moving ? Math.round(tr.roll[i] * 10) / 10 : null])
-    if (tr.pitch) pitch.push([tr.t[i], moving ? Math.round(tr.pitch[i] * 10) / 10 : null])
-  }
-  // Axis from the 0.5–99.5 percentiles: a capsize spikes to ±180° and would flatten the rest.
-  const vals = [...roll, ...pitch].map((p) => p[1]).filter((v): v is number => v != null).sort((a, b) => a - b)
-  const lo = vals.length ? vals[Math.floor(vals.length * 0.005)] : -30
-  const hi = vals.length ? vals[Math.ceil(vals.length * 0.995) - 1] : 30
-  const yMin = Math.floor((lo - 5) / 20) * 20
-  const yMax = Math.ceil((hi + 5) / 20) * 20
-  const series = [
-    { name: 'Sbandamento', data: roll, color: c.series[0] },
-    { name: 'Beccheggio', data: pitch, color: c.series[1] },
-  ].filter((s) => s.data.length)
-  return {
-    animation: false,
-    legend: { top: 0, right: 8, icon: 'roundRect', itemWidth: 14, itemHeight: 3, textStyle: { color: c.ink2 } },
-    grid: { left: 40, right: 14, top: 30, bottom: 62 },
-    tooltip: {
-      ...tooltipBase(c),
-      trigger: 'axis',
-      axisPointer: { type: 'line', lineStyle: { color: c.muted, width: 1 } },
-      formatter: (ps: { seriesName: string; value: [number, number | null]; color: string }[]) =>
-        `<span style="color:${c.ink2}">${fmtTimeSec(ps[0].value[0])}</span><br>` +
-        (ps[0].value[1] == null
-          ? `<span style="color:${c.ink2}">fermo</span>`
-          : ps.map((s) => `${lineKey(s.color)}<b>${fmtNum(s.value[1] ?? NaN)}°</b> <span style="color:${c.ink2}">${esc(s.seriesName)}</span>`).join('<br>')),
-    },
-    xAxis: timeAxis(c, false),
-    yAxis: valueAxis(c, 'gradi', { min: yMin, max: yMax }),
-    dataZoom: zoom(c, coarse, false),
-    series: series.map((s) => ({
-      type: 'line',
-      name: s.name,
-      data: s.data,
-      showSymbol: false,
-      connectNulls: false,
-      sampling: 'lttb',
-      lineStyle: { width: 2, color: s.color },
-      itemStyle: { color: s.color },
-      emphasis: { disabled: true },
-    })),
-  }
-}
-
-export function heartRateOption(tr: Track, c: ThemeColors, coarse: boolean): EChartsCoreOption {
-  const data: [number, number][] = []
-  for (let i = 0; i < tr.t.length; i++) if (tr.hr && tr.hr[i] > MIN_HR) data.push([tr.t[i], Math.round(tr.hr[i])])
-  return {
-    animation: false,
-    grid: { left: 40, right: 14, top: 26, bottom: 62 },
-    tooltip: {
-      ...tooltipBase(c),
-      trigger: 'axis',
-      axisPointer: { type: 'line', lineStyle: { color: c.muted, width: 1 } },
-      formatter: (ps: { value: [number, number] }[]) =>
-        `<b style="font-size:15px">${ps[0].value[1]} bpm</b> <span style="color:${c.ink2}">${fmtTimeSec(ps[0].value[0])}</span>`,
-    },
-    xAxis: timeAxis(c, false),
-    yAxis: valueAxis(c, 'bpm', { scale: true }),
-    dataZoom: zoom(c, coarse, false),
-    series: [
-      {
-        type: 'line',
-        data,
-        showSymbol: false,
-        sampling: 'lttb',
-        lineStyle: { width: 2, color: c.accent },
-        areaStyle: { color: c.accent, opacity: 0.1 },
-        itemStyle: { color: c.accent },
-        emphasis: { disabled: true },
-      },
-    ],
-  }
 }
 
 /** A polar line; `dashed` marks a reference (the best so far) behind the session's own line. */
@@ -485,6 +280,48 @@ export function compareSpeedOption(
 }
 
 /** Best 10 s speed of each session over the season: one series, so no legend. */
+/** A line of numbers over the sessions: when, the value (m/s) and the wind typed in for that session (m/s). */
+export interface ProgressLine {
+  name: string
+  color: string
+  points: { t: number; v: number; wind: number | null }[]
+}
+
+/** Several numbers over the sessions, a line each with its legend; the tooltip says the wind of that day. */
+export function progressLinesOption(lines: ProgressLine[], unit: SpeedUnit, c: ThemeColors): EChartsCoreOption {
+  const u = SPEED_SHORT[unit]
+  const windOf = (ms: number) => `${fmtNum(Math.round(toUnit(ms, unit) * 10) / 10)} ${u}`
+  return {
+    animation: false,
+    grid: { left: 42, right: 16, top: 34, bottom: 30 },
+    legend: { top: 0, left: 4, icon: 'roundRect', itemWidth: 16, itemHeight: 3, itemGap: 16, textStyle: { color: c.ink2, fontSize: 13 } },
+    tooltip: {
+      ...tooltipBase(c),
+      trigger: 'item',
+      formatter: (p: { seriesName: string; value: [number, number, number | null] }) =>
+        `<b style="font-size:15px">${fmtNum(p.value[1])} ${u}</b> ${p.seriesName.toLowerCase()}<br><span style="color:${c.ink2}">${new Date(p.value[0]).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}${p.value[2] != null ? `, vento ${windOf(p.value[2])}` : ''}</span>`,
+    },
+    xAxis: {
+      type: 'time',
+      axisLine: { lineStyle: { color: c.axis } },
+      axisTick: { show: false },
+      axisLabel: { color: c.muted, hideOverlap: true },
+      splitLine: { show: false },
+    },
+    yAxis: valueAxis(c, u, { scale: true }),
+    series: lines.map((l) => ({
+      type: 'line',
+      name: l.name,
+      data: l.points.map((p) => [p.t, Math.round(toUnit(p.v, unit) * 10) / 10, p.wind]),
+      showSymbol: true,
+      symbolSize: 7,
+      lineStyle: { width: 2, color: l.color },
+      itemStyle: { color: l.color, borderColor: c.surface, borderWidth: 2 },
+      emphasis: { scale: 1.3 },
+    })),
+  }
+}
+
 export function progressOption(points: { t: number; v: number }[], unit: SpeedUnit, c: ThemeColors): EChartsCoreOption {
   const u = SPEED_SHORT[unit]
   return {

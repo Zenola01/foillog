@@ -1,13 +1,26 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { execSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+/** A line from git about the commit being built, or empty outside a repository. */
+const git = (args: string) => {
+  try {
+    return execSync(`git ${args}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return ''
+  }
+}
 
 // Served from https://<user>.github.io/foillog/
 export default defineConfig({
   base: '/foillog/',
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'dev'),
+    // The version is the time of the last commit: every release changes it, and the riders can tell
+    // whether their app has updated by comparing it with the one announced.
+    __APP_VERSION__: JSON.stringify(git('log -1 --format=%cI') || new Date().toISOString()),
+    __APP_COMMIT__: JSON.stringify(git('rev-parse --short HEAD')),
   },
   plugins: [
     react(),

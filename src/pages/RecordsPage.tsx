@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { SATELLITE_CREDIT } from '../components/CoastThumb'
 import { EChart } from '../components/EChart'
 import { BestPolarsCard } from '../components/Polars'
 import { RequireAuth } from '../components/RequireAuth'
 import { SessionLine } from '../components/Scores'
 import { btnGhost, btnSecondary, card, Segmented, StatTile, zones } from '../components/ui'
+import { lacksPerf, MIN_COURSE_SECONDS, MIN_TURNS } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
-import { progressOption } from '../lib/charts'
+import { progressLinesOption, progressOption, type ProgressLine } from '../lib/charts'
 import { listSpots, loadTrack, sessionsAtSpot, sessionsOf, updateSession, type CloudSession } from '../lib/cloud'
 import { bestOf, leaderboard, totals } from '../lib/crewStats'
 import { analyzeInWorker } from '../lib/engine'
 import { pastOfCloud } from '../lib/history'
 import { useLibrary } from '../lib/library'
+import { useMissingScores, useOthersPerf } from '../lib/missingScores'
 import { parseWind } from '../lib/polars'
+import { ownTitle } from '../lib/sessionLine'
 import { useSettings, type Settings } from '../lib/settings'
+import type { SessionRecord } from '../lib/store'
 import { useTheme } from '../lib/theme'
-import type { RecordKey } from '../lib/types'
+import type { CoursePerf, RecordKey, SessionPerf, SessionSummary, TurnPerf } from '../lib/types'
 import { fmtDist, fmtDuration, fmtPct, fmtShortDate, fmtSpeed, SPEED_SHORT, type SpeedUnit } from '../lib/units'
 
 const RECORDS: { key: RecordKey; label: string }[] = [
@@ -25,6 +30,9 @@ const RECORDS: { key: RecordKey; label: string }[] = [
   { key: 'm500', label: 'Max su 500 m' },
   { key: 'nm', label: 'Max su 1 miglio' },
 ]
+
+/** No sessions kept on this device to bring up to date here: the records come from the crew. */
+const NO_LOCAL: SessionRecord[] = []
 
 /** My records (/record) or a crewmate's (/rider/:id). */
 export default function RecordsPage() {
@@ -75,6 +83,30 @@ function Records({ userId }: { userId?: string }) {
       ),
     [shown, settings.speedUnit, colors],
   )
+  // VMG session by session, from what the scores are worked out on: one's own brought up to date in the
+  // crew, a crewmate's worked out here when they have not done it yet.
+  const scored = useCallback((id: string, summary: SessionSummary) => setRows((rs) => rs && rs.map((r) => (r.id === id ? { ...r, summary } : r))), [])
+  useMissingScores(me ? rows : null, NO_LOCAL, scored)
+  const othersPerf = useOthersPerf(me ? null : rows, user!.id)
+  const vmgCharts = useMemo(() => {
+    const sorted = [...shown].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))
+    const perfOf = (r: CloudSession) => (lacksPerf(r.summary) ? (othersPerf.get(r.id) ?? null) : (r.summary.perf ?? null))
+    const line = (name: string, color: string, get: (p: SessionPerf) => number | null): ProgressLine => ({
+      name,
+      color,
+      points: sorted.flatMap((r) => {
+        const p = perfOf(r)
+        const v = p ? get(p) : null
+        return v == null ? [] : [{ t: Date.parse(r.started_at), v, wind: r.wind_speed }]
+      }),
+    })
+    const course = (p: CoursePerf | null) => (p && p.seconds >= MIN_COURSE_SECONDS ? p.vmg : null)
+    const turns = (p: TurnPerf | null) => (p && p.n >= MIN_TURNS ? p.vmg : null)
+    const courses = [line('Bolina', colors.series[0], (p) => course(p.up)), line('Poppa', colors.series[1], (p) => course(p.down))]
+    const maneuvers = [line('Virate', colors.series[0], (p) => turns(p.tack)), line('Strambate', colors.series[1], (p) => turns(p.jibe))]
+    const option = (lines: ProgressLine[]) => (lines.some((l) => l.points.length > 1) ? progressLinesOption(lines, settings.speedUnit, colors) : null)
+    return { courses: option(courses), maneuvers: option(maneuvers) }
+  }, [shown, othersPerf, settings.speedUnit, colors])
   const name = me ? (profile?.display_name ?? 'Io') : (rows?.[0]?.profile?.display_name ?? 'Rider')
   const u = SPEED_SHORT[settings.speedUnit]
   const past = useMemo(() => shown.map(pastOfCloud), [shown])
@@ -174,6 +206,20 @@ function Records({ userId }: { userId?: string }) {
               <p className="card-title">Progressi</p>
               <p className="text-xs text-ink-2">Velocità massima su 10 secondi di ogni uscita ({u}).</p>
               <EChart option={progress} height={220} label="Velocità massima su 10 secondi nelle varie uscite" />
+              {vmgCharts.courses && (
+                <>
+                  <p className="mt-3 text-sm font-semibold">VMG in bolina e in poppa</p>
+                  <p className="text-xs text-ink-2">La media di ogni uscita ({u}); tocca un punto per il vento di quel giorno.</p>
+                  <EChart option={vmgCharts.courses} height={230} label="VMG medio in bolina e in poppa nelle varie uscite" />
+                </>
+              )}
+              {vmgCharts.maneuvers && (
+                <>
+                  <p className="mt-3 text-sm font-semibold">VMG nelle manovre</p>
+                  <p className="text-xs text-ink-2">Il VMG medio di virate e strambate di ogni uscita ({u}), le cadute comprese.</p>
+                  <EChart option={vmgCharts.maneuvers} height={230} label="VMG medio di virate e strambate nelle varie uscite" />
+                </>
+              )}
             </div>
           )}
           <SessionList rows={shown} settings={settings} />
@@ -306,23 +352,27 @@ function AddPolars({ rows, onDone }: { rows: CloudSession[]; onDone: () => void 
   )
 }
 
+/** Sessions without days to group them by: the spot (or whose it is, at a spot) heads each, then the date. */
 function SessionList({ rows, settings, showName }: { rows: CloudSession[]; settings: Settings; showName?: boolean }) {
+  if (!rows.length) return null
   return (
-    <ul className="space-y-3">
-      {rows.slice(0, 50).map((r) => (
-        <li key={r.id} className="press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto]">
-          <Link to={`/c/${r.id}`} className="flex items-center gap-3 rounded-2xl">
-            <SessionLine
-              s={r}
-              windSpeed={r.wind_speed}
-              // The title the app makes up has the date in it already.
-              about={[showName && (r.profile?.display_name ?? 'Rider'), !r.title.startsWith('Uscita del ') && fmtShortDate(Date.parse(r.started_at))].filter(Boolean).join(', ')}
-              settings={settings}
-            />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-3">
+        {rows.slice(0, 50).map((r) => {
+          const date = fmtShortDate(Date.parse(r.started_at))
+          const own = ownTitle(r.title)
+          const heading = showName ? (r.profile?.display_name ?? 'Rider') : r.spot?.name || own || date
+          return (
+            <li key={r.id} className="press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto]">
+              <Link to={`/c/${r.id}`} className="flex items-center gap-3 rounded-2xl">
+                <SessionLine s={r} windSpeed={r.wind_speed} heading={heading} about={[heading !== date && date]} note={heading !== own && own} settings={settings} />
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>
+    </>
   )
 }
 

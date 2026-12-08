@@ -46,6 +46,7 @@ export function StatTile({
   active,
   share,
   big,
+  aside,
 }: {
   label: string
   value: ReactNode
@@ -57,9 +58,12 @@ export function StatTile({
   share?: number
   /** The number of the panel: across all its columns, and large. */
   big?: boolean
+  /** A small drawing in the top right corner, e.g. the angle from the wind. */
+  aside?: ReactNode
 }) {
   const body = (
     <>
+      {aside && <span className="pointer-events-none absolute top-2.5 right-2.5">{aside}</span>}
       <p className="font-display text-[15px] leading-tight font-semibold text-ink-2">{label}</p>
       <p className={`mt-1 tabular ${big ? 'big-number text-[64px]' : 'font-display text-[30px] leading-none font-bold'}`}>
         {value}
@@ -69,7 +73,7 @@ export function StatTile({
       {share != null && <LedBar value={share * 100} className="mt-2 w-full" />}
     </>
   )
-  const cls = `flex min-h-[88px] min-w-0 flex-[1_1_calc(100%/var(--cols,2)-2px)] flex-col items-start justify-start bg-[var(--zone,var(--surface))] px-3.5 py-3 text-left ${big ? 'basis-full' : ''} ${active ? 'ring-2 ring-inset ring-[var(--accent-text)]' : ''}`
+  const cls = `relative flex min-h-[88px] min-w-0 flex-[1_1_calc(100%/var(--cols,2)-2px)] flex-col items-start justify-start bg-[var(--zone,var(--surface))] px-3.5 py-3 text-left ${big ? 'basis-full' : ''} ${active ? 'ring-2 ring-inset ring-[var(--accent-text)]' : ''}`
   return onClick ? (
     <button type="button" onClick={onClick} className={`press ${cls} hover:bg-surface-2 focus-visible:outline-offset-[-2px]`}>
       {body}

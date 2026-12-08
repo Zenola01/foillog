@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { setKudos, type CloudSession } from '../lib/cloud'
+import { lineOf } from '../lib/sessionLine'
 import type { Settings } from '../lib/settings'
-import { fmtTime } from '../lib/units'
 import { IconComment } from './icons'
 import { Avatar } from './RequireAuth'
 import { SessionLine } from './Scores'
@@ -45,28 +45,11 @@ export function KudosButton({ s, userId }: { s: Pick<CloudSession, 'id' | 'kudos
   )
 }
 
-export function FeedCard({
-  s,
-  userId,
-  settings,
-  selected,
-  onToggle,
-  blocked,
-}: {
-  s: CloudSession
-  userId: string
-  settings: Settings
-  selected?: boolean
-  /** Without it there is no compare box (nobody else on the water at the same time). */
-  onToggle?: () => void
-  /** Why it cannot join the sessions already ticked. */
-  blocked?: string
-}) {
-  const sum = s.summary
+export function FeedCard({ s, userId, settings }: { s: CloudSession; userId: string; settings: Settings }) {
   const name = s.profile?.display_name ?? 'Rider'
   const comments = s.comments[0]?.count ?? 0
   return (
-    <li className={`[contain-intrinsic-size:auto_170px] [content-visibility:auto] ${selected ? 'rounded-2xl ring-2 ring-[var(--accent-text)]' : ''}`}>
+    <li className="[contain-intrinsic-size:auto_170px] [content-visibility:auto]">
       <div className="flex items-center gap-2">
         <Link to={`/rider/${s.user_id}`}>
           <Avatar name={name} size={26} />
@@ -75,36 +58,11 @@ export function FeedCard({
           <Link to={`/rider/${s.user_id}`} className="font-semibold">
             {name}
           </Link>
-          <span className="font-medium text-ink-2">
-            {' '}
-            {fmtTime(sum.start)}
-            {s.spot && (
-              <>
-                {', '}
-                <Link to={`/spot/${s.spot.id}`} className="underline-offset-2 hover:underline">
-                  {s.spot.name}
-                </Link>
-              </>
-            )}
-            {s.visibility === 'private' && ', solo per te'}
-          </span>
+          {s.visibility === 'private' && <span className="font-medium text-ink-2">, solo per te</span>}
         </p>
-        {onToggle && (
-          <label className={`flex shrink-0 flex-col items-center gap-0.5 px-1 text-[11px] text-ink-2 ${blocked ? 'opacity-60' : 'cursor-pointer'}`}>
-            <input
-              type="checkbox"
-              checked={!!selected}
-              disabled={!!blocked}
-              onChange={onToggle}
-              className="h-5 w-5 accent-[var(--accent-btn)]"
-              aria-label={`Seleziona l'uscita di ${name} per il confronto`}
-            />
-            {blocked ?? 'confronta'}
-          </label>
-        )}
       </div>
       <Link to={`/c/${s.id}`} className="press mt-2 flex items-center gap-3 rounded-2xl">
-        <SessionLine s={s} heading={s.title.startsWith('Uscita del ') ? '' : s.title} windSpeed={s.wind_speed} about="" settings={settings} />
+        <SessionLine s={s} windSpeed={s.wind_speed} {...lineOf(s, s.spot?.name)} settings={settings} />
       </Link>
       <div className="mt-2 flex items-center gap-2">
         <KudosButton s={s} userId={userId} />

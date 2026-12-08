@@ -1,28 +1,35 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BestLegsCompare } from '../components/BestLegs'
+import { CoastThumb, SATELLITE_CREDIT } from '../components/CoastThumb'
 import { EChart } from '../components/EChart'
+import { IconX } from '../components/icons'
 import { LiveInfo } from '../components/LiveInfo'
+import { ManeuversCompare, type ManeuverRider } from '../components/Maneuvers'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
-import { TrackThumb } from '../components/TrackThumb'
-import { btnPrimary, btnSecondary, card, LineKey } from '../components/ui'
+import { btnPrimary, btnSecondary, card, LineKey, Segmented } from '../components/ui'
 import { legsInWind } from '../lib/analysis/bestLegs'
+import { sessionScores } from '../lib/analysis/scores'
 import { sharedWind } from '../lib/analysis/wind'
-import { polarOption } from '../lib/charts'
 import { useAuth } from '../lib/auth'
+import { polarOption } from '../lib/charts'
 import { asRecord, feed, getSession, loadTrack } from '../lib/cloud'
+import { byDay, dayKey } from '../lib/crewStats'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { useLibrary } from '../lib/library'
 import { compareBoards, type LiveRider } from '../lib/liveMetrics'
-import { useSettings, type Settings } from '../lib/settings'
+import { windText } from '../lib/polars'
+import { ownTitle } from '../lib/sessionLine'
+import { isMyName, useSettings, type Settings } from '../lib/settings'
+import { rankValues, type Rank } from '../lib/stats'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
-import { groupTogether, together, type Span } from '../lib/together'
+import { together, type Span } from '../lib/together'
 import { useTheme } from '../lib/theme'
-import type { SessionAnalysis, SessionSummary } from '../lib/types'
-import { fmtDate, fmtDist, fmtDuration, fmtPct, fmtSpeed, fmtTime, SPEED_SHORT } from '../lib/units'
+import type { SessionAnalysis } from '../lib/types'
+import { fmtDate, fmtDist, fmtDuration, fmtPct, fmtShortDate, fmtSpeed, fmtTime, SPEED_SHORT, type DistUnit, type SpeedUnit } from '../lib/units'
 
 const MAX = 4
 
@@ -48,15 +55,21 @@ interface PickItem extends Span {
   id: string
   title: string
   rider: string
+  mine: boolean
+  spot: string | null
+  windSpeed: number | null
   preview: [number, number][]
   windDir: number | null | undefined
 }
 
-/** Only sessions sailed at the same time can be compared: the picker offers them in groups. */
+/** Any 2 to 4 sessions, day by day: yours from different days, or the crew's sailed together. */
 function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: string[]) => void }) {
   const { sessions } = useLibrary()
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
+  const { settings } = useSettings()
   const [crew, setCrew] = useState<PickItem[] | null>(null)
+  const [sel, setSel] = useState<string[]>(initial)
+  const [whose, setWhose] = useState<'all' | 'mine'>('all')
   const userId = user?.id
   useEffect(() => {
     if (!userId) {
@@ -72,6 +85,9 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
             id: `c:${r.id}`,
             title: r.title,
             rider: r.profile?.display_name ?? 'Rider',
+            mine: r.user_id === userId,
+            spot: r.spot?.name ?? null,
+            windSpeed: r.wind_speed,
             start: Date.parse(r.started_at),
             end: Date.parse(r.ended_at),
             preview: r.preview,
@@ -84,105 +100,106 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
       alive = false
     }
   }, [userId])
-  const opened = initial.join(',')
-  const groups = useMemo(() => {
+  const accountName = profile?.display_name
+  const items = useMemo(() => {
     const local = (sessions ?? [])
       .filter((s) => !s.cloudId)
-      .map((s) => ({ id: s.id, title: s.title, rider: s.rider, start: s.summary.start, end: s.summary.end, preview: s.preview, windDir: s.summary.windDir }))
-    const all = groupTogether<PickItem>([...(crew ?? []), ...local])
-    // The group of the session the page was opened from comes first.
-    const first = (g: PickItem[]) => g.some((it) => initial.includes(it.id))
-    return [...all.filter(first), ...all.filter((g) => !first(g))]
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, crew, opened])
+      .map<PickItem>((s) => ({
+        id: s.id,
+        title: s.title,
+        rider: s.rider,
+        mine: isMyName(s.rider, settings, accountName),
+        spot: null,
+        windSpeed: s.windSpeed ?? null,
+        start: s.summary.start,
+        end: s.summary.end,
+        preview: s.preview,
+        windDir: s.summary.windDir,
+      }))
+    return [...(crew ?? []), ...local]
+  }, [sessions, crew, settings, accountName])
+  // The ones already chosen stay in sight whatever the filter.
+  const days = useMemo(() => byDay(whose === 'mine' ? items.filter((it) => it.mine || sel.includes(it.id)) : items, (it) => it.start), [items, whose, sel])
+  const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX ? s : [...s, id]))
   const loading = sessions == null || crew == null
+  const unit = settings.speedUnit
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="page-title">Confronta</h1>
-        <p className="text-sm text-ink-2">Sovrapponi le tracce di chi era in acqua nello stesso momento: stesso vento, stesso campo, un solo replay.</p>
+    <div className={`space-y-4 ${sel.length ? 'pb-20' : ''}`}>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="page-title">Confronta</h1>
+          <p className="text-sm text-ink-2">Da 2 a 4 uscite, anche di giorni diversi. Se eravate in acqua insieme, le tracce si sovrappongono con il replay.</p>
+        </div>
+        {items.some((it) => !it.mine) && items.some((it) => it.mine) && (
+          <Segmented
+            label="Quali uscite"
+            value={whose}
+            onChange={setWhose}
+            options={[
+              { value: 'all', label: 'Tutte' },
+              { value: 'mine', label: 'Le mie' },
+            ]}
+          />
+        )}
       </div>
-      {loading && <p className="py-8 text-center text-ink-2">Cerco le uscite nello stesso orario…</p>}
-      {!loading && groups.length === 0 && (
+      {loading && <p className="py-8 text-center text-ink-2">Carico le uscite…</p>}
+      {!loading && items.length < 2 && (
         <div className={`${card} space-y-2 p-4 text-sm`}>
-          <p className="font-medium">Nessuna uscita nello stesso orario</p>
-          <p className="text-ink-2">
-            Il confronto mette insieme solo le tracce di chi era in acqua nello stesso momento: chiedi ai tuoi amici di caricare le loro uscite
-            nella crew.
-          </p>
+          <p className="font-medium">Servono almeno due uscite</p>
+          <p className="text-ink-2">Carica le tue uscite, o entra in una crew per confrontarti con gli amici.</p>
           <Link to="/" className={btnSecondary}>
             Vai alle uscite
           </Link>
         </div>
       )}
-      {groups.map((g) => (
-        <TogetherGroup key={g.map((it) => it.id).join()} items={g} initial={initial} onConfirm={onConfirm} />
+      {days.map((g) => (
+        <section key={g.key} className="space-y-1.5">
+          <h2 className="px-1 text-sm font-semibold text-ink-2 first-letter:uppercase">{fmtDate(g.items[0].start)}</h2>
+          <ul className={`${card} space-y-1 p-1.5`}>
+            {g.items.map((it) => {
+              const on = sel.includes(it.id)
+              const blocked = !on && sel.length >= MAX
+              return (
+                <li key={it.id}>
+                  <label className={`flex items-center gap-3 rounded-xl p-1.5 ${on ? 'bg-surface-2' : ''} ${blocked ? 'opacity-60' : 'cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={blocked}
+                      onChange={() => toggle(it.id)}
+                      aria-label={`${it.rider}, ${fmtDate(it.start)}, ${fmtTime(it.start)}`}
+                      className="h-5 w-5 shrink-0 accent-[var(--accent-btn)]"
+                    />
+                    <CoastThumb points={it.preview} windDir={it.windDir} weight={1.2} className="h-14 w-16 shrink-0 rounded-xl" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{it.rider}</span>
+                      <span className="block truncate text-sm text-ink-2">
+                        {[it.spot || ownTitle(it.title), fmtTime(it.start), it.windSpeed != null && `vento ${windText(it.windSpeed, unit)}`].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       ))}
-      {!loading && groups.length > 0 && (
-        <p className="px-1 text-xs text-ink-2">Le uscite senza nessun altro in acqua nello stesso momento non compaiono qui.</p>
+      {days.length > 0 && <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>}
+      {sel.length > 0 && (
+        <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 md:bottom-6">
+          <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-2 pr-2 pl-4 shadow-lg">
+            <span className="text-sm">{sel.length === 1 ? 'Scegline un’altra' : sel.length >= MAX ? `${MAX} uscite, il massimo` : `${sel.length} uscite scelte`}</span>
+            <button type="button" className={btnPrimary} disabled={sel.length < 2} onClick={() => onConfirm(sel)}>
+              Confronta
+            </button>
+            <button type="button" onClick={() => setSel([])} className="rounded-full p-2 text-ink-2 hover:bg-surface-2" aria-label="Togli la scelta">
+              <IconX width={18} height={18} />
+            </button>
+          </div>
+        </div>
       )}
     </div>
-  )
-}
-
-/** One group of sessions sailed together. The chosen ones must all have been on the water at once. */
-function TogetherGroup({ items, initial, onConfirm }: { items: PickItem[]; initial: string[]; onConfirm: (ids: string[]) => void }) {
-  const [sel, setSel] = useState<string[]>(() => {
-    const out = items.filter((it) => initial.includes(it.id)).slice(0, MAX)
-    for (const it of items) if (out.length < MAX && !out.includes(it) && (!out.length || together([...out, it]))) out.push(it)
-    return out.map((it) => it.id)
-  })
-  const chosen = items.filter((it) => sel.includes(it.id))
-  const canAdd = (it: PickItem) => chosen.length < MAX && (!chosen.length || together([...chosen, it]))
-  const toggle = (it: PickItem) => setSel((s) => (s.includes(it.id) ? s.filter((x) => x !== it.id) : canAdd(it) ? [...s, it.id] : s))
-  const start = Math.min(...items.map((it) => it.start))
-  const end = Math.max(...items.map((it) => it.end))
-
-  return (
-    <section className={`${card} space-y-2 p-3`}>
-      <p className="flex flex-wrap items-baseline justify-between gap-x-2 px-1">
-        <span className="font-semibold first-letter:uppercase">{fmtDate(start)}</span>
-        <span className="text-sm text-ink-2 tabular">
-          {fmtTime(start)}–{fmtTime(end)}
-        </span>
-      </p>
-      <ul className="space-y-1">
-        {items.map((it) => {
-          const on = sel.includes(it.id)
-          const blocked = !on && !canAdd(it)
-          return (
-            <li key={it.id}>
-              <label className={`flex items-center gap-3 rounded-lg p-2 ${on ? 'bg-surface-2' : ''} ${blocked ? 'opacity-60' : 'cursor-pointer'}`}>
-                <input
-                  type="checkbox"
-                  checked={on}
-                  disabled={blocked}
-                  onChange={() => toggle(it)}
-                  aria-label={`${it.rider}, ${fmtTime(it.start)}–${fmtTime(it.end)}`}
-                  className="h-5 w-5 shrink-0 accent-[var(--accent-btn)]"
-                />
-                <TrackThumb points={it.preview} windDir={it.windDir} box={[76, 56]} weight={1.2} className="h-14 w-[76px] shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{it.rider}</span>
-                  <span className="block truncate text-sm text-ink-2">
-                    {fmtTime(it.start)}–{fmtTime(it.end)}, {it.title}
-                  </span>
-                  {blocked && (
-                    <span className="block text-xs text-ink-2">
-                      {chosen.length >= MAX ? `Al massimo ${MAX} uscite insieme.` : 'Non era in acqua insieme alle uscite scelte.'}
-                    </span>
-                  )}
-                </span>
-              </label>
-            </li>
-          )
-        })}
-      </ul>
-      <button type="button" className={btnPrimary} disabled={chosen.length < 2} onClick={() => onConfirm(chosen.map((it) => it.id))}>
-        Sovrapponi le tracce{chosen.length >= 2 ? ` (${chosen.length})` : ''}
-      </button>
-    </section>
   )
 }
 
@@ -192,6 +209,27 @@ interface Loaded {
   a: SessionAnalysis
   /** Page of the session: on this device (/s/…) or in the crew (/c/…). */
   link: string
+  /** The crew's spot, when it has one. */
+  spot: string | null
+}
+
+type Shown = Loaded & { color: string; name: string }
+
+/**
+ * What each session is called on the page: its rider; when the same rider comes more than once, with
+ * the day (and the time, for two the same day), and the day alone when every session is the same rider's.
+ */
+function namesOf(items: Loaded[]): string[] {
+  const start = (x: Loaded) => x.a.summary.start
+  const day = (x: Loaded) => dayKey(start(x))
+  return items.map((x) => {
+    const mates = items.filter((y) => y.rec.rider === x.rec.rider)
+    if (mates.length === 1) return x.rec.rider
+    // Two devices on one outing: the time tells them apart.
+    if (mates.every((y) => day(y) === day(x))) return `${x.rec.rider}, ${fmtTime(start(x))}`
+    const when = mates.filter((y) => day(y) === day(x)).length > 1 ? `${fmtShortDate(start(x))}, ${fmtTime(start(x))}` : fmtShortDate(start(x))
+    return mates.length === items.length ? when : `${x.rec.rider}, ${when}`
+  })
 }
 
 function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void }) {
@@ -218,7 +256,7 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
             windOverride: row.wind_override,
             modelWind: row.model_wind,
           })
-          out.push({ rec: asRecord(row), data, a, link: `/c/${row.id}` })
+          out.push({ rec: asRecord(row), data, a, link: `/c/${row.id}`, spot: row.spot?.name ?? null })
           continue
         }
         const rec = sessions.find((s) => s.id === id)
@@ -229,7 +267,7 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
           windOverride: rec.windOverride,
           modelWind: rec.modelWind,
         })
-        out.push({ rec, data, a, link: rec.cloudId ? `/c/${rec.cloudId}` : `/s/${rec.id}` })
+        out.push({ rec, data, a, link: rec.cloudId ? `/c/${rec.cloudId}` : `/s/${rec.id}`, spot: null })
       }
       if (!alive) return
       if (out.length < 2) setError('Non trovo abbastanza uscite da confrontare: alcune potrebbero essere state eliminate.')
@@ -244,34 +282,18 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
 
   if (error) return <p className={`${card} p-4 text-sm`}>{error}</p>
   if (!loaded) return <p className="py-16 text-center text-ink-2">Preparo il confronto…</p>
-  // An old link, or a session edited since: only sessions sailed together are compared.
-  if (!together(loaded.map((x) => x.a.summary))) {
-    return (
-      <div className={`${card} space-y-3 p-4 text-sm`}>
-        <p className="font-medium">Queste uscite non sono nello stesso orario</p>
-        <p className="text-ink-2">Si possono sovrapporre solo le tracce di chi era in acqua nello stesso momento.</p>
-        <button type="button" className={btnSecondary} onClick={onChange}>
-          Scegli altre uscite
-        </button>
-      </div>
-    )
-  }
-  return <Comparison items={loaded} settings={settings} onChange={onChange} />
+  return <Comparison items={loaded} sameTime={together(loaded.map((x) => x.a.summary))} settings={settings} onChange={onChange} />
 }
 
-function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: Settings; onChange: () => void }) {
+function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; sameTime: boolean; settings: Settings; onChange: () => void }) {
   const { colors } = useTheme()
   const { update } = useSettings()
   const unit = settings.speedUnit
   const u = SPEED_SHORT[unit]
 
   // Colour follows the entity: the k-th chosen session keeps slot k whatever else happens.
-  const series = items.map((x, k) => ({
-    ...x,
-    color: colors.series[k],
-    // The same rider twice (two devices on one outing): told apart by the start time.
-    name: items.filter((y) => y.rec.rider === x.rec.rider).length > 1 ? `${x.rec.rider}, ${fmtTime(x.a.summary.start)}` : x.rec.rider,
-  }))
+  const names = namesOf(items)
+  const series: Shown[] = items.map((x, k) => ({ ...x, color: colors.series[k], name: names[k] }))
   const clockStart = Math.min(...series.map((s) => s.a.summary.start))
   const clockEnd = Math.max(...series.map((s) => s.a.summary.end))
   const replay = useReplay(clockStart, clockEnd)
@@ -283,10 +305,11 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
     [items, colors],
   )
   // Riders on the water together read one wind, so live VMG and angles compare fairly; if their
-  // estimates disagree, each keeps their own, listed in the map's wind box.
+  // estimates disagree, each keeps their own, listed in the map's wind box. On different days each
+  // session has its own wind anyway.
   const wind = useMemo(
-    () => sharedWind(items.map((x) => ({ dir: x.a.wind.dir, weight: x.a.wind.source === 'manual' ? 1 : x.a.wind.confidence }))),
-    [items],
+    () => (sameTime ? sharedWind(items.map((x) => ({ dir: x.a.wind.dir, weight: x.a.wind.source === 'manual' ? 1 : x.a.wind.confidence }))) : null),
+    [items, sameTime],
   )
   const windByRider = wind == null ? series.flatMap((s) => (s.a.wind.dir == null ? [] : [{ dir: s.a.wind.dir, color: s.color, label: s.name }])) : undefined
   // Best legs: measured against the shared wind when there is one, so angles and VMG compare fairly.
@@ -300,6 +323,11 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, colors, wind],
   )
+  const maneuverRiders = useMemo<ManeuverRider[]>(
+    () => series.map((s) => ({ id: s.rec.id, name: s.name, color: s.color, a: s.a, track: s.data.track, windDir: wind ?? s.a.wind.dir })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, colors, wind],
+  )
   const polarSessions = series.filter((s) => s.a.polar && s.a.polar.length > 0)
   const polarOpt = useMemo(
     () => polarOption(polarSessions.map((s) => ({ name: s.name, color: s.color, bins: s.a.polar! })), unit, colors),
@@ -310,13 +338,25 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
   // Boards tapped on the map: their numbers side by side, the better ones in green.
   const compareInfo = useMemo(() => compareBoards(riders, settings), [riders, settings])
 
+  const polars = polarSessions.length > 0 && (
+    <div className={`${card} p-3`}>
+      <p className="card-title">Polari a confronto</p>
+      <p className="text-xs text-ink-2">Velocità in foil ({u}) per angolo dal vento. Vento dall'alto.</p>
+      <EChart option={polarOpt} height={340} label="Diagrammi polari a confronto" />
+      <p className="flex justify-between px-2 text-xs text-ink-2">
+        <span>← mure a sinistra</span>
+        <span>mure a dritta →</span>
+      </p>
+    </div>
+  )
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="page-title">Confronto</h1>
           <p className="text-sm text-ink-2 first-letter:uppercase">
-            {fmtDate(clockStart)}, in acqua nello stesso momento
+            {sameTime ? `${fmtDate(clockStart)}, in acqua nello stesso momento` : 'Uscite in momenti diversi, ognuna con il suo vento'}
           </p>
         </div>
         <button type="button" className={btnSecondary} onClick={onChange}>
@@ -324,94 +364,149 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
         </button>
       </div>
 
-      <ul className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legenda">
-        {series.map((s) => (
-          <li key={s.rec.id} className="flex items-center gap-2 text-sm">
-            <LineKey color={s.color} />
-            <span className="font-medium">{s.name}</span>
-            <Link to={s.link} className="text-ink-2 tabular underline-offset-2 hover:underline">
-              {fmtTime(s.a.summary.start)}–{fmtTime(s.a.summary.end)}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {sameTime ? (
+        <>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legenda">
+            {series.map((s) => (
+              <li key={s.rec.id} className="flex items-center gap-2 text-sm">
+                <LineKey color={s.color} />
+                <span className="font-medium">{s.name}</span>
+                <Link to={s.link} className="text-ink-2 tabular underline-offset-2 hover:underline">
+                  {fmtTime(s.a.summary.start)}–{fmtTime(s.a.summary.end)}
+                </Link>
+              </li>
+            ))}
+          </ul>
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-5">
-        <MapStage
-          stage={stage}
-          frame="map-edge"
-          map={(full, inset) => (
-            <MapView
-              tracks={mapTracks}
-              cursor={cursor}
-              trail={settings.trailMode}
-              windDir={wind}
-              windByRider={windByRider}
-              compareInfo={compareInfo}
-              overlay={<LiveInfo riders={riders} cursor={cursor} />}
-              fullscreen={full}
-              onFullscreen={stage.toggle}
-              bottomInset={inset}
-              className="size-full"
+          <div className="lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-5">
+            <MapStage
+              stage={stage}
+              frame="map-edge"
+              map={(full, inset) => (
+                <MapView
+                  tracks={mapTracks}
+                  cursor={cursor}
+                  trail={settings.trailMode}
+                  windDir={wind}
+                  windByRider={windByRider}
+                  compareInfo={compareInfo}
+                  overlay={<LiveInfo riders={riders} cursor={cursor} />}
+                  fullscreen={full}
+                  onFullscreen={stage.toggle}
+                  bottomInset={inset}
+                  className="size-full"
+                />
+              )}
+              controls={
+                <>
+                  <ReplayBar replay={replay} t0={clockStart} t1={clockEnd} />
+                  <TrailToggle value={settings.trailMode} onChange={(trailMode) => update({ trailMode })} />
+                </>
+              }
             />
-          )}
-          controls={
-            <>
-              <ReplayBar replay={replay} t0={clockStart} t1={clockEnd} />
-              <TrailToggle value={settings.trailMode} onChange={(trailMode) => update({ trailMode })} />
-            </>
-          }
-        />
 
-        <div className="mt-4 space-y-4 lg:mt-0">
-          <CompareTable series={series} settings={settings} />
-          <BestLegsCompare riders={legRiders} unit={unit} sharedWind={wind != null} />
-          {polarSessions.length > 0 && (
-            <div className={`${card} p-3`}>
-              <p className="card-title">Polari a confronto</p>
-              <p className="text-xs text-ink-2">Velocità in foil ({u}) per angolo dal vento. Vento dall'alto.</p>
-              <EChart option={polarOpt} height={340} label="Diagrammi polari a confronto" />
-              <p className="flex justify-between px-2 text-xs text-ink-2">
-                <span>← mure a sinistra</span>
-                <span>mure a dritta →</span>
-              </p>
+            <div className="mt-4 space-y-4 lg:mt-0">
+              <CompareTable series={series} settings={settings} sameTime />
+              <BestLegsCompare riders={legRiders} unit={unit} sharedWind={wind != null} />
+              <ManeuversCompare riders={maneuverRiders} unit={unit} />
+              {polars}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <SessionCards series={series} unit={unit} />
+          <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
+            <div className="space-y-4">
+              <CompareTable series={series} settings={settings} sameTime={false} />
+              {polars}
+            </div>
+            <div className="space-y-4">
+              <BestLegsCompare riders={legRiders} unit={unit} sharedWind={false} />
+              <ManeuversCompare riders={maneuverRiders} unit={unit} />
+            </div>
+          </div>
+          <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>
+        </>
+      )}
     </div>
+  )
+}
+
+/** Sessions from different days: where, when and with what wind each was sailed, to read the numbers by. */
+function SessionCards({ series, unit }: { series: Shown[]; unit: SpeedUnit }) {
+  return (
+    <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      {series.map((s) => (
+        <li key={s.rec.id} className="min-w-0">
+          <Link to={s.link} className={`${card} press block p-2`}>
+            <CoastThumb points={s.rec.preview} windDir={s.a.summary.windDir} className="h-24 w-full rounded-xl" />
+            <span className="mt-1.5 flex items-center gap-1.5 px-0.5">
+              <LineKey color={s.color} />
+              <span className="truncate font-display text-[17px] leading-tight font-semibold">{s.name}</span>
+            </span>
+            <span className="block truncate px-0.5 text-xs text-ink-2">
+              {/* The day, unless the name says it already. */}
+              {[s.spot, !s.name.includes(fmtShortDate(s.a.summary.start)) && fmtShortDate(s.a.summary.start), fmtTime(s.a.summary.start)].filter(Boolean).join(' · ')}
+            </span>
+            <span className="block truncate px-0.5 text-xs text-ink-2">
+              {s.rec.windSpeed != null ? `vento ${windText(s.rec.windSpeed, unit)}` : 'vento non inserito'}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 type Metric = {
   label: string
-  get: (s: SessionSummary) => number | null
-  fmt: (v: number | null) => ReactNode
-  /** Which way is better; ties and missing values get no mark. */
+  get: (x: Loaded) => number | null
+  fmt: (v: number | null) => string
+  /** Which way is better: the best in green and the worst in red, as on the map; none for the rest. */
   better?: 'max' | 'min'
+  /** The value as written, so that two numbers that read the same never get different colours. */
+  shown?: (v: number) => number
 }
 
-function CompareTable({ series, settings }: { series: (Loaded & { color: string; name: string })[]; settings: Settings }) {
+/** A number as written in Italian («18,4 kn», «67%»), back to a number. */
+const asWritten = (text: string) => Number(text.replace(/[^\d,]/g, '').replace(',', '.'))
+
+/** A distance as `fmtDist` writes it, in metres: whole metres, then tens, then hundreds. */
+function distWritten(m: number, unit: DistUnit): number {
+  if (unit === 'nm') {
+    const nm = m / 1852
+    return m < 18520 ? Math.round(nm * 100) : Math.round(nm * 10) * 10
+  }
+  return m < 1000 ? Math.round(m) : m < 10000 ? Math.round(m / 10) * 10 : Math.round(m / 100) * 100
+}
+
+const tone = (r: Rank | undefined) => (r === 'best' ? 'font-semibold text-good-text' : r === 'worst' ? 'font-semibold text-critical-text' : '')
+
+function CompareTable({ series, settings, sameTime }: { series: Shown[]; settings: Settings; sameTime: boolean }) {
   const unit = settings.speedUnit
   const u = SPEED_SHORT[unit]
   const sp = (v: number | null) => (v == null ? '–' : `${fmtSpeed(v, unit)} ${u}`)
   const ratio = (ok: number, n: number) => (n ? ok / n : null)
   const metrics: Metric[] = [
-    { label: 'Data', get: (s) => s.start, fmt: (v) => (v == null ? '–' : `${fmtDate(v)}, ${fmtTime(v)}`) },
-    { label: 'Durata', get: (s) => s.duration, fmt: (v) => fmtDuration(v) },
-    { label: 'Distanza', get: (s) => s.distance, fmt: (v) => fmtDist(v, settings.distUnit), better: 'max' },
-    { label: 'In foil', get: (s) => s.foilShare, fmt: (v) => fmtPct(v), better: 'max' },
-    { label: 'Velocità max (2 s)', get: (s) => s.records.s2, fmt: sp, better: 'max' },
-    { label: 'Max su 10 s', get: (s) => s.records.s10, fmt: sp, better: 'max' },
-    { label: '5×10 s', get: (s) => s.records.s5x10, fmt: sp, better: 'max' },
-    { label: 'Max su 500 m', get: (s) => s.records.m500, fmt: sp, better: 'max' },
-    { label: 'Media in foil', get: (s) => s.avgFoilSpeed, fmt: sp, better: 'max' },
-    { label: 'Strambate in foil', get: (s) => ratio(s.jibesFoiled, s.jibes), fmt: (v) => fmtPct(v), better: 'max' },
-    { label: 'Virate in foil', get: (s) => ratio(s.tacksFoiled, s.tacks), fmt: (v) => fmtPct(v), better: 'max' },
-    { label: 'Angolo di bolina', get: (s) => s.upwindAngle, fmt: (v) => (v == null ? '–' : `${Math.round(v)}°`), better: 'min' },
-    { label: 'Miglior VMG bolina', get: (s) => s.bestVmgUp, fmt: sp, better: 'max' },
-    { label: 'Miglior VMG poppa', get: (s) => s.bestVmgDown, fmt: sp, better: 'max' },
-    { label: 'Decolli', get: (s) => s.takeoffs, fmt: (v) => (v == null ? '–' : String(v)) },
+    { label: 'Punteggio', get: (x) => sessionScores(x.a.summary.perf, x.rec.windSpeed)?.overall ?? null, fmt: (v) => (v == null ? '–' : String(v)), better: 'max' },
+    // Together, the wind was the same for everybody; on different days it says how to read the rest.
+    ...(sameTime ? [] : [{ label: 'Vento', get: (x: Loaded) => x.rec.windSpeed ?? null, fmt: (v: number | null) => (v == null ? '–' : windText(v, unit)) }]),
+    { label: 'Durata', get: (x) => x.a.summary.duration, fmt: (v) => fmtDuration(v) },
+    { label: 'Distanza', get: (x) => x.a.summary.distance, fmt: (v) => fmtDist(v, settings.distUnit), better: 'max', shown: (v) => distWritten(v, settings.distUnit) },
+    { label: 'In foil', get: (x) => x.a.summary.foilShare, fmt: (v) => fmtPct(v), better: 'max' },
+    { label: 'Velocità max (2 s)', get: (x) => x.a.summary.records.s2, fmt: sp, better: 'max' },
+    { label: 'Max su 10 s', get: (x) => x.a.summary.records.s10, fmt: sp, better: 'max' },
+    { label: '5×10 s', get: (x) => x.a.summary.records.s5x10, fmt: sp, better: 'max' },
+    { label: 'Max su 500 m', get: (x) => x.a.summary.records.m500, fmt: sp, better: 'max' },
+    { label: 'Media in foil', get: (x) => x.a.summary.avgFoilSpeed, fmt: sp, better: 'max' },
+    { label: 'Strambate in foil', get: (x) => ratio(x.a.summary.jibesFoiled, x.a.summary.jibes), fmt: (v) => fmtPct(v), better: 'max' },
+    { label: 'Virate in foil', get: (x) => ratio(x.a.summary.tacksFoiled, x.a.summary.tacks), fmt: (v) => fmtPct(v), better: 'max' },
+    { label: 'Angolo di bolina', get: (x) => x.a.summary.upwindAngle, fmt: (v) => (v == null ? '–' : `${Math.round(v)}°`), better: 'min' },
+    { label: 'Miglior VMG bolina', get: (x) => x.a.summary.bestVmgUp, fmt: sp, better: 'max' },
+    { label: 'Miglior VMG poppa', get: (x) => x.a.summary.bestVmgDown, fmt: sp, better: 'max' },
+    // Every take-off but the first is one after touching down or falling: fewer is better.
+    { label: 'Decolli', get: (x) => x.a.summary.takeoffs, fmt: (v) => (v == null ? '–' : String(v)), better: 'min' },
   ]
   return (
     <div className={`${card} overflow-x-auto`}>
@@ -432,17 +527,15 @@ function CompareTable({ series, settings }: { series: (Loaded & { color: string;
         </thead>
         <tbody>
           {metrics.map((m) => {
-            const vals = series.map((s) => m.get(s.a.summary))
-            const finite = vals.filter((v): v is number => v != null && Number.isFinite(v))
-            const best = m.better && finite.length > 1 ? (m.better === 'max' ? Math.max(...finite) : Math.min(...finite)) : null
-            const unique = best != null && finite.filter((v) => v === best).length === 1
+            const vals = series.map(m.get)
+            const ranks = m.better ? rankValues(vals.map((v) => (v == null ? null : m.shown ? m.shown(v) : asWritten(m.fmt(v)))), m.better) : []
             return (
               <tr key={m.label} className="border-t border-line">
                 <td className="px-3 py-2 text-ink-2">{m.label}</td>
                 {vals.map((v, k) => (
-                  <td key={k} className={`px-2 py-2 text-right tabular ${unique && v === best ? 'font-semibold text-ink' : ''}`}>
+                  <td key={k} className={`px-2 py-2 text-right tabular ${tone(ranks[k])}`}>
                     {m.fmt(v)}
-                    {unique && v === best && <span className="sr-only"> (migliore)</span>}
+                    {ranks[k] && <span className="sr-only"> ({ranks[k] === 'best' ? 'migliore' : 'peggiore'})</span>}
                   </td>
                 ))}
               </tr>
@@ -450,7 +543,7 @@ function CompareTable({ series, settings }: { series: (Loaded & { color: string;
           })}
         </tbody>
       </table>
-      <p className="px-3 pb-3 text-xs text-ink-2">In grassetto il valore migliore di ogni riga.</p>
+      <p className="px-3 pb-3 text-xs text-ink-2">In verde il migliore di ogni riga, in rosso il peggiore.</p>
     </div>
   )
 }

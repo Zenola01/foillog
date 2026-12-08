@@ -1,2 +1,4 @@
-/** App version from package.json, injected by Vite. */
+/** When the commit the app was built from was made (ISO 8601), injected by Vite: the app's version. */
 declare const __APP_VERSION__: string
+/** Short hash of that commit, or empty. */
+declare const __APP_COMMIT__: string

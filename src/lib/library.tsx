@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from './auth'
 import { shareSession } from './cloud'
 import { demoFiles, demoModelWind, demoStartTime } from './demo'
@@ -21,7 +21,7 @@ import { fmtShortDate, fmtTime } from './units'
 export interface ImportJob {
   key: string
   name: string
-  status: 'reading' | 'analyzing' | 'sharing' | 'done' | 'duplicate' | 'error'
+  status: 'reading' | 'analyzing' | 'wind' | 'sharing' | 'done' | 'duplicate' | 'cancelled' | 'error'
   error?: string
   sessionId?: string
   /** Set when the session also went to the crew. */
@@ -30,9 +30,24 @@ export interface ImportJob {
   shareError?: string
 }
 
+/** A session just analysed, waiting for the rider to say what wind there was before it is kept. */
+export interface WindQuestion {
+  key: string
+  /** The file it came from, and which of the files being imported it is. */
+  name: string
+  of: [number, number]
+  start: number
+  preview: [number, number][]
+  windDir: number | null
+}
+
 interface LibraryValue {
   sessions: SessionRecord[] | null
   jobs: ImportJob[]
+  /** The wind asked for the session being imported; answered with `answerWind`. */
+  windQuestion: WindQuestion | null
+  /** The mean wind on the water (m/s), or null not to import the session. */
+  answerWind: (ms: number | null) => void
   persistent: boolean
   importFiles: (files: File[]) => Promise<SessionRecord[]>
   importDemo: () => Promise<SessionRecord[]>
@@ -70,6 +85,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const { user, profile } = useAuth()
   const [sessions, setSessions] = useState<SessionRecord[] | null>(null)
   const [jobs, setJobs] = useState<ImportJob[]>([])
+  const [windQuestion, setWindQuestion] = useState<WindQuestion | null>(null)
+  const windAnswer = useRef<((ms: number | null) => void) | null>(null)
   const [cloudVersion, setCloudVersion] = useState(0)
   // Signed in, your own sessions carry your crew name.
   const riderName = profile?.display_name ?? myName(settings)
@@ -83,12 +100,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const setJob = (key: string, patch: Partial<ImportJob>) =>
     setJobs((js) => js.map((j) => (j.key === key ? { ...j, ...patch } : j)))
 
-  /** Analyses an imported track and stores it as a new session (or returns the existing copy). */
+  /**
+   * Analyses an imported track and stores it as a new session (or returns the existing copy). With
+   * `askWind`, the rider says what wind there was before it is kept; no answer, and it is not kept.
+   */
   const createSession = useCallback(
     async (
       imp: ImportResult,
-      o: { fileName: string; rider: string; modelWind?: ModelWind | null; demo?: boolean; title?: string },
-    ): Promise<{ rec: SessionRecord; duplicate: boolean }> => {
+      o: {
+        fileName: string
+        rider: string
+        modelWind?: ModelWind | null
+        demo?: boolean
+        title?: string
+        windSpeed?: number
+        askWind?: (q: Pick<WindQuestion, 'start' | 'preview' | 'windDir'>) => Promise<number | null>
+      },
+    ): Promise<{ rec: SessionRecord; duplicate: boolean } | { rec: null; duplicate: false }> => {
       const existing = (await listSessions()).find(
         (s) => s.summary.start === imp.track.t[0] && s.summary.points === imp.track.t.length && s.rider === o.rider,
       )
@@ -103,6 +131,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const modelWind =
         o.modelWind !== undefined ? o.modelWind : await fetchModelWind(lat / n, lon / n, imp.track.t[0], imp.track.t[n - 1])
       const analysis = await analyzeInWorker(imp.track, imp.wind, { foilOnKn: settings.foilOnKn, modelWind })
+      const preview = simplifyTrack(imp.track.lat, imp.track.lon)
+      let windSpeed = o.windSpeed
+      if (o.askWind) {
+        const answer = await o.askWind({ start: imp.track.t[0], preview, windDir: analysis.summary.windDir ?? null })
+        if (answer == null) return { rec: null, duplicate: false }
+        windSpeed = answer
+      }
       const rec: SessionRecord = {
         id: crypto.randomUUID(),
         createdAt: Date.now(),
@@ -115,8 +150,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         foilOnKn: settings.foilOnKn,
         windOverride: null,
         modelWind,
+        windSpeed,
         summary: analysis.summary,
-        preview: simplifyTrack(imp.track.lat, imp.track.lon),
+        preview,
         warnings: imp.warnings,
         demo: o.demo,
       }
@@ -131,12 +167,22 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const queued = files.map((f) => ({ key: crypto.randomUUID(), name: f.name, status: 'reading' as const, file: f }))
       setJobs((js) => [...js.filter((j) => j.status !== 'done' && j.status !== 'duplicate'), ...queued.map(({ file: _f, ...j }) => j)])
       const created: SessionRecord[] = []
-      for (const q of queued) {
+      for (const [k, q] of queued.entries()) {
         try {
           const buf = await q.file.arrayBuffer()
           setJob(q.key, { status: 'analyzing' })
           const imp = await importInWorker(q.file.name, buf, q.file.lastModified)
-          const { rec, duplicate } = await createSession(imp, { fileName: q.file.name, rider: riderName })
+          const askWind = (about: Pick<WindQuestion, 'start' | 'preview' | 'windDir'>) =>
+            new Promise<number | null>((resolve) => {
+              setJob(q.key, { status: 'wind' })
+              windAnswer.current = resolve
+              setWindQuestion({ key: q.key, name: q.file.name, of: [k + 1, queued.length], ...about })
+            })
+          const { rec, duplicate } = await createSession(imp, { fileName: q.file.name, rider: riderName, askWind })
+          if (!rec) {
+            setJob(q.key, { status: 'cancelled' })
+            continue
+          }
           if (duplicate) {
             setJob(q.key, { status: 'duplicate', sessionId: rec.id, cloudId: rec.cloudId })
             continue
@@ -174,14 +220,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         fileName: f.name,
         rider: f.friend ? 'Amico (esempio)' : riderName,
         modelWind: demoModelWind,
+        // The examples' riders "typed in" the wind they were made with.
+        windSpeed: demoModelWind.speed,
         demo: true,
         title: 'Esempio, Lago di Garda',
       })
-      created.push(rec)
+      if (rec) created.push(rec)
     }
     await refresh()
     return created
   }, [createSession, refresh, riderName])
+
+  const answerWind = useCallback((ms: number | null) => {
+    const answer = windAnswer.current
+    windAnswer.current = null
+    setWindQuestion(null)
+    answer?.(ms)
+  }, [])
 
   const updateSession = useCallback(
     async (id: string, patch: Partial<SessionRecord>) => {
@@ -271,6 +326,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     () => ({
       sessions,
       jobs,
+      windQuestion,
+      answerWind,
       persistent: isPersistent(),
       importFiles,
       importDemo,
@@ -285,7 +342,23 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       forgetCloud,
       cloudVersion,
     }),
-    [sessions, jobs, importFiles, importDemo, updateSession, removeSession, removeAll, reanalyzeAll, share, mirror, removeByCloudId, forgetCloud, cloudVersion],
+    [
+      sessions,
+      jobs,
+      windQuestion,
+      answerWind,
+      importFiles,
+      importDemo,
+      updateSession,
+      removeSession,
+      removeAll,
+      reanalyzeAll,
+      share,
+      mirror,
+      removeByCloudId,
+      forgetCloud,
+      cloudVersion,
+    ],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

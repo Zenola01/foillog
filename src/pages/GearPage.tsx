@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from '../components/ui'
 import { useAuth } from '../lib/auth'
@@ -21,7 +22,9 @@ export default function GearPage() {
   const confirm = useConfirm()
   const history = useHistory(user?.id)
   const [error, setError] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
+  // «Aggiungi attrezzatura» in the settings opens the form straight away.
+  const [params] = useSearchParams()
+  const [adding, setAdding] = useState(params.has('aggiungi'))
 
   // How much each item was used: your crew sessions, or the ones on this device when signed out.
   const use = useMemo(() => {

@@ -15,6 +15,7 @@ import type { SessionData } from '../lib/store'
 import type { ThemeColors } from '../lib/theme'
 import type { Maneuver, SessionAnalysis, Tack } from '../lib/types'
 import { fmtNum, fmtPct, fmtSpeed, fmtTimeSec, SPEED_SHORT, toUnit, type SpeedUnit } from '../lib/units'
+import { Distribution, type DistGroup } from './Distribution'
 import { EChart, type Chart } from './EChart'
 import { btnGhost, card, LineKey, Outcome, Segmented, StatTile, zones } from './ui'
 
@@ -58,7 +59,9 @@ interface AveragePath {
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : NaN)
 
+/** One kind of manoeuvre, tacks or jibes, each in its own tab. */
 export function ManeuversTab({
+  kind,
   a,
   tr,
   unit,
@@ -67,6 +70,7 @@ export function ManeuversTab({
   onPick,
   onSelect,
 }: {
+  kind: Kind
   a: SessionAnalysis
   tr: Track
   unit: SpeedUnit
@@ -78,11 +82,14 @@ export function ManeuversTab({
   onSelect: (k: number | null) => void
 }) {
   if (a.wind.dir == null) return <p className={`${card} p-4 text-sm text-ink-2`}>Imposta il vento per riconoscere strambate e virate.</p>
-  if (!a.maneuvers.length) return <p className={`${card} p-4 text-sm text-ink-2`}>Nessuna strambata o virata riconosciuta in questa uscita.</p>
-  return <Analysis a={a} tr={tr} windDir={a.wind.dir} unit={unit} colors={colors} selected={selected} onPick={onPick} onSelect={onSelect} />
+  if (!a.maneuvers.some((m) => m.kind === kind)) return <p className={`${card} p-4 text-sm text-ink-2`}>{NONE[kind]}</p>
+  return <Analysis kind={kind} a={a} tr={tr} windDir={a.wind.dir} unit={unit} colors={colors} selected={selected} onPick={onPick} onSelect={onSelect} />
 }
 
+const NONE: Record<Kind, string> = { tack: 'Nessuna virata riconosciuta in questa uscita.', jibe: 'Nessuna strambata riconosciuta in questa uscita.' }
+
 function Analysis({
+  kind,
   a,
   tr,
   windDir,
@@ -92,6 +99,7 @@ function Analysis({
   onPick,
   onSelect,
 }: {
+  kind: Kind
   a: SessionAnalysis
   tr: Track
   windDir: number
@@ -104,21 +112,139 @@ function Analysis({
   const u = SPEED_SHORT[unit]
   const ms = a.maneuvers
   const details = useMemo(() => maneuverDetails(tr, ms, windDir), [tr, ms, windDir])
-
-  const jibes = ms.filter((m) => m.kind === 'jibe')
+  const mine = ms.filter((m) => m.kind === kind)
+  const done = details.filter((d): d is ManeuverDetail => d != null && d.maneuver.kind === kind)
+  const foiled = mine.filter((m) => m.foiled).length
+  const fell = mine.filter((m) => m.fell).length
 
   return (
     <div className="space-y-4">
       <div className={`${zones} [--cols:2]`}>
-        <StatTile label="Velocità minima in strambata" value={fmtSpeed(mean(jibes.filter((m) => !m.fell).map((m) => m.minSpeed)), unit)} unit={u} sub="media" />
-        <StatTile
-          label="Durata media strambata"
-          value={jibes.length ? `${fmtNum(mean(details.flatMap((d) => (d?.maneuver.kind === 'jibe' ? d.turnSeconds : []))), 0)} s` : '–'}
-        />
-        <StatTile label="Cadute o soste" value={String(a.summary.falls)} sub={`${ms.filter((m) => m.fell).length} in manovra`} />
+        <StatTile label="In foil" share={foiled / mine.length} value={`${foiled}/${mine.length}`} sub={fmtPct(foiled / mine.length)} />
+        <StatTile label="VMG medio" value={fmtSpeed(mean(done.flatMap((d) => d.meanVmg ?? [])), unit)} unit={u} sub="dall'ingresso all'uscita" />
+        <StatTile label="Velocità minima" value={fmtSpeed(mean(done.map((d) => d.maneuver.minSpeed)), unit)} unit={u} sub="media" />
+        <StatTile label="Cadute" value={String(fell)} sub={fell ? `su ${mine.length} ${PLURAL[kind].toLowerCase()}` : `in ${PLURAL[kind].toLowerCase()}`} />
       </div>
 
-      <Overlay details={details} maneuvers={ms} tr={tr} unit={unit} colors={colors} selected={selected} onSelect={onSelect} onPick={onPick} />
+      <SideCandles details={done} unit={unit} kind={kind} />
+
+      <Overlay kind={kind} details={details} maneuvers={ms} tr={tr} unit={unit} colors={colors} selected={selected} onSelect={onSelect} onPick={onPick} />
+    </div>
+  )
+}
+
+/** Each manoeuvre's mean VMG and lowest speed, from starboard against from port. */
+function SideCandles({ details, unit, kind }: { details: ManeuverDetail[]; unit: SpeedUnit; kind: Kind }) {
+  const u = SPEED_SHORT[unit]
+  const groups = (get: (d: ManeuverDetail) => number | null): DistGroup[] =>
+    (['S', 'P'] as const).map((from) => {
+      const of = details.filter((d) => d.maneuver.from === from)
+      return {
+        key: from,
+        label: from === 'S' ? 'da dritta' : 'da sinistra',
+        note: of.length === 1 ? `1 ${KIND_NAME[kind].toLowerCase()}` : `${of.length} ${PLURAL[kind].toLowerCase()}`,
+        values: of.flatMap((d) => {
+          const v = get(d)
+          return v == null ? [] : [toUnit(v, unit)]
+        }),
+      }
+    })
+  const vmg = groups((d) => d.meanVmg)
+  const low = groups((d) => d.maneuver.minSpeed)
+  if (!vmg.some((g) => g.values.length)) return null
+  return (
+    <div className={`${card} space-y-2 p-3`}>
+      <div>
+        <p className="card-title">{PLURAL[kind]} da dritta e da sinistra ({u})</p>
+        <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle manovre, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="min-w-0">
+          <p className="px-1 text-sm font-semibold">VMG medio</p>
+          <Distribution groups={vmg} unit={u} better="max" height={200} label={`VMG medio delle ${PLURAL[kind].toLowerCase()}, da dritta e da sinistra`} />
+        </div>
+        <div className="min-w-0">
+          <p className="px-1 text-sm font-semibold">Velocità minima</p>
+          <Distribution groups={low} unit={u} better="max" height={200} label={`Velocità minima nelle ${PLURAL[kind].toLowerCase()}, da dritta e da sinistra`} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** A rider on the compare page, with what the manoeuvres need. */
+export interface ManeuverRider {
+  id: string
+  name: string
+  color: string
+  a: SessionAnalysis
+  track: Track
+  /** The wind the manoeuvres are measured against: shared when sailing together, each one's own otherwise. */
+  windDir: number | null
+}
+
+/**
+ * Compare page: the tacks or the jibes of each rider as violins, so that whether one keeps more VMG and
+ * speed shows in the shape and not only in an average.
+ */
+export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; unit: SpeedUnit }) {
+  const [kind, setKind] = useState<Kind>('jibe')
+  const u = SPEED_SHORT[unit]
+  const per = useMemo(
+    () => riders.map((r) => ({ r, details: r.windDir == null ? [] : maneuverDetails(r.track, r.a.maneuvers, r.windDir) })),
+    [riders],
+  )
+  const groups = (get: (d: ManeuverDetail) => number | null): DistGroup[] =>
+    per.map(({ r, details }) => {
+      const all = r.a.maneuvers.filter((m) => m.kind === kind)
+      const foiled = all.filter((m) => m.foiled).length
+      return {
+        key: r.id,
+        label: r.name,
+        color: r.color,
+        note: all.length ? `${foiled}/${all.length} in foil` : 'nessuna',
+        values: details.flatMap((d) => {
+          const v = d && d.maneuver.kind === kind ? get(d) : null
+          return v == null ? [] : [toUnit(v, unit)]
+        }),
+      }
+    })
+  const vmg = groups((d) => d.meanVmg)
+  const low = groups((d) => d.maneuver.minSpeed)
+  if (!riders.some((r) => r.a.maneuvers.length)) return null
+  const what = PLURAL[kind].toLowerCase()
+  return (
+    <div className={`${card} space-y-3 p-3`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="card-title">Manovre a confronto ({u})</p>
+        <Segmented
+          label="Quali manovre"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'jibe', label: 'Strambate' },
+            { value: 'tack', label: 'Virate' },
+          ]}
+        />
+      </div>
+      <p className="text-xs text-ink-2">
+        Più il violino è largo, più {what} a quel valore; dentro, la riga va dal 25% al 75% e il pallino è la mediana. Le cadute non
+        contano. Tocca un violino per i numeri.
+      </p>
+      {vmg.some((g) => g.values.length) ? (
+        <>
+          <div>
+            <p className="px-1 text-sm font-semibold">VMG medio</p>
+            <Distribution kind="violin" groups={vmg} unit={u} better="max" height={210} label={`VMG medio nelle ${what}, rider per rider`} />
+          </div>
+          <div>
+            <p className="px-1 text-sm font-semibold">Velocità minima</p>
+            <Distribution kind="violin" groups={low} unit={u} better="max" height={210} label={`Velocità minima nelle ${what}, rider per rider`} />
+          </div>
+        </>
+      ) : (
+        <p className="text-sm text-ink-2">Nessuna {KIND_NAME[kind].toLowerCase()} da confrontare.</p>
+      )}
     </div>
   )
 }
@@ -183,6 +309,7 @@ function SideAverages({ maneuvers, details, kind, unit }: { maneuvers: Maneuver[
 
 /** The manoeuvres of one kind on top of each other: their paths and what happened along them. */
 function Overlay({
+  kind,
   details,
   maneuvers,
   tr,
@@ -192,6 +319,7 @@ function Overlay({
   onSelect,
   onPick,
 }: {
+  kind: Kind
   details: (ManeuverDetail | null)[]
   maneuvers: Maneuver[]
   tr: Track
@@ -204,7 +332,6 @@ function Overlay({
   const u = SPEED_SHORT[unit]
   const all = useMemo(() => details.filter((d): d is ManeuverDetail => d != null), [details])
   const count = (k: Kind, from?: Tack) => all.filter((d) => d.maneuver.kind === k && (!from || d.maneuver.from === from)).length
-  const [kind, setKind] = useState<Kind>(() => (count('jibe') >= count('tack') ? 'jibe' : 'tack'))
   const [wantedSide, setSide] = useState<Tack>(() => (count(kind, 'S') >= count(kind, 'P') ? 'S' : 'P'))
   // A kind of manoeuvre may have been sailed from one side only.
   const side: Tack = count(kind, wantedSide) > 0 ? wantedSide : wantedSide === 'S' ? 'P' : 'S'
@@ -216,8 +343,8 @@ function Overlay({
   if (selected !== seen) {
     setSeen(selected)
     const m = selected != null ? details[selected]?.maneuver : null
-    if (m) {
-      setKind(m.kind)
+    // One of the other kind belongs to the other tab, which shows it.
+    if (m && m.kind === kind) {
       setSide(m.from)
       setView(selected!)
     }
@@ -305,11 +432,10 @@ function Overlay({
   const heelLines = useMemo(() => lines((d) => d.heel), [lines])
   const speedLines = useMemo(() => lines((d) => d.speed, (v) => toUnit(v, unit)), [lines, unit])
 
-  const falls = details.filter((d) => d == null).length
-  const pickedFall = selected != null && details[selected] == null
-  if (!all.length) return <p className={`${card} p-4 text-sm text-ink-2`}>Solo cadute in questa uscita: nessuna traiettoria da confrontare.</p>
+  const falls = maneuvers.filter((m) => m.kind === kind && m.fell).length
+  const pickedFall = selected != null && details[selected] == null && maneuvers[selected]?.kind === kind
+  if (!count(kind)) return <p className={`${card} p-4 text-sm text-ink-2`}>Solo cadute: nessuna traiettoria da confrontare.</p>
 
-  const kinds = (['jibe', 'tack'] as const).filter((k) => count(k) > 0)
   const touched = shown.some((d) => !d.maneuver.foiled)
 
   return (
@@ -320,7 +446,6 @@ function Overlay({
           <p className="text-xs text-ink-2">Allineate {PASSAGE[kind]} (il pallino). Tocca una linea per i numeri.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Segmented label="Tipo di manovra" value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k, label: `${PLURAL[k]} (${count(k)})` }))} />
           <Segmented
             label="Lato"
             value={side}

@@ -50,14 +50,19 @@ function averages(legs: Leg[], course: Course): LegAverages | null {
   return { legs: legs.length, seconds, distance, speed: distance / seconds, vmg: vmg / seconds, angle: angle / seconds }
 }
 
+/** The legs that count as sailed on `course`: long enough, mostly on the foil, with the wind known. */
+export const legPool = (legs: Leg[], course: Course) =>
+  legs.filter((l) => l.twa != null && l.vmg != null && courseOf(l.twa) === course && l.duration >= MIN_LEG_SECONDS && l.foilShare >= MIN_LEG_FOIL)
+
+/** VMG a leg made good on its course, positive both ways (speed on a reach). */
+export const legMade = (l: Leg, course: Course) => made(l, course)
+
 /**
  * The best `share` (0..1] of the legs sailed on `course` (by VMG, or speed on a reach) with their
  * averages; at least one leg when any qualifies. Null without the wind or without such legs.
  */
 export function bestLegs(legs: Leg[], course: Course, share: number): BestLegs | null {
-  const pool = legs.filter(
-    (l) => l.twa != null && l.vmg != null && courseOf(l.twa) === course && l.duration >= MIN_LEG_SECONDS && l.foilShare >= MIN_LEG_FOIL,
-  )
+  const pool = legPool(legs, course)
   if (!pool.length) return null
   pool.sort((a, b) => score(b, course) - score(a, course))
   const chosen = pool.slice(0, Math.max(1, Math.ceil(pool.length * share - 1e-9)))

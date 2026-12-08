@@ -1,16 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
+import { IconChevron, IconPlus } from '../components/icons'
 import { btnPrimary, btnSecondary, card, Segmented } from '../components/ui'
 import { useAuth } from '../lib/auth'
+import { GEAR_KINDS } from '../lib/gear'
+import { useGear } from '../lib/gearList'
 import { useLibrary } from '../lib/library'
 import { useSettings } from '../lib/settings'
+import type { GearItem } from '../lib/types'
 import { fmtNum, fromUnit, MS_TO_KN, SPEED_SHORT, toUnit } from '../lib/units'
+
+/** The app's version: when the commit it was built from was made, «9 dic 2026, 15:42». */
+const VERSION = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(
+  new Date(__APP_VERSION__),
+)
+
+/** What the gear list holds, «2 ali, 1 tavola, 1 foil», or what it is for while it is empty. */
+function gearSummary(items: GearItem[]): string {
+  const active = items.filter((g) => !g.retired)
+  if (!active.length) return 'Ali, tavole e foil: aggiungili qui e scegli in ogni uscita cosa hai usato.'
+  return GEAR_KINDS.flatMap((k) => {
+    const n = active.filter((g) => g.kind === k.id).length
+    const word = k.id === 'other' ? (n === 1 ? 'altro' : 'altri') : (n === 1 ? k.name : k.plural).toLowerCase()
+    return n ? [`${n} ${word}`] : []
+  }).join(', ')
+}
 
 export default function SettingsPage() {
   const { settings, update } = useSettings()
   const { sessions, removeAll, reanalyzeAll } = useLibrary()
   const { user, profile, signOut, rename } = useAuth()
+  const { items: gear } = useGear()
   const [accountError, setAccountError] = useState<string | null>(null)
   const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
@@ -39,7 +60,13 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="page-title">Impostazioni</h1>
+      <div>
+        <h1 className="page-title">Impostazioni</h1>
+        <p className="text-sm text-ink-2">
+          FoilLog, versione {VERSION}
+          {__APP_COMMIT__ && <span className="text-muted"> ({__APP_COMMIT__})</span>}
+        </p>
+      </div>
 
       <section className={`${card} space-y-3 p-4`}>
         <h2 className="card-title">Account e crew</h2>
@@ -81,12 +108,24 @@ export default function SettingsPage() {
         )}
       </section>
 
-      <Link to="/attrezzatura" className={`${card} flex items-center gap-3 p-4`}>
-        <span className="min-w-0 flex-1">
-          <span className="block text-base font-semibold">Attrezzatura</span>
-          <span className="block text-sm text-ink-2">Ali, tavole e foil da scegliere in ogni uscita</span>
-        </span>
-      </Link>
+      <section className={`${card} space-y-3 p-4`}>
+        <div>
+          <h2 className="card-title">Attrezzatura</h2>
+          <p className="text-sm text-ink-2">{gearSummary(gear ?? [])}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/attrezzatura?aggiungi=1" className={btnPrimary}>
+            <IconPlus width={18} height={18} />
+            Aggiungi attrezzatura
+          </Link>
+          {gear && gear.length > 0 && (
+            <Link to="/attrezzatura" className={btnSecondary}>
+              La tua lista
+              <IconChevron width={16} height={16} />
+            </Link>
+          )}
+        </div>
+      </section>
 
       <section className={`${card} divide-y divide-[var(--border)]`}>
         {!user && (
@@ -237,7 +276,6 @@ export default function SettingsPage() {
           <a href="https://openfreemap.org" className="underline">OpenFreeMap</a>. Vento:{' '}
           <a href="https://open-meteo.com" className="underline">Open-Meteo</a> (CC BY 4.0). Grafici: Apache ECharts. Mappe: MapLibre.
         </p>
-        <p>FoilLog {__APP_VERSION__}</p>
       </section>
     </div>
   )

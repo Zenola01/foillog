@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { SATELLITE_CREDIT } from '../components/CoastThumb'
 import { FeedCard } from '../components/FeedCard'
 import { FileDrop } from '../components/FileDrop'
 import { IconShare, IconX, Logo } from '../components/icons'
@@ -10,19 +11,21 @@ import { useAuth } from '../lib/auth'
 import { feed, myCrews, type CloudSession } from '../lib/cloud'
 import { byDay } from '../lib/crewStats'
 import { useLibrary, type ImportJob } from '../lib/library'
+import { lineOf } from '../lib/sessionLine'
 import { useMissingScores, useOthersPerf } from '../lib/missingScores'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import type { SessionRecord } from '../lib/store'
-import { together, type Span } from '../lib/together'
 import type { SessionSummary } from '../lib/types'
-import { fmtShortDate, fmtTime } from '../lib/units'
+import { fmtShortDate } from '../lib/units'
 
 const STATUS: Record<ImportJob['status'], string> = {
   reading: 'Lettura…',
   analyzing: 'Analisi…',
+  wind: 'Che vento c’era?',
   sharing: 'Invio alla crew…',
   done: 'Importata',
   duplicate: 'Già presente',
+  cancelled: 'Non importata',
   error: 'Errore',
 }
 
@@ -59,14 +62,6 @@ function DayMark({ at }: { at: number }) {
   )
 }
 
-/** The title the app makes up says only when: next to its day, the time is all it has to add. */
-const headingOf = (s: Pick<SessionRecord, 'title' | 'summary'>) => (s.title.startsWith('Uscita del ') ? fmtTime(s.summary.start) : s.title)
-
-/** The line under a title: the time, unless the title says it already (as the ones the app makes up do), and the rest. */
-function aboutLine(s: Pick<SessionRecord, 'title' | 'summary'>, ...rest: (string | false | undefined)[]): string {
-  const time = fmtTime(s.summary.start)
-  return [!s.title.includes(time) && time, ...rest].filter(Boolean).join(', ')
-}
 
 /** A session in the list: from the crew's project, or kept on this device only. */
 type Entry = { at: number; row: CloudSession; rec?: undefined } | { at: number; rec: SessionRecord; row?: undefined }
@@ -82,7 +77,6 @@ export default function HomePage() {
   const { settings } = useSettings()
   const navigate = useNavigate()
   const [view, setView] = useState(lastView)
-  const [selected, setSelected] = useState<string[]>([])
   const [demoBusy, setDemoBusy] = useState(false)
   const [loaded, setLoaded] = useState<Record<View, CloudSession[] | null>>({ mine: null, feed: null })
   const [more, setMore] = useState(false)
@@ -166,27 +160,6 @@ export default function HomePage() {
     const created = await importFiles(files)
     if (files.length === 1 && created.length === 1) navigate(created[0].cloudId ? `/c/${created[0].cloudId}` : `/s/${created[0].id}`)
   }
-  const toggle = (id: string) =>
-    setSelected((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : sel.length >= 4 ? sel : [...sel, id]))
-  // Only sessions sailed at the same time can be compared: the box shows where somebody else was on
-  // the water together, and once one is ticked, only the sessions sailed with it can join.
-  const spans = useMemo(() => {
-    const m = new Map<string, Span>()
-    for (const r of loaded.feed ?? []) m.set(`c:${r.id}`, { start: Date.parse(r.started_at), end: Date.parse(r.ended_at) })
-    for (const s of local) m.set(s.id, s.summary)
-    return m
-  }, [loaded.feed, local])
-  const paired = useMemo(() => {
-    const ids = [...spans.keys()]
-    return new Set(ids.filter((a) => ids.some((b) => b !== a && together([spans.get(a)!, spans.get(b)!]))))
-  }, [spans])
-  const pick = (id: string): { selected?: boolean; onToggle?: () => void; blocked?: string } => {
-    if (!paired.has(id)) return {}
-    const on = selected.includes(id)
-    const chosen = selected.flatMap((x) => spans.get(x) ?? [])
-    const blocked = on ? undefined : chosen.length >= 4 ? 'max 4' : chosen.length && !together([...chosen, spans.get(id)!]) ? 'altro orario' : undefined
-    return { selected: on, onToggle: () => toggle(id), blocked }
-  }
   const shareOne = async (id: string) => {
     setSharing((m) => ({ ...m, [id]: 'busy' }))
     try {
@@ -239,7 +212,7 @@ export default function HomePage() {
             <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block rounded-3xl">
               <ScoreHero
                 scores={latest.scores}
-                caption={`Ultima uscita, ${fmtShortDate(latest.e.at)}`}
+                caption={[`Ultima uscita, ${fmtShortDate(latest.e.at)}`, latest.e.row?.spot?.name].filter(Boolean).join(' · ')}
                 track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
                 windDir={(latest.e.row ?? latest.e.rec).summary.windDir}
               />
@@ -257,7 +230,7 @@ export default function HomePage() {
         <div className={`${card} p-3`} aria-live="polite">
           <div className="mb-1 flex items-center justify-between">
             <p className="card-title">Importazione</p>
-            {jobs.every((j) => j.status === 'done' || j.status === 'duplicate' || j.status === 'error') && (
+            {jobs.every((j) => j.status === 'done' || j.status === 'duplicate' || j.status === 'cancelled' || j.status === 'error') && (
               <button type="button" onClick={dismissJobs} className="rounded-full p-2 text-ink-2 hover:bg-surface-2" aria-label="Chiudi">
                 <IconX width={18} height={18} />
               </button>
@@ -336,20 +309,19 @@ export default function HomePage() {
                     s={e.rec}
                     settings={settings}
                     showRider={view === 'feed'}
-                    {...(view === 'feed' ? pick(e.rec.id) : {})}
                     canShare={canShareRec(e.rec)}
                     sharing={sharing[e.rec.id]}
                     onShare={() => shareOne(e.rec.id)}
                   />
                 ) : view === 'feed' ? (
-                  <FeedCard key={e.row.id} s={e.row} userId={user!.id} settings={settings} {...pick(`c:${e.row.id}`)} />
+                  <FeedCard key={e.row.id} s={e.row} userId={user!.id} settings={settings} />
                 ) : (
                   <OutingCard
                     key={e.row.id}
                     to={`/c/${e.row.id}`}
                     s={e.row}
                     windSpeed={e.row.wind_speed}
-                    about={aboutLine(e.row, e.row.spot?.name, e.row.visibility === 'private' && 'solo per te')}
+                    line={lineOf(e.row, e.row.spot?.name, e.row.visibility === 'private' && 'solo per te')}
                     settings={settings}
                   />
                 ),
@@ -358,6 +330,7 @@ export default function HomePage() {
           </div>
         </section>
       ))}
+      {listed.length > 0 && <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>}
       {user && more && rows && (
         <button
           type="button"
@@ -377,24 +350,6 @@ export default function HomePage() {
       </div>
       </div>
 
-      {view === 'feed' && selected.length > 0 && (
-        <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 md:bottom-6">
-          <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-2 pr-2 pl-4 shadow-lg">
-            <span className="text-sm">{selected.length === 1 ? 'Scegli un’altra uscita nello stesso orario' : `${selected.length} uscite selezionate`}</span>
-            <button
-              type="button"
-              className={btnPrimary}
-              disabled={selected.length < 2}
-              onClick={() => navigate(`/confronta?ids=${selected.join(',')}`)}
-            >
-              Confronta
-            </button>
-            <button type="button" onClick={() => setSelected([])} className="rounded-full p-2 text-ink-2 hover:bg-surface-2" aria-label="Annulla selezione">
-              <IconX width={18} height={18} />
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -404,7 +359,7 @@ function DemoCard({ busy, onDemo }: { busy: boolean; onDemo: () => void }) {
     <div className={`${card} space-y-3 p-5`}>
       <p className="font-display text-[19px] leading-tight font-semibold">Vuoi vedere come funziona?</p>
       <p className="text-sm text-ink-2">
-        Carica due uscite di esempio sul Lago di Garda, la tua e quella di un amico nello stesso pomeriggio: potrai provare mappa, grafici,
+        Carica due uscite di esempio sul Lago di Garda, la tua e quella di un amico nello stesso pomeriggio: potrai provare mappa, andature,
         manovre e confronto prima di caricare i tuoi file. Gli esempi restano su questo dispositivo.
       </p>
       <button type="button" className={btnSecondary} disabled={busy} onClick={onDemo}>
@@ -426,46 +381,22 @@ function OutingCard({
   to,
   s,
   windSpeed,
-  about,
+  line,
   settings,
-  selected,
-  onToggle,
-  blocked,
   children,
 }: {
   to: string
   s: Pick<SessionRecord, 'title' | 'preview' | 'summary'>
   windSpeed: number | null | undefined
-  /** The line under the title. */
-  about: string
+  line: ReturnType<typeof lineOf>
   settings: Settings
-  selected?: boolean
-  /** Without it there is no compare box (nobody else on the water at the same time). */
-  onToggle?: () => void
-  /** Why it cannot join the sessions already ticked. */
-  blocked?: string
   children?: ReactNode
 }) {
   return (
-    <li className={`press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto] ${selected ? 'ring-2 ring-[var(--accent-text)]' : ''}`}>
-      <div className="flex items-center gap-3">
-        <Link to={to} className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl">
-          <SessionLine s={s} heading={headingOf(s)} windSpeed={windSpeed} about={about} settings={settings} />
-        </Link>
-        {onToggle && (
-          <label className={`flex shrink-0 flex-col items-center gap-0.5 px-1 text-[11px] text-ink-2 ${blocked ? 'opacity-60' : 'cursor-pointer'}`}>
-            <input
-              type="checkbox"
-              checked={!!selected}
-              disabled={!!blocked}
-              onChange={onToggle}
-              className="h-5 w-5 accent-[var(--accent-btn)]"
-              aria-label={`Seleziona ${s.title} per il confronto`}
-            />
-            {blocked ?? 'confronta'}
-          </label>
-        )}
-      </div>
+    <li className="press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto]">
+      <Link to={to} className="flex items-center gap-3 rounded-2xl">
+        <SessionLine s={s} windSpeed={windSpeed} {...line} settings={settings} />
+      </Link>
       {children}
     </li>
   )
@@ -483,15 +414,12 @@ function LocalCard({
   s: SessionRecord
   showRider: boolean
   settings: Settings
-  selected?: boolean
-  onToggle?: () => void
-  blocked?: string
   canShare: boolean
   sharing?: 'busy' | string
   onShare: () => void
 }) {
   return (
-    <OutingCard to={`/s/${s.id}`} s={s} windSpeed={s.windSpeed} about={aboutLine(s, showRider && s.rider, s.demo && 'esempio')} {...rest}>
+    <OutingCard to={`/s/${s.id}`} s={s} windSpeed={s.windSpeed} line={lineOf(s, null, showRider && s.rider, s.demo && 'esempio')} {...rest}>
       {canShare && (
         <div className="mt-1 flex items-center gap-2 pl-[6.5rem]">
           <button type="button" className={`${btnGhost} -ml-3`} onClick={onShare} disabled={sharing === 'busy'}>

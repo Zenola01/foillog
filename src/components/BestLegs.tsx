@@ -3,7 +3,8 @@ import { bestLegs, MIN_LEG_SECONDS, type BestLegs, type LegAverages } from '../l
 import { DOWNWIND_MIN, UPWIND_MAX, type Course } from '../lib/analysis/pointsOfSail'
 import { useSettings, type Settings } from '../lib/settings'
 import type { Leg } from '../lib/types'
-import { fmtDuration, fmtSpeed, SPEED_SHORT } from '../lib/units'
+import { rankValues, type Rank } from '../lib/stats'
+import { fmtDuration, fmtSpeed, SPEED_SHORT, toUnit } from '../lib/units'
 import { btnSecondary, card, LineKey, Segmented, StatTile, zones } from './ui'
 
 const SHARES = [
@@ -50,9 +51,12 @@ export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Set
   }
   const groups = ORDER.map((course) => ({ course, best: bestLegs(legs, course, share), all: bestLegs(legs, course, 1) }))
   const ref = (all: BestLegs | null, text: (a: BestLegs) => string) => (share < 1 && all ? `tutti: ${text(all)}` : undefined)
-  const sideRow = (label: string, s: LegAverages | null, vmg: boolean) => (
-    <tr key={label} className="border-t border-line">
-      <td className="px-3 py-2">{label}</td>
+  // «dritta» and «sinistra» under the name of the course: short enough for the VMG to fit on a phone.
+  const sideRow = (key: string, label: string, s: LegAverages | null, vmg: boolean) => (
+    <tr key={key} className="border-t border-line">
+      <th scope="row" className="py-2 pr-2 pl-5 text-left font-normal text-ink-2">
+        {label}
+      </th>
       <td className="px-2 py-2 text-right tabular">{deg(s?.angle)}</td>
       <td className="px-2 py-2 text-right tabular">{sp(s?.speed)}</td>
       <td className="px-2 py-2 text-right tabular">{vmg ? sp(s?.vmg) : '–'}</td>
@@ -97,7 +101,7 @@ export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Set
 
       {groups.some((g) => g.best) && (
         <div className="overflow-x-auto rounded-lg border border-line">
-          <table className="w-full min-w-[400px] text-sm">
+          <table className="w-full text-sm">
             <caption className="px-3 pt-2.5 text-left text-sm font-semibold">Per mure ({u})</caption>
             <thead className="text-xs text-ink-2">
               <tr>
@@ -110,8 +114,13 @@ export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Set
             </thead>
             <tbody>
               {groups.flatMap(({ course, best }) => [
-                sideRow(`${COURSE[course]}, mure a dritta`, best?.byTack.S ?? null, course !== 'reach'),
-                sideRow(`${COURSE[course]}, mure a sinistra`, best?.byTack.P ?? null, course !== 'reach'),
+                <tr key={course} className="border-t border-line">
+                  <th scope="rowgroup" colSpan={5} className="px-3 pt-2 pb-1 text-left font-semibold">
+                    {COURSE[course]}
+                  </th>
+                </tr>,
+                sideRow(`${course}S`, 'dritta', best?.byTack.S ?? null, course !== 'reach'),
+                sideRow(`${course}P`, 'sinistra', best?.byTack.P ?? null, course !== 'reach'),
               ])}
             </tbody>
           </table>
@@ -120,7 +129,7 @@ export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Set
 
       <p className="text-xs text-ink-2">
         {rule}
-        {share < 1 && ' I bordi scelti sono evidenziati sulla mappa e segnati con ★ nella tabella.'}
+        {share < 1 && ' I bordi scelti sono evidenziati sulla mappa.'}
       </p>
     </div>
   )
@@ -132,10 +141,14 @@ interface Row {
   label: string
   get: (s: RiderLegs) => number | null
   fmt: (v: number | null) => ReactNode
-  better?: 'max'
+  /** The value as written, to tell the best from the worst; none for the numbers with no better. */
+  rank?: (v: number | null) => number | null
 }
 
-/** Compare page: each rider's best legs side by side. */
+/** Green for the best, red for the worst, as on the map. */
+const toneClass = (r: Rank | undefined) => (r === 'best' ? 'font-semibold text-good-text' : r === 'worst' ? 'font-semibold text-critical-text' : '')
+
+/** Compare page: each rider's best legs drawn against the wind, then all the numbers side by side. */
 export function BestLegsCompare({
   riders,
   unit,
@@ -150,6 +163,7 @@ export function BestLegsCompare({
   const share = settings.topShare
   const u = SPEED_SHORT[unit]
   const sp = (v: number | null) => fmtSpeed(v, unit)
+  const shown = (v: number | null) => (v == null ? null : Math.round(toUnit(v, unit) * 10) / 10)
   const stats: RiderLegs[] = riders.map((r) => ({
     up: bestLegs(r.legs, 'up', share),
     down: bestLegs(r.legs, 'down', share),
@@ -157,60 +171,150 @@ export function BestLegsCompare({
   }))
   if (stats.every((s) => !s.up && !s.down && !s.reach)) return null
   const rows: Row[] = [
-    { label: 'Bolina, VMG', get: (s) => s.up?.vmg ?? null, fmt: sp, better: 'max' },
-    { label: 'Bolina, velocità', get: (s) => s.up?.speed ?? null, fmt: sp, better: 'max' },
+    { label: 'Bolina, VMG', get: (s) => s.up?.vmg ?? null, fmt: sp, rank: shown },
+    { label: 'Bolina, velocità', get: (s) => s.up?.speed ?? null, fmt: sp, rank: shown },
     { label: 'Bolina, angolo', get: (s) => s.up?.angle ?? null, fmt: deg },
-    { label: 'Poppa, VMG', get: (s) => s.down?.vmg ?? null, fmt: sp, better: 'max' },
-    { label: 'Poppa, velocità', get: (s) => s.down?.speed ?? null, fmt: sp, better: 'max' },
+    { label: 'Poppa, VMG', get: (s) => s.down?.vmg ?? null, fmt: sp, rank: shown },
+    { label: 'Poppa, velocità', get: (s) => s.down?.speed ?? null, fmt: sp, rank: shown },
     { label: 'Poppa, angolo', get: (s) => s.down?.angle ?? null, fmt: deg },
-    { label: 'Traverso, velocità', get: (s) => s.reach?.speed ?? null, fmt: sp, better: 'max' },
+    { label: 'Traverso, velocità', get: (s) => s.reach?.speed ?? null, fmt: sp, rank: shown },
   ]
 
   return (
-    <div className={`${card} overflow-x-auto`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-3">
-        <p className="card-title">Bordi migliori a confronto ({u})</p>
+    <div className={`${card} space-y-3 p-3`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="card-title">Andature a confronto</p>
         <TopShareToggle />
       </div>
-      <table className="mt-1 w-full text-sm">
-        <thead>
-          <tr className="text-xs text-ink-2">
-            <th className="px-3 py-2 text-left font-medium" />
-            {riders.map((r) => (
-              <th key={r.id} className="px-2 py-2 text-right font-medium">
-                <span className="inline-flex items-center gap-1.5">
-                  <LineKey color={r.color} />
-                  <span className="max-w-[7rem] truncate text-ink">{r.name}</span>
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((m) => {
-            const vals = stats.map(m.get)
-            const finite = vals.filter((v): v is number => v != null && Number.isFinite(v))
-            const best = m.better && finite.length > 1 ? Math.max(...finite) : null
-            const unique = best != null && finite.filter((v) => v === best).length === 1
-            return (
-              <tr key={m.label} className="border-t border-line">
-                <td className="px-3 py-2 text-ink-2">{m.label}</td>
-                {vals.map((v, k) => (
-                  <td key={k} className={`px-2 py-2 text-right tabular ${unique && v === best ? 'font-semibold text-ink' : ''}`}>
-                    {m.fmt(v)}
-                    {unique && v === best && <span className="sr-only"> (migliore)</span>}
-                  </td>
+      <div className="grid grid-cols-2 gap-3">
+        {(['up', 'down'] as const).map((course) => (
+          <CourseRays key={course} course={course} riders={riders.map((r, k) => ({ ...r, best: stats[k][course] }))} unit={unit} />
+        ))}
+      </div>
+      <p className="text-xs text-ink-2">
+        Vento dall’alto. Ogni linea va nella direzione dei bordi migliori ed è lunga quanto la loro velocità: in bolina fa più VMG il
+        pallino più in alto, in poppa il più in basso.
+      </p>
+      <details className="group rounded-lg border border-line">
+        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Tutti i numeri ({u})</summary>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs text-ink-2">
+                <th className="px-3 py-2 text-left font-medium" />
+                {riders.map((r) => (
+                  <th key={r.id} className="px-2 py-2 text-right font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <LineKey color={r.color} />
+                      <span className="max-w-[7rem] truncate text-ink">{r.name}</span>
+                    </span>
+                  </th>
                 ))}
               </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => {
+                const vals = stats.map(m.get)
+                const ranks = m.rank ? rankValues(vals.map(m.rank), 'max') : []
+                return (
+                  <tr key={m.label} className="border-t border-line">
+                    <td className="px-3 py-2 text-ink-2">{m.label}</td>
+                    {vals.map((v, k) => (
+                      <td key={k} className={`px-2 py-2 text-right tabular ${toneClass(ranks[k])}`}>
+                        {m.fmt(v)}
+                        {ranks[k] && <span className="sr-only"> ({ranks[k] === 'best' ? 'migliore' : 'peggiore'})</span>}
+                      </td>
+                    ))}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="px-3 pt-1 pb-3 text-xs text-ink-2">
+          {share < 1 ? `Media del top ${Math.round(share * 100)}% dei bordi di ognuno. ` : 'Media di tutti i bordi. '}
+          {rule}
+          {sharedWind && ' Eravate in acqua insieme: angoli e VMG usano lo stesso vento per tutti.'}
+        </p>
+      </details>
+    </div>
+  )
+}
+
+/**
+ * One course for every rider: a line from where they start, in the direction of their best legs and as
+ * long as their speed, the wind blowing from the top. How high (upwind) or how low (downwind) its end
+ * gets is the VMG, marked by a dashed line back to the wind's line.
+ */
+function CourseRays({
+  course,
+  riders,
+  unit,
+}: {
+  course: 'up' | 'down'
+  riders: { id: string; name: string; color: string; best: BestLegs | null }[]
+  unit: Settings['speedUnit']
+}) {
+  const u = SPEED_SHORT[unit]
+  const sp = (v: number | null | undefined) => fmtSpeed(v, unit)
+  const up = course === 'up'
+  // Each line from the start: across (away from the wind's line) and along the wind, in m/s.
+  const drawn = riders.flatMap((r) => {
+    if (r.best?.angle == null || r.best.speed == null) return []
+    const a = ((up ? r.best.angle : 180 - r.best.angle) * Math.PI) / 180
+    return [{ r, across: r.best.speed * Math.sin(a), along: r.best.speed * Math.cos(a) }]
+  })
+  // As large as the box allows, the same scale for everybody; the box no taller than the lines need.
+  const far = Math.max(...drawn.map((d) => d.along), 1e-9)
+  const scale = Math.min(136 / Math.max(...drawn.map((d) => d.across), 1e-9), 132 / far)
+  const h = Math.max(80, Math.min(160, Math.ceil(far * scale) + 28))
+  const ranks = rankValues(
+    riders.map((r) => (r.best?.vmg == null ? null : Math.round(toUnit(r.best.vmg, unit) * 10) / 10)),
+    'max',
+  )
+  // The start at the bottom upwind (the lines climb), at the top downwind (they go down).
+  const ox = 14
+  const oy = up ? h - 12 : 12
+  return (
+    <section aria-label={COURSE[course]} className="min-w-0 space-y-1.5">
+      <p className="text-sm font-semibold">{COURSE[course]}</p>
+      {drawn.length > 0 && (
+        <svg viewBox={`0 0 160 ${h}`} className="block w-full" aria-hidden="true">
+          <line x1={ox} x2={ox} y1={4} y2={h - 4} stroke="var(--grid)" strokeWidth={1.5} />
+          <path d="M150 3V15M146 11L150 15.5L154 11" fill="none" stroke="var(--ink-2)" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+          {drawn.map(({ r, across, along }) => {
+            const x = ox + across * scale
+            const y = up ? oy - along * scale : oy + along * scale
+            return (
+              <g key={r.id}>
+                <line x1={ox} y1={y} x2={x} y2={y} stroke={r.color} strokeOpacity={0.7} strokeWidth={1.2} strokeDasharray="3 3" />
+                <line x1={ox} y1={oy} x2={x} y2={y} stroke={r.color} strokeWidth={2.5} strokeLinecap="round" />
+                <circle cx={x} cy={y} r={4.5} fill={r.color} stroke="var(--surface)" strokeWidth={2} />
+              </g>
             )
           })}
-        </tbody>
-      </table>
-      <p className="px-3 pt-1 pb-3 text-xs text-ink-2">
-        {share < 1 ? `Media del top ${Math.round(share * 100)}% dei bordi di ognuno. ` : 'Media di tutti i bordi. '}
-        {rule}
-        {sharedWind && ' Eravate in acqua insieme: angoli e VMG usano lo stesso vento per tutti.'} In grassetto il valore migliore.
-      </p>
-    </div>
+          <circle cx={ox} cy={oy} r={3} fill="var(--ink-2)" />
+        </svg>
+      )}
+      <ul className="space-y-1 text-xs">
+        {riders.map((r, k) => (
+          <li key={r.id} className="min-w-0">
+            <span className="flex items-center gap-1.5">
+              <LineKey color={r.color} />
+              <span className="truncate font-medium">{r.name}</span>
+            </span>
+            <span className="block pl-[1.375rem] text-ink-2 tabular">
+              {r.best ? (
+                <>
+                  <span className={toneClass(ranks[k]) || 'font-semibold text-ink'}>VMG {sp(r.best.vmg)}</span> · {deg(r.best.angle)} · {sp(r.best.speed)} {u}
+                </>
+              ) : (
+                'nessun bordo in foil'
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

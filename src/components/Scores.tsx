@@ -1,9 +1,9 @@
 import { sessionScores, type SessionScores } from '../lib/analysis/scores'
 import { useCountUp, useSeen } from '../lib/motion'
+import { windText } from '../lib/polars'
 import type { Settings } from '../lib/settings'
 import type { SessionPerf, SessionSummary } from '../lib/types'
-import { fmtDist, fmtDuration, fmtPct, fmtSpeed, SPEED_SHORT } from '../lib/units'
-import { TrackThumb } from './TrackThumb'
+import { CoastThumb } from './CoastThumb'
 import { instrumentLabel, LedBar } from './ui'
 
 const TICKS = 50
@@ -65,7 +65,7 @@ function ScoreParts({ scores, className }: { scores: SessionScores; className: s
   )
 }
 
-/** A session's scores with its track turned to the wind: the head of the list. */
+/** A session's scores with its track on the coast: the head of the list. */
 export function ScoreHero({ scores, caption, track, windDir }: { scores: SessionScores; caption: string; track: [number, number][]; windDir: number | null | undefined }) {
   const [ref, seen] = useSeen<HTMLDivElement>()
   return (
@@ -73,7 +73,7 @@ export function ScoreHero({ scores, caption, track, windDir }: { scores: Session
       <p className={instrumentLabel}>{caption}</p>
       <div className="mt-1 flex items-center gap-2">
         <ScoreDial value={scores.overall} size={152} run={seen} />
-        <TrackThumb points={track} windDir={windDir} box={[100, 100]} draw={seen} runner weight={0.9} className="h-[152px] min-w-0 flex-1" />
+        <CoastThumb points={track} windDir={windDir} draw={seen} runner weight={1.6} className="h-[152px] min-w-0 flex-1 rounded-2xl" />
       </div>
       <ScoreParts scores={scores} className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5" />
     </div>
@@ -101,47 +101,46 @@ function Climbing({ to, run }: { to: number; run: boolean }) {
   return <>{useCountUp(to, run)}</>
 }
 
-/** A session in a list: its track turned to the wind and drawing itself, what it was, and its overall score. Goes inside a link. */
+/** A session in a list: its track on the coast where it was sailed, where and when, the wind, and its overall score. Goes inside a link. */
 export function SessionLine({
   s,
   windSpeed,
-  about,
-  settings,
   heading,
+  about = [],
+  note,
+  settings,
 }: {
-  s: { title: string; preview: [number, number][]; summary: SessionSummary }
+  s: { preview: [number, number][]; summary: SessionSummary }
   windSpeed: number | null | undefined
-  /** The line under the title. */
-  about: string
+  /** The first line, in large print: the spot, or else the name or the time. */
+  heading: string
+  /** The line under the wind: the time, whose it is… */
+  about?: (string | false | null | undefined)[]
+  /** After those: the name the rider gave the session, when the spot heads it. */
+  note?: string | false | null
   settings: Settings
-  /** Instead of the title; empty for no first line at all. */
-  heading?: string
 }) {
   const [ref, seen] = useSeen<HTMLSpanElement>()
   const sum = s.summary
   const score = sessionScores(sum.perf, windSpeed)?.overall
-  const title = heading ?? s.title.replace(/^Uscita del /, '')
-  const stats = [
-    `max ${fmtSpeed(sum.records.s2, settings.speedUnit)} ${SPEED_SHORT[settings.speedUnit]}`,
-    fmtDist(sum.distance, settings.distUnit),
-    fmtDuration(sum.duration),
-    `${fmtPct(sum.foilShare)} foil`,
-  ]
+  const rest = [...about, note].filter(Boolean).join(' · ')
   return (
     <>
-      <span ref={ref} className="block h-[84px] w-[92px] shrink-0 rounded-2xl bg-surface">
-        <TrackThumb points={s.preview} windDir={sum.windDir} box={[92, 84]} draw={seen} weight={1.3} className="size-full" />
+      <span ref={ref} className="block h-[84px] w-[92px] shrink-0 overflow-hidden rounded-2xl">
+        <CoastThumb points={s.preview} windDir={sum.windDir} draw={seen} weight={1.4} className="size-full" />
       </span>
       <span className="block min-w-0 flex-1">
-        {title && <span className="block truncate font-display text-[20px] leading-tight font-semibold">{title}</span>}
-        {about && <span className="block truncate text-sm leading-tight text-ink-2">{about}</span>}
-        <span className="mt-1 flex flex-wrap gap-x-3 font-display text-[15px] leading-[1.2] font-medium text-ink-2 tabular">
-          {stats.map((stat, k) => (
-            <span key={stat} className={`whitespace-nowrap ${k % 2 ? '' : 'min-w-[4.5rem]'}`}>
-              {stat}
-            </span>
-          ))}
+        <span className="block truncate font-display text-[20px] leading-tight font-semibold">{heading}</span>
+        <span className="mt-0.5 block truncate text-sm leading-tight text-ink-2">
+          {windSpeed != null ? (
+            <>
+              vento <span className="font-semibold text-ink tabular">{windText(windSpeed, settings.speedUnit)}</span>
+            </>
+          ) : (
+            'vento non inserito'
+          )}
         </span>
+        {rest && <span className="mt-0.5 block truncate text-sm leading-tight text-ink-2">{rest}</span>}
       </span>
       {score != null && (
         <span className="big-number shrink-0 text-[40px]">

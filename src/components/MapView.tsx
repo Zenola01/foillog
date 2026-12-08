@@ -1,4 +1,4 @@
-import { GeoJSONSource, LngLatBounds, Map as MapLibreMap, Marker, MercatorCoordinate, NavigationControl, setWorkerUrl, type IControl, type StyleSpecification } from 'maplibre-gl'
+import { GeoJSONSource, LngLatBounds, Map as MapLibreMap, Marker, MercatorCoordinate, setWorkerUrl, type IControl, type StyleSpecification } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Feature, FeatureCollection } from 'geojson'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -385,7 +385,7 @@ const pillCss = (kind: 'name' | 'numbers', c: ThemeColors, tappable: boolean) =>
   `position:absolute;left:0;top:0;white-space:nowrap;color:${c.ink};font-family:"Barlow Condensed",system-ui,sans-serif;font-weight:600;` +
   (kind === 'name'
     ? `font-size:14px;background:${c.surface};border-radius:999px;padding:2px 8px;`
-    : `display:grid;grid-template-columns:auto auto;column-gap:6px;font-size:16px;line-height:1.15;background:${alpha(c.surface, 0.92)};border-radius:8px;padding:3px 7px 4px;box-shadow:0 1px 3px rgba(0,0,0,.3);`) +
+    : `display:grid;grid-template-columns:auto auto;column-gap:5px;font-size:14px;line-height:1.1;background:${alpha(c.surface, 0.92)};border-radius:7px;padding:2px 6px 3px;box-shadow:0 1px 3px rgba(0,0,0,.3);`) +
   (tappable ? 'pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;' : '')
 
 /** The metres behind the leader, quiet beside the dashed line: plain ink, half see-through, a halo over the tracks. */
@@ -468,9 +468,9 @@ function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?:
     const top: HTMLElement[] = []
     if (head) {
       const line = document.createElement('span')
-      line.style.cssText = 'grid-column:1/-1;display:flex;align-items:center;gap:5px;font-size:15px;'
+      line.style.cssText = 'grid-column:1/-1;display:flex;align-items:center;gap:4px;font-size:13px;'
       const mark = document.createElement('span')
-      mark.style.cssText = `width:12px;height:3px;flex:none;border-radius:2px;background:${head.color};`
+      mark.style.cssText = `width:10px;height:3px;flex:none;border-radius:2px;background:${head.color};`
       line.append(mark, head.name)
       top.push(line)
     }
@@ -479,10 +479,10 @@ function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?:
       ...rows.flatMap((r) => {
         const label = document.createElement('span')
         label.textContent = r.label
-        label.style.cssText = `color:${c.ink2};font-size:13px;font-weight:500;align-self:center;`
+        label.style.cssText = `color:${c.ink2};font-size:11.5px;font-weight:500;align-self:center;`
         // Wide enough for most values, so that the box does not jump as the digits change.
         const value = document.createElement('span')
-        value.style.cssText = 'min-width:3em;text-align:right;font-variant-numeric:tabular-nums;'
+        value.style.cssText = 'min-width:2.6em;text-align:right;font-variant-numeric:tabular-nums;'
         return [label, value]
       }),
     )
@@ -742,12 +742,10 @@ function MapViewImpl(props: Props) {
         'CooperativeGesturesHandler.WindowsHelpText': 'Usa Ctrl + scorrimento per lo zoom della mappa',
         'CooperativeGesturesHandler.MacHelpText': 'Usa ⌘ + scorrimento per lo zoom della mappa',
         'CooperativeGesturesHandler.MobileHelpText': 'Usa due dita per muovere la mappa',
-        'NavigationControl.ZoomIn': 'Ingrandisci',
-        'NavigationControl.ZoomOut': 'Riduci',
       },
     })
     map.touchZoomRotate.disableRotation()
-    map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
+    // No + and − buttons: two fingers (or the wheel) zoom, as on any map.
     const own = new MapButtons()
     own.add('basemap', () => toggleSatellite.current())
     if (fullRef.current) own.add('full', () => fullRef.current?.())

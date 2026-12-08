@@ -3,6 +3,7 @@ import { HashRouter, Link, Route, Routes } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
 import { ConfirmProvider } from './components/Confirm'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { WindQuestionDialog } from './components/WindQuestion'
 import { btnSecondary, card } from './components/ui'
 import { AuthProvider } from './lib/auth'
 import { GearProvider } from './lib/gearList'
@@ -65,6 +66,7 @@ export default function App() {
                   </Suspense>
                 </ErrorBoundary>
               </AppShell>
+              <WindQuestionDialog />
             </ConfirmProvider>
           </HashRouter>
         </LibraryProvider>

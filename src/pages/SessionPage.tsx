@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { BestLegsCard } from '../components/BestLegs'
+import { AngleMark } from '../components/AngleMark'
 import { useConfirm } from '../components/Confirm'
-import { EChart, type Chart } from '../components/EChart'
 import { IconBack, IconEdit, IconTrash } from '../components/icons'
 import { MetricChecks } from '../components/LiveInfo'
 import { ManeuversTab } from '../components/Maneuvers'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
-import { bandNote, useVsBest, VsBestSummary, whose, WindSpeedField, type VsBest, type Whose } from '../components/Polars'
+import { useVsBest, whose, WindSpeedField } from '../components/Polars'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
+import { SailTab } from '../components/SailTab'
 import { ScoreCard } from '../components/Scores'
 import { SessionGear } from '../components/SessionGear'
 import { TogetherBanner } from '../components/TogetherBanner'
@@ -18,23 +18,21 @@ import { VideoTab } from '../components/VideoTab'
 import { WindDial } from '../components/WindDial'
 import { rangeStats } from '../lib/analysis/analyze'
 import { bestLegs } from '../lib/analysis/bestLegs'
-import type { CourseHeel } from '../lib/analysis/heel'
 import { lacksPerf } from '../lib/analysis/scores'
-import { courseOf, DOWNWIND_MIN, lacksPolar, UPWIND_MAX } from '../lib/analysis/pointsOfSail'
-import { hasHeartRate, indexAtTime } from '../lib/analysis/series'
+import { lacksPolar } from '../lib/analysis/pointsOfSail'
+import { indexAtTime } from '../lib/analysis/series'
 import { useAuth } from '../lib/auth'
-import { heartRateOption, histogramOption, orientationOption, polarOption, speedOption, type PolarLine } from '../lib/charts'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { norm360 } from '../lib/geo'
 import { pastOfRecord, pastOfRow, useHistory, type PastSession } from '../lib/history'
 import { useLibrary } from '../lib/library'
 import { boardRows, type LiveRider } from '../lib/liveMetrics'
-import { bandName, bandOfSpeed, windText } from '../lib/polars'
+import { bandName, bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
-import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
-import type { Leg, SessionAnalysis, SideStats, WindBand, WindSource } from '../lib/types'
+import { useTheme, type ThemeColors } from '../lib/theme'
+import type { SessionAnalysis, SideStats, WindSource } from '../lib/types'
 import {
   compass,
   fmtDate,
@@ -42,19 +40,17 @@ import {
   fmtDuration,
   fmtNum,
   fmtPct,
-  fmtShortDate,
   fmtSpeed,
   fmtTime,
   fmtTimeSec,
   SPEED_SHORT,
 } from '../lib/units'
 
-type Tab = 'grafici' | 'manovre' | 'andature' | 'bordi' | 'video'
+type Tab = 'andature' | 'virate' | 'strambate' | 'video'
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'grafici', label: 'Grafici' },
-  { id: 'manovre', label: 'Manovre' },
   { id: 'andature', label: 'Andature' },
-  { id: 'bordi', label: 'Bordi' },
+  { id: 'virate', label: 'Virate' },
+  { id: 'strambate', label: 'Strambate' },
   { id: 'video', label: 'Video' },
 ]
 
@@ -232,7 +228,6 @@ export function SessionView({
   const { update: updateSettings } = useSettings()
   const u = SPEED_SHORT[unit]
   const sp = (ms: number | null | undefined) => fmtSpeed(ms, unit)
-  const coarse = useMemo(isCoarsePointer, [])
   const navigate = useNavigate()
   // The speed through the session, in averaged steps, for the replay's slider.
   const speedLine = useMemo(() => {
@@ -248,10 +243,9 @@ export function SessionView({
   }, [tr])
 
   const replay = useReplay(t0, t1)
-  const [hoverT, setHoverT] = useState<number | null>(null)
   const [range, setRange] = useState<[number, number] | null>(null)
   const [selMnv, setSelMnv] = useState<number | null>(null)
-  const [tab, setTab] = useState<Tab>('grafici')
+  const [tab, setTab] = useState<Tab>('andature')
   // Once opened, the video tab stays mounted: leaving it must not lose the chosen video.
   const videoOpened = useRef(false)
   if (tab === 'video') videoOpened.current = true
@@ -260,7 +254,7 @@ export function SessionView({
   const windCard = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState(false)
 
-  const cursor = replay.playing ? replay.t : (hoverT ?? (replay.touched ? replay.t : null))
+  const cursor = replay.playing || replay.touched ? replay.t : null
 
   // The numbers picked under the replay, written beside the board.
   const [dataOpen, setDataOpen] = useState(false)
@@ -273,42 +267,7 @@ export function SessionView({
 
   const stage = useFullscreen()
 
-  // Speed chart and its zoom, which doubles as the range selection.
-  const chartRef = useRef<Chart | null>(null)
-  const rangeRef = useRef(range)
-  rangeRef.current = range
-  const speed = useMemo(
-    () => speedOption({ tr, a, unit, c: colors, foilKn: settings.foilOnKn, coarse }),
-    [tr, a, unit, colors, settings.foilOnKn, coarse],
-  )
-  const zoomTo = (c: Chart, r: [number, number] | null) =>
-    c.dispatchAction(r ? { type: 'dataZoom', startValue: r[0], endValue: r[1] } : { type: 'dataZoom', start: 0, end: 100 })
-  const onSpeedInit = useCallback((c: Chart) => {
-    chartRef.current = c
-    c.on('updateAxisPointer', (e: unknown) => {
-      const v = (e as { axesInfo?: { value: number }[] }).axesInfo?.[0]?.value
-      if (typeof v === 'number') setHoverT(v)
-    })
-    c.getZr().on('globalout', () => setHoverT(null))
-    c.on('datazoom', () => {
-      const z = (c.getOption() as { dataZoom?: { start?: number; end?: number; startValue?: number; endValue?: number }[] }).dataZoom?.[0]
-      if (!z) return
-      const next: [number, number] | null =
-        (z.start ?? 0) <= 0.05 && (z.end ?? 100) >= 99.95 ? null : z.startValue != null && z.endValue != null ? [z.startValue, z.endValue] : null
-      const cur = rangeRef.current
-      const same = (!cur && !next) || (cur && next && Math.abs(cur[0] - next[0]) < 500 && Math.abs(cur[1] - next[1]) < 500)
-      if (!same) setRange(next)
-    })
-  }, [])
-  const onSpeedOption = useCallback((c: Chart) => {
-    if (rangeRef.current) zoomTo(c, rangeRef.current)
-  }, [])
-  useEffect(() => () => void (chartRef.current = null), [tab])
-
-  const selectRange = (r: [number, number] | null) => {
-    setRange(r)
-    if (chartRef.current) zoomTo(chartRef.current, r)
-  }
+  const selectRange = setRange
   const focus = (i0: number, i1: number, pad = 8000) => {
     selectRange([Math.max(t0, tr.t[i0] - pad), Math.min(t1, tr.t[i1] + pad)])
     replay.setT(tr.t[i0])
@@ -319,12 +278,14 @@ export function SessionView({
     setSelMnv(k)
     focus(m.i0, m.i1, 6000)
   }
+  // A manoeuvre opens in the tab of its kind.
+  const tabOf = (k: number): Tab => (a.maneuvers[k]?.kind === 'tack' ? 'virate' : 'strambate')
 
   const rangeIdx = range ? ([indexAtTime(tr.t, range[0]), indexAtTime(tr.t, range[1])] as const) : null
   const rangeInfo = rangeIdx && rangeIdx[1] > rangeIdx[0] ? rangeStats(tr, a, rangeIdx[0], rangeIdx[1]) : null
 
   const mapTracks = useMemo<MapTrack[]>(() => [{ id: rec.id, track: tr, foil: a.foil }], [rec.id, tr, a.foil])
-  // The best legs (Bordi tab): picked out on the map and starred in the table.
+  // The best legs (Andature tab): picked out on the map.
   const share = settings.topShare
   const top = useMemo(() => {
     if (share >= 1) return null
@@ -375,13 +336,13 @@ export function SessionView({
               tracks={mapTracks}
               cursor={cursor}
               range={range}
-              segments={tab === 'bordi' ? top?.segments : null}
+              segments={tab === 'andature' ? top?.segments : null}
               maneuvers={a.maneuvers}
               stops={stopPoints}
               selectedManeuver={selMnv}
               onManeuverClick={(k) => {
                 pickManeuver(k)
-                setTab('manovre')
+                setTab(tabOf(k))
               }}
               pin={pin}
               windDir={wind.dir}
@@ -587,20 +548,21 @@ export function SessionView({
               share={sum.jibes ? sum.jibesFoiled / sum.jibes : undefined}
               value={sum.jibes ? `${sum.jibesFoiled}/${sum.jibes}` : '–'}
               sub={sum.jibes ? fmtPct(sum.jibesFoiled / sum.jibes) : wind.dir == null ? 'serve il vento' : 'nessuna'}
-              onClick={sum.jibes ? () => setTab('manovre') : undefined}
+              onClick={sum.jibes ? () => setTab('strambate') : undefined}
             />
             <StatTile
               label="Virate in foil"
               share={sum.tacks ? sum.tacksFoiled / sum.tacks : undefined}
               value={sum.tacks ? `${sum.tacksFoiled}/${sum.tacks}` : '–'}
               sub={sum.tacks ? fmtPct(sum.tacksFoiled / sum.tacks) : wind.dir == null ? 'serve il vento' : 'nessuna'}
-              onClick={sum.tacks ? () => setTab('manovre') : undefined}
+              onClick={sum.tacks ? () => setTab('virate') : undefined}
             />
             {sum.upwindAngle != null && (
               <StatTile
                 label="Bolina"
                 value={`${Math.round(sum.upwindAngle)}°`}
                 sub={`VMG max ${sp(sum.bestVmgUp)} ${u}`}
+                aside={<AngleMark angle={sum.upwindAngle} />}
                 onClick={() => setTab('andature')}
               />
             )}
@@ -609,6 +571,7 @@ export function SessionView({
                 label="Poppa"
                 value={`${Math.round(sum.downwindAngle)}°`}
                 sub={`VMG max ${sp(sum.bestVmgDown)} ${u}`}
+                aside={<AngleMark angle={sum.downwindAngle} />}
                 onClick={() => setTab('andature')}
               />
             )}
@@ -660,54 +623,37 @@ export function SessionView({
           {/* Tabs */}
           <SlidingTabs tabs={TABS} value={tab} onChange={setTab} label="Dettagli" />
 
-          {tab === 'grafici' && (
-            <div className="space-y-4">
-              <div className={`${card} p-3`}>
-                <p className="card-title">Velocità</p>
-                <p className="text-xs text-ink-2">
-                  {coarse ? 'Tocca il grafico per i valori; ' : 'Passa sopra il grafico per i valori; '}trascina le maniglie in basso per
-                  selezionare un tratto.
-                </p>
-                <EChart option={speed.option} height={280} label="Velocità nel tempo" onInit={onSpeedInit} onOption={onSpeedOption} />
-              </div>
-              <Histogram tr={tr} a={a} unit={unit} colors={colors} />
-              {(tr.roll || tr.pitch) && <Orientation data={data} colors={colors} coarse={coarse} />}
-              {hasHeartRate(tr) && <HeartRate data={data} colors={colors} coarse={coarse} />}
-            </div>
+          {(tab === 'virate' || tab === 'strambate') && (
+            <ManeuversTab
+              key={tab}
+              kind={tab === 'virate' ? 'tack' : 'jibe'}
+              a={a}
+              tr={tr}
+              unit={unit}
+              colors={colors}
+              selected={selMnv}
+              onPick={pickManeuver}
+              onSelect={setSelMnv}
+            />
           )}
-
-          {tab === 'manovre' && <ManeuversTab a={a} tr={tr} unit={unit} colors={colors} selected={selMnv} onPick={pickManeuver} onSelect={setSelMnv} />}
           {tab === 'andature' && (
             <SailTab
               a={a}
+              tr={tr}
               unit={unit}
               colors={colors}
               onSetWind={() => setWindEdit(true)}
-              onBest={() => setTab('bordi')}
               vs={vs}
               band={band}
               windSpeed={rec.windSpeed ?? null}
               who={who}
               onEditWind={readOnly ? undefined : editWindSpeed}
+              readOnly={readOnly}
             />
           )}
           {videoOpened.current && (
             <div className={tab === 'video' ? '' : 'hidden'}>
               <VideoTab tr={tr} windDir={wind.dir} visible={tab === 'video'} onTime={replay.setT} />
-            </div>
-          )}
-          {tab === 'bordi' && (
-            <div className="space-y-4">
-              <BestLegsCard legs={a.legs} unit={unit} onSetWind={readOnly ? undefined : () => setWindEdit(true)} />
-              <LegsTab
-                a={a}
-                tr={tr}
-                unit={unit}
-                distUnit={settings.distUnit}
-                top={top?.legs ?? null}
-                share={share}
-                onPick={(i0, i1) => focus(i0, i1, 2000)}
-              />
             </div>
           )}
 
@@ -804,266 +750,6 @@ function WindEditor({ initial, canReset, onSave, onCancel }: { initial: number; 
           </button>
         )}
       </div>
-    </div>
-  )
-}
-
-function Histogram({ tr, a, unit, colors }: { tr: SessionData['track']; a: SessionAnalysis; unit: Settings['speedUnit']; colors: ThemeColors }) {
-  const option = useMemo(() => histogramOption(tr, a, unit, colors), [tr, a, unit, colors])
-  return (
-    <div className={`${card} p-3`}>
-      <p className="card-title">Velocità in foil</p>
-      <p className="text-xs text-ink-2">Minuti passati in ogni fascia di velocità.</p>
-      <EChart option={option} height={220} label="Distribuzione della velocità in foil" />
-    </div>
-  )
-}
-
-function Orientation({ data, colors, coarse }: { data: SessionData; colors: ThemeColors; coarse: boolean }) {
-  const option = useMemo(() => orientationOption(data.track, colors, coarse), [data, colors, coarse])
-  return (
-    <div className={`${card} p-3`}>
-      <p className="card-title">Sbandamento e beccheggio</p>
-      <p className="text-xs text-ink-2">Dall'orientamento registrato dal Vakaros, in gradi.</p>
-      <EChart option={option} height={240} label="Sbandamento e beccheggio nel tempo" />
-    </div>
-  )
-}
-
-function HeartRate({ data, colors, coarse }: { data: SessionData; colors: ThemeColors; coarse: boolean }) {
-  const option = useMemo(() => heartRateOption(data.track, colors, coarse), [data, colors, coarse])
-  return (
-    <div className={`${card} p-3`}>
-      <p className="card-title">Battito cardiaco</p>
-      <EChart option={option} height={220} label="Battito cardiaco nel tempo" />
-    </div>
-  )
-}
-
-function SailTab({
-  a,
-  unit,
-  colors,
-  onSetWind,
-  onBest,
-  vs,
-  band,
-  windSpeed,
-  who,
-  onEditWind,
-}: {
-  a: SessionAnalysis
-  unit: Settings['speedUnit']
-  colors: ThemeColors
-  onSetWind: () => void
-  onBest: () => void
-  vs: VsBest | null
-  band: WindBand | null
-  /** Mean wind on the water, as typed in (m/s). */
-  windSpeed: number | null
-  who: Whose
-  onEditWind?: () => void
-}) {
-  const u = SPEED_SHORT[unit]
-  const heel = a.heel?.up || a.heel?.down ? a.heel : null
-  const option = useMemo(() => {
-    if (!a.polar) return null
-    const lines: PolarLine[] = [{ name: 'Questa uscita', color: colors.series[0], bins: a.polar }]
-    if (vs?.best.length) lines.push({ name: who.title, color: colors.ink2, bins: vs.best.map((b) => ({ ...b, note: fmtShortDate(b.from.start) })), dashed: true })
-    return polarOption(lines, unit, colors)
-  }, [a.polar, vs, who.title, unit, colors])
-  if (!a.sail || !option) {
-    return (
-      <div className={`${card} space-y-2 p-4 text-sm`}>
-        <p className="text-ink-2">Per bolina, poppa e polare serve la direzione del vento.</p>
-        <button type="button" className={btnSecondary} onClick={onSetWind}>
-          Imposta il vento
-        </button>
-      </div>
-    )
-  }
-  const row = (label: string, s: SideStats | null, vmg = true) => (
-    <tr className="border-t border-line">
-      <td className="px-3 py-2">{label}</td>
-      <td className="px-2 py-2 text-right tabular">{s ? `${Math.round(s.angle)}°` : '–'}</td>
-      <td className="px-2 py-2 text-right tabular">{s ? fmtSpeed(s.speed, unit) : '–'}</td>
-      <td className="px-2 py-2 text-right tabular">{s && vmg ? fmtSpeed(s.vmg, unit) : '–'}</td>
-      <td className="px-3 py-2 text-right tabular">{s ? fmtDuration(s.seconds) : '–'}</td>
-    </tr>
-  )
-  return (
-    <div className="space-y-4">
-      <div className={`${zones} [--cols:2]`}>
-        <StatTile
-          label="Miglior VMG in bolina"
-          value={fmtSpeed(a.sail.bestVmgUp?.v, unit)}
-          unit={u}
-          sub={vs?.vmg.up ? `${who.short}: ${fmtSpeed(vs.vmg.up.v, unit)} ${u}` : 'media su 10 s'}
-        />
-        <StatTile
-          label="Miglior VMG in poppa"
-          value={fmtSpeed(a.sail.bestVmgDown?.v, unit)}
-          unit={u}
-          sub={vs?.vmg.down ? `${who.short}: ${fmtSpeed(vs.vmg.down.v, unit)} ${u}` : 'media su 10 s'}
-        />
-        {heel && (
-          <>
-            <HeelTile label="Sbandamento in bolina" heel={heel.up} />
-            <HeelTile label="Sbandamento in poppa" heel={heel.down} />
-          </>
-        )}
-      </div>
-      <button type="button" className={`${btnGhost} -my-1`} onClick={onBest}>
-        Bordi migliori di bolina e poppa
-      </button>
-      <div className={`${card} space-y-3 p-3`}>
-        <div>
-          <p className="card-title">Polare</p>
-          <p className="text-xs text-ink-2">Velocità in foil (90° percentile, {u}) per angolo dal vento. Vento dall'alto.</p>
-        </div>
-        {windSpeed != null && band && (
-          <p className="text-sm">
-            Vento in acqua: <b>{windText(windSpeed, unit)}</b> <span className="text-ink-2">{bandNote(band, unit)}</span>
-            {onEditWind && (
-              <>
-                {' '}
-                <button type="button" className="font-medium text-accent" onClick={onEditWind}>
-                  Cambia
-                </button>
-              </>
-            )}
-          </p>
-        )}
-        <div>
-          <EChart option={option} height={320} label="Diagramma polare della velocità rispetto al vento" />
-          <p className="flex justify-between px-2 text-xs text-ink-2">
-            <span>← mure a sinistra</span>
-            <span>mure a dritta →</span>
-          </p>
-        </div>
-        <VsBestSummary vs={vs} band={band} who={who} unit={unit} perf={a.summary.perf} onEditWind={onEditWind} />
-      </div>
-      <div className={`${card} overflow-x-auto`}>
-        <table className="w-full min-w-[420px] text-sm">
-          <caption className="px-3 pt-3 text-left text-sm font-semibold">Per mure (solo tratti in foil)</caption>
-          <thead className="text-xs text-ink-2">
-            <tr>
-              <th className="px-3 py-2 text-left font-medium" />
-              <th className="px-2 py-2 text-right font-medium">Angolo</th>
-              <th className="px-2 py-2 text-right font-medium">Velocità</th>
-              <th className="px-2 py-2 text-right font-medium">VMG</th>
-              <th className="px-3 py-2 text-right font-medium">Tempo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {row('Bolina, mure a dritta', a.sail.upwind.S)}
-            {row('Bolina, mure a sinistra', a.sail.upwind.P)}
-            {row('Poppa, mure a dritta', a.sail.downwind.S)}
-            {row('Poppa, mure a sinistra', a.sail.downwind.P)}
-            {row('Traverso, mure a dritta', a.sail.reach.S, false)}
-            {row('Traverso, mure a sinistra', a.sail.reach.P, false)}
-          </tbody>
-        </table>
-        <p className="px-3 pb-3 text-xs text-ink-2">
-          Bolina sotto {UPWIND_MAX}° dal vento, traverso tra {UPWIND_MAX}° e {DOWNWIND_MIN}°, poppa oltre {DOWNWIND_MIN}°: il traverso non pesa su bolina e
-          poppa.
-        </p>
-      </div>
-    </div>
-  )
-}
-
-const signedDeg = (v: number) => {
-  const r = Math.round(v)
-  return `${r < 0 ? '−' : ''}${Math.abs(r)}°`
-}
-
-/** The usual heel on a course, towards the wind or away from it, and on each tack. */
-function HeelTile({ label, heel }: { label: string; heel: CourseHeel | null }) {
-  if (!heel) return <StatTile label={label} value="–" />
-  return (
-    <StatTile
-      label={label}
-      value={`${Math.abs(Math.round(heel.heel))}°`}
-      unit={heel.heel < 0 ? 'sottovento' : 'sopravento'}
-      sub={heel.S == null ? 'mure a sinistra' : heel.P == null ? 'mure a dritta' : `dritta ${signedDeg(heel.S)} · sinistra ${signedDeg(heel.P)}`}
-    />
-  )
-}
-
-function pointOfSail(twa: number | null): string {
-  const c = courseOf(twa)
-  return c == null ? '–' : c === 'up' ? 'Bolina' : c === 'down' ? 'Poppa' : 'Traverso'
-}
-
-function LegsTab({
-  a,
-  tr,
-  unit,
-  distUnit,
-  top,
-  share,
-  onPick,
-}: {
-  a: SessionAnalysis
-  tr: SessionData['track']
-  unit: Settings['speedUnit']
-  distUnit: Settings['distUnit']
-  /** The best legs, starred. */
-  top: Set<Leg> | null
-  share: number
-  onPick: (i0: number, i1: number) => void
-}) {
-  const u = SPEED_SHORT[unit]
-  if (!a.legs.length) return <p className={`${card} p-4 text-sm text-ink-2`}>Nessun tratto rettilineo riconosciuto.</p>
-  return (
-    <div className={`${card} overflow-x-auto`}>
-      <table className="w-full min-w-[560px] text-sm">
-        <caption className="px-3 pt-3 text-left text-sm font-semibold">Tratti rettilinei ({u})</caption>
-        <thead className="text-xs text-ink-2">
-          <tr>
-            <th className="px-3 py-2 text-left font-medium">Ora</th>
-            <th className="px-2 py-2 text-left font-medium">Andatura</th>
-            <th className="px-2 py-2 text-right font-medium">Angolo</th>
-            <th className="px-2 py-2 text-right font-medium">Media</th>
-            <th className="px-2 py-2 text-right font-medium">Max</th>
-            <th className="px-2 py-2 text-right font-medium">VMG</th>
-            <th className="px-2 py-2 text-right font-medium">Durata</th>
-            <th className="px-3 py-2 text-right font-medium">Foil</th>
-          </tr>
-        </thead>
-        <tbody>
-          {a.legs.map((l, k) => (
-            <tr key={k} onClick={() => onPick(l.i0, l.i1)} className="cursor-pointer border-t border-line hover:bg-surface-2">
-              <td className="px-3 py-2 whitespace-nowrap tabular">
-                {/* The whole row answers a tap; the button is how a keyboard gets to it. */}
-                <button type="button" onClick={(e) => (e.stopPropagation(), onPick(l.i0, l.i1))} className="rounded tabular">
-                  {fmtTimeSec(tr.t[l.i0])}
-                </button>
-                {top?.has(l) && (
-                  <span className="ml-1 text-accent" title="Tra i bordi migliori">
-                    ★<span className="sr-only"> tra i migliori</span>
-                  </span>
-                )}
-              </td>
-              <td className="px-2 py-2">
-                {pointOfSail(l.twa)}
-                {l.tack && <span className="text-ink-2">, {l.tack === 'S' ? 'dritta' : 'sinistra'}</span>}
-              </td>
-              <td className="px-2 py-2 text-right tabular">{l.twa != null ? `${Math.abs(Math.round(l.twa))}°` : '–'}</td>
-              <td className="px-2 py-2 text-right tabular">{fmtSpeed(l.avgSpeed, unit)}</td>
-              <td className="px-2 py-2 text-right tabular">{fmtSpeed(l.maxSpeed, unit)}</td>
-              <td className="px-2 py-2 text-right tabular">{l.vmg != null ? fmtSpeed(Math.abs(l.vmg), unit) : '–'}</td>
-              <td className="px-2 py-2 text-right tabular">{fmtDuration(l.duration)}</td>
-              <td className="px-3 py-2 text-right tabular">{fmtPct(l.foilShare)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="px-3 pb-3 text-xs text-ink-2">
-        Distanza totale dei tratti: {fmtDist(a.legs.reduce((s, l) => s + l.distance, 0), distUnit)}.
-        {top && ` ★ tra i bordi migliori (top ${Math.round(share * 100)}%).`} Tocca una riga per vederla sulla mappa.
-      </p>
     </div>
   )
 }

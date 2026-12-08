@@ -21,8 +21,8 @@ const UPWIND_WITHIN = 60
 const DOWNWIND_BEYOND = 130
 
 /** With less sailing on a course, or fewer manoeuvres of a kind, there is nothing to score. */
-const MIN_COURSE_SECONDS = 120
-const MIN_TURNS = 3
+export const MIN_COURSE_SECONDS = 120
+export const MIN_TURNS = 3
 /** With fewer parts than this, an overall score would only repeat them. */
 const MIN_PARTS_FOR_OVERALL = 2
 
