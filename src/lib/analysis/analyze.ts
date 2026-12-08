@@ -127,7 +127,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     maxHr: hrN ? hrMax : null,
     polar: sail ? sail.polar.map((b): PolarPoint => [b.twa, Math.round(b.speed * 100) / 100, Math.round(b.seconds)]) : null,
     polarV: POLAR_VERSION,
-    perf: W != null ? sessionPerf(legs, maneuvers) : null,
+    perf: W != null ? sessionPerf(legs, maneuvers, tr, W) : null,
     center: [sLat / n, sLon / n],
     bbox: [minLat, minLon, maxLat, maxLon],
     points: n,

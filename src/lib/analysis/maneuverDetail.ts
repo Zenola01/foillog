@@ -381,9 +381,12 @@ export function averageSeries(ds: ManeuverDetail[], values: (d: ManeuverDetail) 
   })
 }
 
-/** The one that kept the most speed while staying on the foil: the reference to read the others against. */
+/**
+ * The one that made the most ground through the turn (mean VMG) while staying on the foil, as the
+ * scores count it: the reference to read the others against.
+ */
 export function bestManeuver(ds: ManeuverDetail[]): ManeuverDetail | null {
   let best: ManeuverDetail | null = null
-  for (const d of ds) if (d.maneuver.foiled && (!best || d.maneuver.minSpeed > best.maneuver.minSpeed)) best = d
+  for (const d of ds) if (d.maneuver.foiled && d.meanVmg != null && (!best || d.meanVmg > best.meanVmg!)) best = d
   return best
 }

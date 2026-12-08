@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
+import { maneuverDetails } from '../src/lib/analysis/maneuverDetail'
 import { bestCourses, courseAdvice, lacksPerf, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
 import type { SimLeg } from '../src/lib/sim'
-import type { Leg, Maneuver, SessionPerf, SessionSummary } from '../src/lib/types'
+import type { Leg, SessionPerf, SessionSummary } from '../src/lib/types'
 import { MS_TO_KN } from '../src/lib/units'
 import { simTrack } from './helpers'
 
@@ -12,34 +13,38 @@ const MEDIUM = kn(15)
 const STRONG = kn(22)
 const LIGHT = kn(9)
 
-/** What a session holds, written in knots. */
+/** What a session holds: courses in knots and degrees, turns as the VMG through them in knots. */
 function perfOf(up: [number, number, number] | null, down: [number, number, number] | null, tack: number | null, jibe: number | null): SessionPerf {
   const course = (p: [number, number, number] | null) => p && { vmg: kn(p[0]), sog: kn(p[1]), twa: p[2], seconds: 600 }
-  return { v: 2, up: course(up), down: course(down), tack: tack == null ? null : { n: 10, minSog: kn(tack) }, jibe: jibe == null ? null : { n: 10, minSog: kn(jibe) } }
+  return { v: 3, up: course(up), down: course(down), tack: tack == null ? null : { n: 10, vmg: kn(tack) }, jibe: jibe == null ? null : { n: 10, vmg: kn(jibe) } }
 }
 
-/** The sessions the scale was fitted on, as analysed, with their known scores. */
+/**
+ * The sessions upwind and downwind were fitted on, as analysed, with their known scores. Their known
+ * turn scores read the lowest speed through the turn, which no longer counts: the turns are left out.
+ */
 const known = [
   {
     name: '22/10/2026, medium wind',
     wind: MEDIUM,
-    perf: perfOf([10.92, 17.66, 51.6], [18.66, 24.41, 140.0], 10.202, 14.594),
-    scores: { up: 89, down: 83, tack: 89, jibe: 85 },
+    perf: perfOf([10.92, 17.66, 51.6], [18.66, 24.41, 140.0], null, null),
+    scores: { up: 89, down: 83 },
   },
   {
     name: '29/10/2026, medium wind',
     wind: MEDIUM,
-    perf: perfOf([11.63, 17.68, 48.7], [17.44, 23.21, 138.7], 9.149, 14.486),
-    scores: { up: 90, down: 80, tack: 86, jibe: 80 },
+    perf: perfOf([11.63, 17.68, 48.7], [17.44, 23.21, 138.7], null, null),
+    scores: { up: 90, down: 80 },
   },
   {
     name: '18/10/2026, strong wind',
     wind: STRONG,
-    perf: perfOf([11.46, 17.27, 47.7], [18.55, 24.84, 138.9], 9.277, 12.462),
-    scores: { up: 85, down: 79, tack: 80, jibe: 76 },
+    perf: perfOf([11.46, 17.27, 47.7], [18.55, 24.84, 138.9], null, null),
+    scores: { up: 85, down: 79 },
   },
 ]
-const reference = known[0].perf
+/** The first of them, with the VMG of the tacks and jibes made on the foil in a session of that day. */
+const reference: SessionPerf = { ...known[0].perf, tack: { n: 10, vmg: kn(6.9) }, jibe: { n: 10, vmg: kn(13.2) } }
 
 function leg(twa: number, knots: number, duration = 30): Leg {
   const speed = kn(knots)
@@ -58,18 +63,17 @@ function leg(twa: number, knots: number, duration = 30): Leg {
   }
 }
 
-const turn = (kind: Maneuver['kind'], knots: number) => ({ kind, minSpeed: kn(knots) }) as Maneuver
-
 describe('session scores', () => {
   it.each(known)('stays close to the known scores of $name', ({ perf, wind, scores }) => {
     const s = sessionScores(perf, wind)!
-    for (const k of ['up', 'down', 'tack', 'jibe'] as const) {
+    for (const k of ['up', 'down'] as const) {
       expect(Math.abs(s[k]! - scores[k])).toBeLessThanOrEqual(3)
     }
   })
 
-  it('gives the known overall', () => {
-    expect(sessionScores(reference, MEDIUM)!.overall).toBe(86)
+  it('weighs upwind and downwind 30% each, tacks and jibes 20% each', () => {
+    const s = sessionScores(reference, MEDIUM)!
+    expect(Math.abs(s.overall! - (0.3 * s.up! + 0.3 * s.down! + 0.2 * s.tack! + 0.2 * s.jibe!))).toBeLessThanOrEqual(1)
   })
 
   it('asks for more the stronger the wind', () => {
@@ -87,15 +91,21 @@ describe('session scores', () => {
     expect(sessionScores(reference, undefined)).toEqual(sessionScores(reference, MEDIUM))
   })
 
-  it('rewards VMG the most, and speed and angle less', () => {
+  it('rewards VMG the most, then a closer angle, and speed for itself not at all', () => {
     const base = sessionScores(reference, MEDIUM)!
     const up = reference.up!
     const betterVmg = sessionScores({ ...reference, up: { ...up, vmg: up.vmg * 1.1 } }, MEDIUM)!
-    const betterSpeed = sessionScores({ ...reference, up: { ...up, sog: up.sog * 1.1 } }, MEDIUM)!
-    const higher = sessionScores({ ...reference, up: { ...up, twa: up.twa * 0.9 } }, MEDIUM)!
-    expect(betterVmg.up! - base.up!).toBeGreaterThan(betterSpeed.up! - base.up!)
-    expect(betterSpeed.up!).toBeGreaterThan(base.up!)
-    expect(higher.up!).toBeGreaterThan(base.up!)
+    const faster = sessionScores({ ...reference, up: { ...up, sog: up.sog * 1.1 } }, MEDIUM)!
+    const closer = sessionScores({ ...reference, up: { ...up, twa: up.twa * 0.9 } }, MEDIUM)!
+    expect(betterVmg.up! - base.up!).toBeGreaterThan(closer.up! - base.up!)
+    expect(closer.up!).toBeGreaterThan(base.up!)
+    expect(faster.up).toBe(base.up)
+  })
+
+  it('puts closer and slower ahead of wider and faster at the same VMG, but more VMG first', () => {
+    const up = (vmg: number, twa: number) => sessionScores(perfOf([vmg, vmg / Math.cos((twa * Math.PI) / 180), twa], null, null, null), MEDIUM)!.up!
+    expect(up(10, 45)).toBeGreaterThan(up(10, 55))
+    expect(up(11, 55)).toBeGreaterThan(up(10, 45))
   })
 
   it('measures the downwind angle from dead downwind', () => {
@@ -107,7 +117,7 @@ describe('session scores', () => {
   })
 
   it('stays low for a rider who falls in every turn', () => {
-    const falls = sessionScores({ ...reference, tack: { n: 5, minSog: kn(0.9) } }, MEDIUM)!
+    const falls = sessionScores({ ...reference, tack: { n: 5, vmg: kn(0.5) } }, MEDIUM)!
     expect(falls.tack!).toBeLessThan(30)
   })
 
@@ -134,11 +144,11 @@ describe('session scores', () => {
 
   it('needs two minutes on a course and three manoeuvres of a kind', () => {
     const short: SessionPerf = {
-      v: 2,
+      v: 3,
       up: { ...reference.up!, seconds: 119 },
       down: { ...reference.down!, seconds: 120 },
-      tack: { n: 2, minSog: kn(10) },
-      jibe: { n: 3, minSog: kn(14) },
+      tack: { n: 2, vmg: kn(7) },
+      jibe: { n: 3, vmg: kn(13) },
     }
     const s = sessionScores(short, MEDIUM)!
     expect(s.up).toBeNull()
@@ -151,13 +161,13 @@ describe('session scores', () => {
     expect(sessionScores(null, MEDIUM)).toBeNull()
     expect(sessionScores(undefined, MEDIUM)).toBeNull()
     expect(sessionScores(perfOf(null, null, null, null), MEDIUM)).toBeNull()
-    expect(sessionScores({ ...reference, v: 1 }, MEDIUM)).toBeNull()
+    expect(sessionScores({ ...reference, v: 2 }, MEDIUM)).toBeNull()
   })
 
   it('asks for a new analysis of what is missing or in an older form, with a wind direction only', () => {
     const lacks = (windDir: number | null, perf?: SessionPerf | null) => lacksPerf({ windDir, perf } as SessionSummary)
     expect(lacks(90)).toBe(true)
-    expect(lacks(90, { ...reference, v: 1 })).toBe(true)
+    expect(lacks(90, { ...reference, v: 2 })).toBe(true)
     expect(lacks(90, reference)).toBe(false)
     expect(lacks(null)).toBe(false)
     expect(lacks(null, null)).toBe(false)
@@ -165,9 +175,12 @@ describe('session scores', () => {
 })
 
 describe('what a session is scored on', () => {
+  /** Legs alone, without manoeuvres: the track only measures turns. */
+  const noTurns = simTrack({ windFrom: 0, legs: [{ twa: 90, seconds: 10, kn: 10 }], noiseM: 0 })
+
   it('takes the average of all the legs, not the best ones', () => {
     const legs = [leg(40, 20), leg(50, 16), leg(50, 16), leg(50, 16), leg(150, 25), leg(135, 17), leg(135, 17), leg(135, 17)]
-    const perf = sessionPerf(legs, [])
+    const perf = sessionPerf(legs, [], noTurns, 0)
     expect(perf.up!.twa).toBeCloseTo((40 + 3 * 50) / 4, 1)
     expect(perf.up!.sog * MS_TO_KN).toBeCloseTo((20 + 3 * 16) / 4, 1)
     expect(perf.up!.seconds).toBe(120)
@@ -178,17 +191,38 @@ describe('what a session is scored on', () => {
   it('leaves reaches out, also close to upwind or downwind', () => {
     // The session of 7/9/2026: all reaches, the closest at 65°, with no upwind to speak of.
     const reaches = [leg(65, 20, 141), leg(68, 19, 285), leg(100, 22, 117), leg(115, 22, 180), leg(125, 24, 60)]
-    const perf = sessionPerf(reaches, [])
+    const perf = sessionPerf(reaches, [], noTurns, 0)
     expect(perf.up).toBeNull()
     expect(perf.down).toBeNull()
     expect(sessionScores(perf, MEDIUM)).toBeNull()
   })
 
-  it('averages the lowest speed over every attempt, falls included', () => {
-    const perf = sessionPerf([], [turn('tack', 12), turn('tack', 12), turn('tack', 0), turn('jibe', 15), turn('jibe', 15)])
-    expect(perf.tack!.n).toBe(3)
-    expect(perf.tack!.minSog * MS_TO_KN).toBeCloseTo(8, 1)
-    expect(perf.jibe!.n).toBe(2)
+  it('averages the VMG through every turn, as the manoeuvres tab shows it, a fall as no ground made', () => {
+    const legs: SimLeg[] = Array.from({ length: 5 }, (_, k) => ({ twa: k % 2 ? -45 : 45, seconds: 30, kn: 18 }))
+    const tr = simTrack({ windFrom: 270, legs, noiseM: 0 })
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+    const tacks = a.maneuvers.flatMap((m, k) => (m.kind === 'tack' ? [k] : []))
+    expect(tacks.length).toBe(4)
+    const vmg = maneuverDetails(tr, a.maneuvers, 270).map((d) => d?.meanVmg ?? 0)
+    const mean = tacks.reduce((s, k) => s + vmg[k], 0) / tacks.length
+    const perf = sessionPerf(a.legs, a.maneuvers, tr, 270)
+    expect(perf.tack!.n).toBe(4)
+    expect(perf.tack!.vmg).toBeCloseTo(mean, 1)
+    expect(perf.tack!.vmg * MS_TO_KN).toBeGreaterThan(8)
+    const fell = a.maneuvers.map((m, k) => (k === tacks[0] ? { ...m, fell: true } : m))
+    const withFall = sessionPerf(a.legs, fell, tr, 270)
+    expect(withFall.tack!.n).toBe(4)
+    expect(withFall.tack!.vmg).toBeCloseTo(mean - vmg[tacks[0]] / 4, 1)
+  })
+
+  it('gives less to a turn that stops than to one that keeps its speed through the wind', () => {
+    const legs: SimLeg[] = Array.from({ length: 4 }, (_, k) => ({ twa: k % 2 ? -45 : 45, seconds: 30, kn: 18 }))
+    const vmgOf = (minKn: number) => {
+      const tr = simTrack({ windFrom: 270, legs, noiseM: 0, turns: { 0: { minKn }, 1: { minKn }, 2: { minKn } } })
+      const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+      return sessionPerf(a.legs, a.maneuvers, tr, 270).tack!.vmg
+    }
+    expect(vmgOf(4)).toBeLessThan(vmgOf(16))
   })
 
   it('comes out of the analysis once the wind is known', () => {
@@ -197,7 +231,7 @@ describe('what a session is scored on', () => {
       ...Array.from({ length: 4 }, (_, k) => ({ twa: k % 2 ? 140 : -140, seconds: 40, kn: 24 })),
     ]
     const { perf } = analyzeTrack(simTrack({ windFrom: 270, legs, noiseM: 0 }), null, { foilOnKn: 7, windOverride: 270 }).summary
-    expect(perf!.v).toBe(2)
+    expect(perf!.v).toBe(3)
     expect(perf!.up!.twa).toBeCloseTo(45, 0)
     expect(perf!.up!.sog * MS_TO_KN).toBeCloseTo(18, 0)
     expect(perf!.up!.vmg * MS_TO_KN).toBeCloseTo(18 * Math.SQRT1_2, 0)

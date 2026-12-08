@@ -1,17 +1,20 @@
 import { RAD } from '../geo'
 import { bandOfSpeed } from '../polars'
-import type { CoursePerf, Leg, Maneuver, SessionPerf, SessionSummary, TurnPerf, WindBand } from '../types'
+import type { CoursePerf, Leg, Maneuver, SessionPerf, SessionSummary, Track, TurnPerf, WindBand } from '../types'
 import { MS_TO_KN } from '../units'
 import { bestLegs } from './bestLegs'
+import { maneuverDetails } from './maneuverDetail'
 
-// Scores from 1 to 100 for each part of a session, against what the wind allowed. Upwind and
-// downwind look at the average of all the legs really sailed that way (VMG above all, then speed
-// and angle to the wind), tacks and jibes at the average lowest speed through the turn. Each number
-// is measured as a share of a top value; the score is the square root of that share, so that points
-// get dearer the higher they are.
+// Scores from 1 to 100 for each part of a session, against what the wind allowed. As in a race, VMG
+// counts above all. Upwind and downwind look at the average of all the legs really sailed that way:
+// their VMG, then the angle to the wind, so that at the same VMG closer and slower beats wider and
+// faster (speed for itself counts for nothing). Tacks and jibes look at the VMG through the turn: the
+// ground made towards the wind, or away from it, while turning. Each number is measured as a share
+// of a top value; the score is the square root of that share, so that points get dearer the higher
+// they are.
 
 /** Raised when what SessionPerf holds changes: sessions with an older one get analysed again. */
-const PERF_VERSION = 2
+const PERF_VERSION = 3
 
 /** Legs beyond these wind angles (deg) are reaches, and neither upwind nor downwind score counts them. */
 const UPWIND_WITHIN = 60
@@ -25,14 +28,19 @@ const MIN_PARTS_FOR_OVERALL = 2
 
 /**
  * The top values in a medium wind, in knots and degrees (the angle off the wind upwind, off dead
- * downwind downwind). Fitted on three real sessions with known scores, in the test file.
+ * downwind downwind). Upwind and downwind were fitted on three real sessions with known scores, in
+ * the test file. The VMG through the turns was set on a real session of 22/10/2026 so that its
+ * turns keep about the scores they had when the lowest speed was scored instead (78 and 82).
  */
 const FULL_MARKS = {
-  up: { vmg: 14.1, sog: 22.8, angle: 39.9 },
-  down: { vmg: 27.2, sog: 35.6, angle: 27.4 },
-  tack: 12.8,
-  jibe: 20.9,
+  up: { vmg: 14.1, angle: 39.9 },
+  down: { vmg: 27.2, angle: 27.4 },
+  tack: 8.2,
+  jibe: 17.8,
 }
+
+/** On a course, VMG weighs this much; the angle to the wind the rest. */
+const VMG_WEIGHT = 0.85
 
 /**
  * How much of those top values each wind asks for. Strong comes from the same sessions; light is
@@ -51,18 +59,30 @@ function coursePerf(legs: Leg[], course: 'up' | 'down'): CoursePerf | null {
   return mean && { vmg: stored(mean.vmg), sog: stored(mean.speed), twa: stored(mean.angle), seconds: Math.round(mean.seconds) }
 }
 
-function turnPerf(maneuvers: Maneuver[], kind: Maneuver['kind']): TurnPerf | null {
-  const turns = maneuvers.filter((m) => m.kind === kind)
-  return turns.length ? { n: turns.length, minSog: stored(turns.reduce((sum, m) => sum + m.minSpeed, 0) / turns.length) } : null
+/**
+ * The mean VMG through the turns of a kind, as the manoeuvres tab shows it. A fall made no ground,
+ * and a turn that lost ground counts as one that made none: nothing scores below a fall.
+ */
+function turnPerf(maneuvers: Maneuver[], vmgs: (number | null)[], kind: Maneuver['kind']): TurnPerf | null {
+  let n = 0
+  let sum = 0
+  maneuvers.forEach((m, k) => {
+    if (m.kind !== kind) return
+    n++
+    sum += Math.max(0, vmgs[k] ?? 0)
+  })
+  return n ? { n, vmg: stored(sum / n) } : null
 }
 
-export function sessionPerf(legs: Leg[], maneuvers: Maneuver[]): SessionPerf {
+/** `windDir`: the direction the wind blows from, which the VMG through the turns is measured against. */
+export function sessionPerf(legs: Leg[], maneuvers: Maneuver[], tr: Track, windDir: number): SessionPerf {
+  const vmgs = maneuverDetails(tr, maneuvers, windDir).map((d) => d?.meanVmg ?? null)
   return {
     v: PERF_VERSION,
     up: coursePerf(legs, 'up'),
     down: coursePerf(legs, 'down'),
-    tack: turnPerf(maneuvers, 'tack'),
-    jibe: turnPerf(maneuvers, 'jibe'),
+    tack: turnPerf(maneuvers, vmgs, 'tack'),
+    jibe: turnPerf(maneuvers, vmgs, 'jibe'),
   }
 }
 
@@ -140,12 +160,12 @@ export interface SessionScores {
 export function sessionScores(perf: SessionPerf | null | undefined, windSpeed: number | null | undefined): SessionScores | null {
   if (perf?.v !== PERF_VERSION) return null
   const demand = WIND_DEMAND[bandOfSpeed(windSpeed) ?? 'medium']
-  const shareOf = (ratio: number) => Math.min(1, ratio / demand)
-  const course = (p: CoursePerf | null, full: { vmg: number; sog: number; angle: number }, angle: (twa: number) => number) =>
+  const shareOf = (ratio: number) => Math.max(0, Math.min(1, ratio / demand))
+  const course = (p: CoursePerf | null, full: { vmg: number; angle: number }, angle: (twa: number) => number) =>
     p && p.seconds >= MIN_COURSE_SECONDS
-      ? 100 * Math.sqrt(0.6 * shareOf((p.vmg * MS_TO_KN) / full.vmg) + 0.2 * shareOf((p.sog * MS_TO_KN) / full.sog) + 0.2 * shareOf(full.angle / angle(p.twa)))
+      ? 100 * Math.sqrt(VMG_WEIGHT * shareOf((p.vmg * MS_TO_KN) / full.vmg) + (1 - VMG_WEIGHT) * shareOf(full.angle / angle(p.twa)))
       : null
-  const turn = (p: TurnPerf | null, full: number) => (p && p.n >= MIN_TURNS ? 100 * Math.sqrt(shareOf((p.minSog * MS_TO_KN) / full)) : null)
+  const turn = (p: TurnPerf | null, full: number) => (p && p.n >= MIN_TURNS ? 100 * Math.sqrt(shareOf((p.vmg * MS_TO_KN) / full)) : null)
   const parts = {
     up: course(perf.up, FULL_MARKS.up, (twa) => twa),
     down: course(perf.down, FULL_MARKS.down, (twa) => 180 - twa),

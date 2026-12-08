@@ -353,7 +353,7 @@ function Overlay({
               )}
               <span className="inline-flex items-center gap-1.5">
                 <LineKey color={focusColor} />{' '}
-                {views.length === 1 ? 'in evidenza' : current === 'avg' ? 'la media' : current === 'best' ? 'la migliore (minima più alta)' : 'selezionata'}
+                {views.length === 1 ? 'in evidenza' : current === 'avg' ? 'la media' : current === 'best' ? 'la migliore (VMG medio più alto)' : 'selezionata'}
               </span>
             </p>
             <Readout

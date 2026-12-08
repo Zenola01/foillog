@@ -305,16 +305,16 @@ describe('heel in a manoeuvre', () => {
 })
 
 describe('comparing manoeuvres', () => {
-  it('averages the turn rate and picks the one that kept the most speed on the foil', () => {
+  it('averages the turn rate and picks the one that made the most ground on the foil, not the fastest', () => {
     const a = oneTurn(140, -140)
     const b = oneTurn(140, -140, 3)
     const avg = detailAverages([a, b])
     expect(avg.turnRate).toBeCloseTo((a.turnRate! + b.turnRate!) / 2, 5)
     expect(avg.heelIn).toBeNull()
-    const slow = { ...a, maneuver: { ...a.maneuver, minSpeed: 5 } }
-    const fast = { ...b, maneuver: { ...b.maneuver, minSpeed: 8 } }
-    const touched = { ...b, maneuver: { ...b.maneuver, minSpeed: 9, foiled: false } }
-    expect(bestManeuver([slow, fast, touched])).toBe(fast)
+    const fastLow = { ...a, meanVmg: 4, maneuver: { ...a.maneuver, minSpeed: 9 } }
+    const ground = { ...b, meanVmg: 6, maneuver: { ...b.maneuver, minSpeed: 7 } }
+    const touched = { ...b, meanVmg: 8, maneuver: { ...b.maneuver, foiled: false } }
+    expect(bestManeuver([fastLow, ground, touched])).toBe(ground)
     expect(bestManeuver([touched])).toBeNull()
   })
 })

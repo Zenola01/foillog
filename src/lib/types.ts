@@ -206,8 +206,11 @@ export interface CoursePerf {
 /** What a kind of manoeuvre is scored on. */
 export interface TurnPerf {
   n: number
-  /** Lowest speed through the turn (m/s), averaged over every attempt, falls included. */
-  minSog: number
+  /**
+   * VMG through the turn (m/s), from the way in to the way out: towards the wind in a tack, away from
+   * it in a jibe. Averaged over every attempt, a fall counting as no ground made.
+   */
+  vmg: number
 }
 
 /** What a session's scores are worked out from; null where it was not sailed at all. */
