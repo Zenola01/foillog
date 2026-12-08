@@ -48,6 +48,16 @@ describe('labels round their boards', () => {
     expect(overlap(b, panel)).toBe(0)
   })
 
+  it('keeps clear of a label that stays put, such as the metres beside a dashed line', () => {
+    // Under a panel above, and the metres just right of the board: the label goes round to the left.
+    const panel: Box = { x: 0, y: 0, w: 375, h: 240 }
+    const metres: Box = { x: 196, y: 285, w: 60, h: 20 }
+    const spots = placeLabels([label(180, 300, 0, 110, 60)], frame, [panel], GAP, [metres])
+    const b = spotBox(label(180, 300, 0, 110, 60), spots[0], GAP)
+    expect(overlap(b, metres)).toBe(0)
+    expect(overlap(b, panel)).toBe(0)
+  })
+
   it('keeps its spot while it is as good as any, so that it does not jump about', () => {
     expect(placeLabels([label(150, 300, 1)], frame, [], GAP)).toEqual([1])
     expect(placeLabels([label(150, 300, 3)], frame, [], GAP)).toEqual([3])

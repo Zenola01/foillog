@@ -7,7 +7,7 @@ import { alpha, mix } from '../lib/charts'
 import { EARTH_RADIUS, RAD } from '../lib/geo'
 import { placeLabels, spotBox, type Box } from '../lib/labelPlace'
 import type { BoardRow, Tone } from '../lib/liveMetrics'
-import { feetOnLine, leaderLines, raceOrder, type RacePoint } from '../lib/race'
+import { gapChange, leadOnScreen, raceOrder, type Pt, type RacePoint } from '../lib/race'
 import { useSettings, type Settings } from '../lib/settings'
 import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
 import type { Maneuver, Track } from '../lib/types'
@@ -218,6 +218,10 @@ function positionAt(tr: Track, t: number): [number, number] | null {
 
 /** How far back (ms) the riders' last stretch goes, to tell whether they beat or run. */
 const RACE_LOOKBACK_MS = 30_000
+/** How far back (ms) a gap is compared with, to tell whether it is closing or opening. */
+const TREND_MS = 10_000
+/** Smaller changes of a gap over that time (m) show no arrow: the riders hold their places. */
+const TREND_M = 2
 
 /** Data-driven colour expression; typed `never` because MapLibre's static types cannot describe it. */
 function speedColor(c: ThemeColors, d: [number, number]): never {
@@ -355,6 +359,8 @@ function paintBasemap(map: MapLibreMap, c: ThemeColors) {
 const SVG_NS = 'http://www.w3.org/2000/svg'
 /** Board seen from above, nose up: rotated to the course while replaying. */
 const BOARD_PATH = 'M0 -14 C3.6 -9 5 -2 4.8 6 C4.7 10 4 13 3 14 L-3 14 C-4 13 -4.7 10 -4.8 6 C-5 -2 -3.6 -9 0 -14 Z'
+/** From the middle of the board drawn to its bow (px). */
+const NOSE = 14
 
 interface Boat {
   marker: Marker
@@ -365,10 +371,11 @@ interface Boat {
   hit: HTMLButtonElement | null
   /** Where the label sits round the board (see labelPlace). */
   spot: number
-  /** Behind the leader: the metres, written beside the dashed line to the leader's line. */
+  /** Behind the leader: the metres, written beside the dashed line to the leader's line, and the arrow
+   * that says whether they grow or shrink. */
   gap: HTMLElement | null
-  /** Where that dashed line meets the leader's line; null when there is none. */
-  foot: [number, number] | null
+  /** That dashed line on the screen, from the leader's line to this board's bow; null when there is none. */
+  line: { from: Pt; to: Pt } | null
   /** Last course (deg) the board was turned to: turned again when the map turns. */
   heading: number | null
 }
@@ -502,6 +509,61 @@ function fillBoat(b: Boat, name: string, color: string, rows: BoardRow[] | null,
   b.hit?.setAttribute('aria-pressed', String(!!rows))
 }
 
+/** Boards tapped under one wind: the leader, and each of the others with its colour (track indexes). */
+interface Race {
+  wind: number
+  leader: number
+  others: { k: number; color: string }[]
+}
+
+/** The board's bow on the screen: ahead of its middle along its course, as drawn. */
+function bowOf(map: MapLibreMap, b: Boat): Pt {
+  const p = map.project(b.marker.getLngLat())
+  if (b.heading == null) return { x: p.x, y: p.y }
+  const h = (b.heading - map.getBearing()) * RAD
+  return { x: p.x + NOSE * Math.sin(h), y: p.y - NOSE * Math.cos(h) }
+}
+
+/**
+ * Over the map, as the boards are: the leader's line across the screen through the leader's bow, square
+ * to the wind, faint and neutral; and from every other board's bow a dashed line to it along the wind, in
+ * the rider's colour, starting on the line so that its dashes touch it.
+ */
+function drawRace(map: MapLibreMap, svg: SVGSVGElement, boats: (Boat | null)[], race: Race | null, c: ThemeColors) {
+  for (const b of boats) if (b) b.line = null
+  const ks = race ? [race.leader, ...race.others.map((o) => o.k)] : []
+  if (!race || ks.some((k) => !boats[k])) {
+    svg.style.display = 'none'
+    return
+  }
+  const bows = ks.map((k) => bowOf(map, boats[k]!))
+  const { along, feet } = leadOnScreen(bows, 0, race.wind - map.getBearing())
+  while (svg.childElementCount < ks.length) svg.appendChild(document.createElementNS(SVG_NS, 'line'))
+  while (svg.childElementCount > ks.length) svg.lastElementChild!.remove()
+  const lines = [...svg.children] as SVGLineElement[]
+  const set = (el: SVGLineElement, a: Pt, b: Pt, look: Record<string, string>) => {
+    const at = { x1: a.x, y1: a.y, x2: b.x, y2: b.y }
+    for (const [k, v] of Object.entries(at)) el.setAttribute(k, v.toFixed(1))
+    for (const [k, v] of Object.entries(look)) el.setAttribute(k, v)
+  }
+  // Far enough to cross the whole screen.
+  const far = 5000
+  const lead = bows[0]
+  set(lines[0], { x: lead.x - along.x * far, y: lead.y - along.y * far }, { x: lead.x + along.x * far, y: lead.y + along.y * far }, {
+    stroke: c.ink,
+    'stroke-opacity': '0.4',
+    'stroke-width': '1.5',
+    'stroke-dasharray': 'none',
+  })
+  race.others.forEach((o, j) => {
+    const from = feet[j + 1]
+    const to = bows[j + 1]
+    set(lines[j + 1], from, to, { stroke: o.color, 'stroke-opacity': '0.8', 'stroke-width': '1.75', 'stroke-dasharray': '4 3' })
+    boats[o.k]!.line = { from, to }
+  })
+  svg.style.display = ''
+}
+
 /** Where an element is inside the map's box. */
 function boxIn(el: Element, origin: DOMRect): Box {
   const r = el.getBoundingClientRect()
@@ -514,11 +576,11 @@ function boxIn(el: Element, origin: DOMRect): Box {
  */
 function placeGaps(map: MapLibreMap, boats: (Boat | null)[]): Box[] {
   return boats.flatMap((b) => {
-    if (!b?.gap || !b.foot) return []
+    if (!b?.gap || !b.line) return []
     const at = map.project(b.marker.getLngLat())
-    const foot = map.project(b.foot)
-    const dx = at.x - foot.x
-    const dy = at.y - foot.y
+    const { from: foot, to: bow } = b.line
+    const dx = bow.x - foot.x
+    const dy = bow.y - foot.y
     const len = Math.hypot(dx, dy) || 1
     let nx = -dy / len
     let ny = dx / len
@@ -529,8 +591,8 @@ function placeGaps(map: MapLibreMap, boats: (Boat | null)[]): Box[] {
     const w = b.gap.offsetWidth
     const h = b.gap.offsetHeight
     const r = 5 + (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2
-    const x = (foot.x + at.x) / 2 + nx * r - w / 2
-    const y = (foot.y + at.y) / 2 + ny * r - h / 2
+    const x = (foot.x + bow.x) / 2 + nx * r - w / 2
+    const y = (foot.y + bow.y) / 2 + ny * r - h / 2
     // Written from the board's own point, which carries it.
     b.gap.style.left = `${Math.round(x - at.x)}px`
     b.gap.style.top = `${Math.round(y - at.y)}px`
@@ -548,7 +610,8 @@ function arrange(map: MapLibreMap, boats: (Boat | null)[], bottom: number) {
   const origin = box.getBoundingClientRect()
   const frame: Box = { x: 0, y: 0, w: box.clientWidth, h: box.clientHeight - bottom }
   const panels = [...(box.parentElement?.querySelectorAll('.map-corner, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right') ?? [])]
-  const keepOut = [...panels.map((el) => boxIn(el, origin)).filter((b) => b.w > 0 && b.h > 0), ...placeGaps(map, boats)]
+  const keepOut = panels.map((el) => boxIn(el, origin)).filter((b) => b.w > 0 && b.h > 0)
+  const gaps = placeGaps(map, boats)
   const placed = boats.flatMap((b) => {
     if (!b?.pill || b.pill.style.display === 'none') return []
     const p = map.project(b.marker.getLngLat())
@@ -558,6 +621,8 @@ function arrange(map: MapLibreMap, boats: (Boat | null)[], bottom: number) {
     placed.map((x) => x.label),
     frame,
     keepOut,
+    16,
+    gaps,
   )
   placed.forEach(({ b, label }, k) => {
     b.spot = spots[k]
@@ -614,12 +679,21 @@ function MapViewImpl(props: Props) {
   // Several riders: the boards tapped, by track id, in the order they were tapped.
   const [tapped, setTapped] = useState<string[]>([])
   const pick = useRef((id: string) => setTapped((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])))
+  /** Boards tapped under one wind: who leads, drawn over the map by `drawRace`. */
+  const race = useRef<Race | null>(null)
+  const raceSvg = useRef<SVGSVGElement | null>(null)
   /** The labels placed again round their boards: when the replay moves, and when the map does. */
   const arrangeNow = useRef(() => {})
+  /** The leader's line and the dashed lines drawn again, in step with the boards as the map moves. */
+  const drawNow = useRef(() => {})
   useEffect(() => {
     arrangeNow.current = () => {
       const map = mapRef.current
       if (map && (multi || boardInfo)) arrange(map, cursorMarkers.current, inset.current)
+    }
+    drawNow.current = () => {
+      const map = mapRef.current
+      if (map && raceSvg.current) drawRace(map, raceSvg.current, cursorMarkers.current, race.current, colors)
     }
   })
   /** The panel over the map grows or shrinks (the riders' numbers folded away): the labels move again. */
@@ -685,8 +759,17 @@ function MapViewImpl(props: Props) {
     map.addControl(north, 'top-right')
     northCtl.current = north
     // Turning the map turns the needle and the boards with it.
+    // Over the map and under the boards: the leader's line and the dashed lines to it.
+    const svg = document.createElementNS(SVG_NS, 'svg')
+    svg.setAttribute('width', '1')
+    svg.setAttribute('height', '1')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none;display:none;'
+    map.getCanvas().after(svg)
+    raceSvg.current = svg
     let moving = 0
     map.on('move', () => {
+      drawNow.current()
       if (!moving) moving = requestAnimationFrame(() => {
         moving = 0
         arrangeNow.current()
@@ -713,6 +796,7 @@ function MapViewImpl(props: Props) {
     return () => {
       map.remove()
       mapRef.current = null
+      raceSvg.current = null
       cursorMarkers.current = []
       pinMarker.current = null
     }
@@ -914,20 +998,6 @@ function MapViewImpl(props: Props) {
         }),
       })
     } else map.setPaintProperty('fl-mnv', 'circle-stroke-color', colors.surface)
-    // The leader's line square to the wind and each gap to it (boards tapped), over everything else and
-    // see-through, so that the map stays easy to read.
-    const lead = (kind: string) => ['==', ['get', 'kind'], kind] as never
-    if (!map.getSource('fl-lead')) {
-      map.addSource('fl-lead', { type: 'geojson', data: empty })
-      map.addLayer({ id: 'fl-lead-line', type: 'line', source: 'fl-lead', filter: lead('lead'), paint: paint({ 'line-color': ['get', 'c'], 'line-width': 2, 'line-opacity': 0.45 }) })
-      map.addLayer({
-        id: 'fl-lead-gap',
-        type: 'line',
-        source: 'fl-lead',
-        filter: lead('gap'),
-        paint: paint({ 'line-color': ['get', 'c'], 'line-width': 1.5, 'line-opacity': 0.55, 'line-dasharray': [2, 2] }),
-      })
-    }
     map.setPaintProperty('fl-sel-casing', 'line-color', colors.surface)
   }, [styleGen, tracks, colors, domain, multi])
 
@@ -1037,7 +1107,7 @@ function MapViewImpl(props: Props) {
       }
       if (!boat) {
         const { el, hull, pill, hit } = boatEl(color, multi ? t.label : undefined, colors, !multi && !!boardInfo, tappable ? () => pick.current(t.id) : undefined)
-        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, hit, spot: 0, gap: null, foot: null, heading: null }
+        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, hit, spot: 0, gap: null, line: null, heading: null }
         cursorMarkers.current[k] = boat
       } else boat.marker.setLngLat(pos)
       const i = indexAtTime(t.track.t, cursor! - off)
@@ -1060,35 +1130,44 @@ function MapViewImpl(props: Props) {
     })
     for (let k = tracks.length; k < cursorMarkers.current.length; k++) cursorMarkers.current[k]?.marker.remove()
     cursorMarkers.current.length = tracks.length
-    // Two boards tapped or more, under one wind: the leader's line square to it, and how far behind the
-    // others are, beside the dashed line from each of them to it.
-    const lead = styleReady.current ? (map.getSource('fl-lead') as GeoJSONSource | undefined) : undefined
-    for (const boat of cursorMarkers.current) if (boat) boat.foot = null
+    // Two boards tapped or more, under one wind: the leader's line square to it through the leader's bow,
+    // and how far behind the others are, beside the dashed line from each of their bows to it, with an
+    // arrow when the gap grows (ground lost) or shrinks (ground made).
+    race.current = null
     if (tappable && windDir != null && shown.length >= 2) {
+      const at = (k: number, back = 0) => positionAt(tracks[k].track, cursor! - (tracks[k].offset ?? 0) - back)
       const pts: RacePoint[] = shown.map(({ k }) => {
-        const t = tracks[k]
-        const at = cursor! - (t.offset ?? 0)
-        const [lon, lat] = positionAt(t.track, at)!
-        const [lonBefore, latBefore] = positionAt(t.track, at - RACE_LOOKBACK_MS) ?? [lon, lat]
+        const [lon, lat] = at(k)!
+        const [lonBefore, latBefore] = at(k, RACE_LOOKBACK_MS) ?? [lon, lat]
         return { lon, lat, lonBefore, latBefore }
       })
       const order = raceOrder(pts, windDir)!
-      const colorsOf = shown.map(({ k }) => tracks[k].color ?? colors.ink)
-      lead?.setData({ type: 'FeatureCollection', features: leaderLines(pts, order, windDir, colorsOf) })
-      const feet = feetOnLine(pts, order, windDir)
-      shown.forEach(({ k }, j) => {
-        const boat = cursorMarkers.current[k]
-        if (!boat || j === order.leader) return
+      const change = gapChange(
+        pts,
+        shown.map(({ k }, j) => at(k, TREND_MS) ?? [pts[j].lon, pts[j].lat]),
+        order,
+        windDir,
+      )
+      const others = shown.flatMap(({ k }, j) => (j === order.leader ? [] : [{ k, j }]))
+      race.current = { wind: windDir, leader: shown[order.leader].k, others: others.map(({ k }) => ({ k, color: tracks[k].color ?? colors.ink })) }
+      for (const { k, j } of others) {
+        const boat = cursorMarkers.current[k]!
         if (!boat.gap) {
           boat.gap = document.createElement('div')
+          boat.gap.append(document.createElement('span'), document.createElement('span'))
           boat.marker.getElement().appendChild(boat.gap)
         }
         boat.gap.style.cssText = gapCss(colors)
-        boat.gap.textContent = `${fmtNum(order.gaps[j], 0)} m`
-        boat.foot = feet[j]
-      })
-    } else lead?.setData(empty)
-    for (const boat of cursorMarkers.current) if (boat?.gap && !boat.foot) boat.gap.style.display = 'none'
+        const metres = boat.gap.children[0] as HTMLElement
+        const arrow = boat.gap.children[1] as HTMLElement
+        metres.textContent = `${fmtNum(order.gaps[j], 0)} m`
+        const d = change[j]
+        arrow.textContent = d > TREND_M ? '▲' : d < -TREND_M ? '▼' : ''
+        arrow.style.cssText = `display:inline-block;width:1em;margin-left:2px;font-size:11px;text-align:center;color:${d > 0 ? colors.criticalText : colors.goodText};`
+      }
+    }
+    if (raceSvg.current) drawRace(map, raceSvg.current, cursorMarkers.current, race.current, colors)
+    for (const boat of cursorMarkers.current) if (boat?.gap && !boat.line) boat.gap.style.display = 'none'
     if (tappable) {
       const rows = shown.length ? compareInfo!(shown.map(({ k, i }) => ({ id: tracks[k].id, i }))) : []
       tracks.forEach((t, k) => {

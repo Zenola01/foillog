@@ -1,7 +1,6 @@
-import type { LineString } from 'geojson'
 import { describe, expect, it } from 'vitest'
 import { EARTH_RADIUS, RAD } from '../src/lib/geo'
-import { feetOnLine, leaderLines, raceOrder, type RacePoint } from '../src/lib/race'
+import { gapChange, leadOnScreen, raceOrder, type RacePoint } from '../src/lib/race'
 
 const LAT = 45.7
 const LON = 10.7
@@ -10,24 +9,6 @@ const KX = KY * Math.cos(LAT * RAD)
 
 /** A point `e` metres east and `n` north of the spot. */
 const at = (e: number, n: number): [number, number] => [LON + e / KX, LAT + n / KY]
-/** Web Mercator, as the map draws: what is straight there is straight on the screen. */
-const merc = ([lon, lat]: number[]) => [lon * RAD, Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2))]
-/** Metres in the map's units, here. */
-const M = EARTH_RADIUS * Math.cos(LAT * RAD)
-/** How far (m) point c lies off the straight line drawn through a and b. */
-function off(a: number[], b: number[], c: number[]) {
-  const [ax, ay] = merc(a)
-  const [bx, by] = merc(b)
-  const [cx, cy] = merc(c)
-  return (((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / Math.hypot(bx - ax, by - ay)) * M
-}
-/** The sine of the angle between the line from a to b, as drawn, and the wind. */
-function acrossWind(a: number[], b: number[], wind: number) {
-  const [ax, ay] = merc(a)
-  const [bx, by] = merc(b)
-  return ((bx - ax) * Math.cos(wind * RAD) - (by - ay) * Math.sin(wind * RAD)) / Math.hypot(bx - ax, by - ay)
-}
-
 /** A rider now at (e, n), who came there by (de, dn) metres since a little earlier. */
 function rider(e: number, n: number, de: number, dn: number): RacePoint {
   const [lon, lat] = at(e, n)
@@ -67,41 +48,48 @@ describe('who leads, and by how much', () => {
   })
 })
 
-describe('the leader line on the map', () => {
-  const wind = 35
-  // Furthest upwind, the second: 124 m towards where the wind comes from, against 101 and 0.
-  const pts = [rider(0, 0, 20, 50), rider(-70, 200, 10, 50), rider(90, 60, 0, 50)]
-  const order = raceOrder(pts, wind)!
-  const lines = leaderLines(pts, order, wind, ['#a00', '#0a0', '#00a'])
-  const [a, b] = (lines[0].geometry as LineString).coordinates
-  const leader = [pts[1].lon, pts[1].lat]
+describe('closing in or dropping back', () => {
+  // Wind from the north, beating: the leader 100 m upwind of one rider and 60 m of the other.
+  const now = [rider(0, 100, 0, 40), rider(30, 0, 0, 40), rider(-40, 40, 0, 40)]
+  const order = raceOrder(now, 0)!
 
-  it('runs square to the wind through the leader, in their colour, across the whole lake', () => {
-    expect(lines[0].properties).toEqual({ kind: 'lead', c: '#0a0' })
-    expect(Math.abs(off(a, b, leader))).toBeLessThan(0.001)
-    expect(Math.abs(acrossWind(a, b, wind))).toBeGreaterThan(0.99999)
-    expect(Math.hypot((b[0] - a[0]) * KX, (b[1] - a[1]) * KY)).toBeCloseTo(40_000, -2)
+  it('grows the gap of whoever made less ground than the leader, shrinks the one who made more', () => {
+    // Ten seconds earlier: the leader 30 m back, the first rider 20 m back, the second 45 m back.
+    const change = gapChange(now, [at(0, 70), at(30, -20), at(-40, -5)], order, 0)
+    expect(change[0]).toBeCloseTo(0, 6)
+    expect(change[1]).toBeCloseTo(10, 1)
+    expect(change[2]).toBeCloseTo(-15, 1)
   })
 
-  it('draws every other rider to it along the wind, from right on the line drawn, as long as their gap', () => {
-    const gaps = lines.slice(1)
-    expect(gaps.map((g) => g.properties)).toEqual([
-      { kind: 'gap', c: '#a00' },
-      { kind: 'gap', c: '#00a' },
-    ])
-    ;[0, 2].forEach((k, j) => {
-      const [foot, boat] = (gaps[j].geometry as LineString).coordinates
-      expect(boat).toEqual([pts[k].lon, pts[k].lat])
-      // Starting on the line, the dashes touch it.
-      expect(Math.abs(off(a, b, foot))).toBeLessThan(0.001)
-      expect(Math.abs(acrossWind(foot, boat, wind))).toBeLessThan(1e-6)
-      expect(Math.hypot((boat[0] - foot[0]) * KX, (boat[1] - foot[1]) * KY)).toBeCloseTo(order.gaps[k], 0)
-    })
+  it('reads running the other way round: ahead is further downwind', () => {
+    const down = [rider(0, -100, 0, -40), rider(30, 0, 0, -40)]
+    const o = raceOrder(down, 0)!
+    expect(o.leader).toBe(0)
+    // The leader ran 40 m, the other 25 m: 15 m lost.
+    expect(gapChange(down, [at(0, -60), at(30, 25)], o, 0)[1]).toBeCloseTo(15, 1)
+  })
+})
+
+describe('the leader line on the screen', () => {
+  const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    expect(a.x).toBeCloseTo(b.x, 6)
+    expect(a.y).toBeCloseTo(b.y, 6)
+  }
+
+  it('runs across the wind through the leader, and meets each line along the wind from the others', () => {
+    // Wind from the top of the screen: the line is level through the leader's bow.
+    const { along, feet } = leadOnScreen([{ x: 100, y: 50 }, { x: 40, y: 180 }, { x: 300, y: 90 }], 0, 0)
+    close(along, { x: 1, y: 0 })
+    close(feet[0], { x: 100, y: 50 })
+    close(feet[1], { x: 40, y: 50 })
+    close(feet[2], { x: 300, y: 50 })
   })
 
-  it('puts the leader on their own line', () => {
-    const feet = feetOnLine(pts, order, wind)
-    expect(feet[1][0]).toBeCloseTo(leader[0], 9)
-    expect(feet[1][1]).toBeCloseTo(leader[1], 9)
+  it('turns with the wind', () => {
+    // Wind from the right of the screen: the line is upright through the leader's bow.
+    const { along, feet } = leadOnScreen([{ x: 200, y: 100 }, { x: 120, y: 30 }], 0, 90)
+    expect(Math.abs(along.x)).toBeCloseTo(0, 6)
+    expect(Math.abs(along.y)).toBeCloseTo(1, 6)
+    close(feet[1], { x: 200, y: 30 })
   })
 })

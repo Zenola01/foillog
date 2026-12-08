@@ -46,12 +46,12 @@ const overlap = (a: Box, b: Box) =>
 const BOARD = 15
 
 /**
- * The spot of each label. Covering another label costs the most, then covering a board, leaving the map
- * or going under a panel over it (`keepOut`); among spots that are all clear the order of preference
- * decides. A label keeps its spot unless another is clearly better, so that labels do not jump about
- * while the replay runs.
+ * The spot of each label. Covering another label costs the most (those that move, and `fixed` ones that
+ * stay where they are), then covering a board, leaving the map or going under a panel over it
+ * (`keepOut`); among spots that are all clear the order of preference decides. A label keeps its spot
+ * unless another is clearly better, so that labels do not jump about while the replay runs.
  */
-export function placeLabels(labels: Label[], frame: Box, keepOut: Box[] = [], gap = 16): number[] {
+export function placeLabels(labels: Label[], frame: Box, keepOut: Box[] = [], gap = 16, fixed: Box[] = []): number[] {
   const spots = labels.map((l) => l.spot)
   const boards = labels.map((l) => ({ x: l.x - BOARD, y: l.y - BOARD, w: 2 * BOARD, h: 2 * BOARD }))
   const cost = (k: number, s: number) => {
@@ -59,6 +59,7 @@ export function placeLabels(labels: Label[], frame: Box, keepOut: Box[] = [], ga
     const b = spotBox(l, s, gap)
     let c = 40 * s - (s === l.spot ? 150 : 0) + 3 * (b.w * b.h - overlap(b, frame))
     for (const o of keepOut) c += 3 * overlap(b, o)
+    for (const o of fixed) c += 6 * overlap(b, o)
     labels.forEach((m, j) => {
       if (j !== k) c += 4 * overlap(b, boards[j]) + 6 * overlap(b, spotBox(m, spots[j], gap))
     })

@@ -1,8 +1,7 @@
-import type { Feature } from 'geojson'
 import { EARTH_RADIUS, RAD } from './geo'
 
 // Who is ahead among riders on the same water, as race broadcasts show it: a line square to the wind
-// through the leader, and how far behind it the others are.
+// through the leader's bow, how far behind it the others are, and whether they are closing in.
 
 /** A rider on the water now, and where they were a little earlier: whether the group beats or runs. */
 export interface RacePoint {
@@ -21,14 +20,11 @@ export interface RaceOrder {
   upwind: boolean
 }
 
-/** Flat metres east and north around a point, and back. */
+/** Flat metres east and north around a point. */
 function flat(lon0: number, lat0: number) {
   const ky = EARTH_RADIUS * RAD
   const kx = ky * Math.cos(lat0 * RAD)
-  return {
-    to: (lon: number, lat: number): [number, number] => [(lon - lon0) * kx, (lat - lat0) * ky],
-    from: (x: number, y: number): [number, number] => [lon0 + x / kx, lat0 + y / ky],
-  }
+  return (lon: number, lat: number): [number, number] => [(lon - lon0) * kx, (lat - lat0) * ky]
 }
 
 /**
@@ -43,7 +39,7 @@ export function raceOrder(pts: RacePoint[], windDir: number): RaceOrder | null {
   const cw = Math.cos(windDir * RAD)
   /** Metres towards where the wind comes from. */
   const up = (lon: number, lat: number) => {
-    const [x, y] = f.to(lon, lat)
+    const [x, y] = f(lon, lat)
     return x * sw + y * cw
   }
   const u = pts.map((p) => up(p.lon, p.lat))
@@ -56,49 +52,44 @@ export function raceOrder(pts: RacePoint[], windDir: number): RaceOrder | null {
   return { leader, gaps: u.map((v) => Math.abs(u[leader] - v)), upwind }
 }
 
-/** Web Mercator on a unit sphere, as the map draws it: what is straight here is straight on the screen. */
-const merc = (lon: number, lat: number): [number, number] => [lon * RAD, Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2))]
-const unmerc = (x: number, y: number): [number, number] => [x / RAD, (2 * Math.atan(Math.exp(y)) - Math.PI / 2) / RAD]
-
 /**
- * Where each rider's way to the leader's line, along the wind, meets it (the leader's own point for the
- * leader). Worked out as the map draws, so that it falls right on the line drawn, not a little short.
+ * How much each rider's gap to the leader has grown since a little earlier, where they were `before`
+ * (m): more is ground lost, less is ground made. Both gaps go to the same leader, along the wind.
  */
-export function feetOnLine(pts: RacePoint[], order: RaceOrder, windDir: number): [number, number][] {
-  const lead = pts[order.leader]
-  const [x0, y0] = merc(lead.lon, lead.lat)
+export function gapChange(pts: RacePoint[], before: [number, number][], order: RaceOrder, windDir: number): number[] {
+  const f = flat(pts[0].lon, pts[0].lat)
   const sw = Math.sin(windDir * RAD)
   const cw = Math.cos(windDir * RAD)
-  return pts.map((p) => {
-    const [x, y] = merc(p.lon, p.lat)
-    const d = -((x - x0) * sw + (y - y0) * cw)
-    return unmerc(x + d * sw, y + d * cw)
-  })
+  const up = ([lon, lat]: [number, number]) => {
+    const [x, y] = f(lon, lat)
+    return x * sw + y * cw
+  }
+  // Ahead is further upwind while the group beats, further downwind while it runs.
+  const ahead = order.upwind ? 1 : -1
+  const gaps = (at: [number, number][]) => at.map((p) => ahead * (up(at[order.leader]) - up(p)))
+  const then = gaps(before)
+  return gaps(pts.map((p) => [p.lon, p.lat])).map((g, k) => g - then[k])
+}
+
+/** A point on the screen (px, down from the top left). */
+export interface Pt {
+  x: number
+  y: number
 }
 
 /**
- * On the map: the leader's line across the water, square to the wind, in the leader's colour, `half`
- * metres either side (across the whole lake, even zoomed out); and to it from every other rider a line
- * along the wind, in their own colour, that is their gap. That line starts on the leader's line, so that
- * its dashes touch it.
+ * On the screen, the riders' bows and the leader among them, with the wind coming from `wind` degrees
+ * clockwise from the top: which way the leader's line runs through the leader's bow, square to the
+ * wind, and where each rider's line to it, along the wind from their own bow, meets it.
  */
-export function leaderLines(pts: RacePoint[], order: RaceOrder, windDir: number, colors: string[], half = 20_000): Feature[] {
-  const lead = pts[order.leader]
-  const [x0, y0] = merc(lead.lon, lead.lat)
-  const sw = Math.sin(windDir * RAD)
-  const cw = Math.cos(windDir * RAD)
-  // Metres in the map's units, where the leader is.
-  const h = half / (EARTH_RADIUS * Math.cos(lead.lat * RAD))
-  const across: Feature = {
-    type: 'Feature',
-    properties: { kind: 'lead', c: colors[order.leader] },
-    geometry: { type: 'LineString', coordinates: [unmerc(x0 - h * cw, y0 + h * sw), unmerc(x0 + h * cw, y0 - h * sw)] },
-  }
-  const feet = feetOnLine(pts, order, windDir)
-  const gaps = pts.flatMap((p, k): Feature[] =>
-    k === order.leader
-      ? []
-      : [{ type: 'Feature', properties: { kind: 'gap', c: colors[k] }, geometry: { type: 'LineString', coordinates: [feet[k], [p.lon, p.lat]] } }],
-  )
-  return [across, ...gaps]
+export function leadOnScreen(bows: Pt[], leader: number, wind: number): { along: Pt; feet: Pt[] } {
+  // Towards where the wind comes from.
+  const ux = Math.sin(wind * RAD)
+  const uy = -Math.cos(wind * RAD)
+  const lead = bows[leader]
+  const feet = bows.map((p) => {
+    const d = (p.x - lead.x) * ux + (p.y - lead.y) * uy
+    return { x: p.x - d * ux, y: p.y - d * uy }
+  })
+  return { along: { x: -uy, y: ux }, feet }
 }
