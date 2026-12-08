@@ -7,7 +7,7 @@ import { alpha, mix } from '../lib/charts'
 import { EARTH_RADIUS, RAD } from '../lib/geo'
 import { placeLabels, spotBox, type Box } from '../lib/labelPlace'
 import type { BoardRow, Tone } from '../lib/liveMetrics'
-import { leaderLines, raceOrder, type RacePoint } from '../lib/race'
+import { feetOnLine, leaderLines, raceOrder, type RacePoint } from '../lib/race'
 import { useSettings, type Settings } from '../lib/settings'
 import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
 import type { Maneuver, Track } from '../lib/types'
@@ -365,6 +365,10 @@ interface Boat {
   hit: HTMLButtonElement | null
   /** Where the label sits round the board (see labelPlace). */
   spot: number
+  /** Behind the leader: the metres, written beside the dashed line to the leader's line. */
+  gap: HTMLElement | null
+  /** Where that dashed line meets the leader's line; null when there is none. */
+  foot: [number, number] | null
   /** Last course (deg) the board was turned to: turned again when the map turns. */
   heading: number | null
 }
@@ -376,6 +380,10 @@ const pillCss = (kind: 'name' | 'numbers', c: ThemeColors, tappable: boolean) =>
     ? `font-size:14px;background:${c.surface};border-radius:999px;padding:2px 8px;`
     : `display:grid;grid-template-columns:auto auto;column-gap:6px;font-size:16px;line-height:1.15;background:${alpha(c.surface, 0.92)};border-radius:8px;padding:3px 7px 4px;box-shadow:0 1px 3px rgba(0,0,0,.3);`) +
   (tappable ? 'pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;' : '')
+
+/** The metres behind the leader, quiet beside the dashed line: plain ink, half see-through, a halo over the tracks. */
+const gapCss = (c: ThemeColors) =>
+  `position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;color:${c.ink};opacity:.7;font:600 14px "Barlow Condensed",system-ui,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 0 2px ${c.surface},0 0 4px ${c.surface};`
 
 /** A best value in green, a worst in red, the rest in the usual ink. */
 const toneColor = (tone: Tone | undefined, c: ThemeColors) => (tone === 'best' ? c.goodText : tone === 'worst' ? c.criticalText : '')
@@ -440,21 +448,12 @@ function boatEl(
   return { el, hull, pill, hit }
 }
 
-/** The rider's name at the top of their numbers, and beside it, riders compared, where they stand. */
-interface PillHead {
-  name: string
-  color: string
-  /** In the lead, or how far behind it. */
-  note?: string
-  tone?: Tone
-}
-
 /**
  * Writes the numbers beside the board, a label and a value a row, under the rider's name when several
  * are compared, the best values in green and the worst in red. The rows are rebuilt only when the
  * choice changes.
  */
-function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?: PillHead) {
+function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?: { name: string; color: string }) {
   pill.style.display = rows.length || head ? 'grid' : 'none'
   const key = [head?.name ?? '', ...rows.map((r) => r.label)].join('|')
   if (pill.dataset.key !== key) {
@@ -465,9 +464,7 @@ function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?:
       line.style.cssText = 'grid-column:1/-1;display:flex;align-items:center;gap:5px;font-size:15px;'
       const mark = document.createElement('span')
       mark.style.cssText = `width:12px;height:3px;flex:none;border-radius:2px;background:${head.color};`
-      const note = document.createElement('span')
-      note.style.cssText = 'margin-left:auto;padding-left:8px;font-variant-numeric:tabular-nums;'
-      line.append(mark, head.name, note)
+      line.append(mark, head.name)
       top.push(line)
     }
     pill.replaceChildren(
@@ -483,12 +480,6 @@ function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?:
       }),
     )
   }
-  if (head) {
-    const note = pill.children[0].lastChild as HTMLElement
-    note.textContent = head.note ?? ''
-    note.style.display = head.note ? '' : 'none'
-    note.style.color = toneColor(head.tone, c)
-  }
   const first = head ? 1 : 0
   rows.forEach((r, k) => {
     const value = pill.children[first + 2 * k + 1] as HTMLElement
@@ -498,16 +489,16 @@ function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?:
 }
 
 /** Several riders: the name beside the board, or once tapped the name over the chosen numbers. */
-function fillBoat(b: Boat, head: PillHead, rows: BoardRow[] | null, c: ThemeColors) {
+function fillBoat(b: Boat, name: string, color: string, rows: BoardRow[] | null, c: ThemeColors) {
   const pill = b.pill!
   const kind = rows ? 'numbers' : 'name'
   if (pill.dataset.kind !== kind) {
     pill.dataset.kind = kind
     delete pill.dataset.key
     pill.style.cssText = pillCss(kind, c, !!b.hit)
-    pill.textContent = rows ? '' : head.name
+    pill.textContent = rows ? '' : name
   }
-  if (rows) fillNumbers(pill, rows, c, head)
+  if (rows) fillNumbers(pill, rows, c, { name, color })
   b.hit?.setAttribute('aria-pressed', String(!!rows))
 }
 
@@ -518,15 +509,46 @@ function boxIn(el: Element, origin: DOMRect): Box {
 }
 
 /**
+ * The metres behind the leader beside the middle of the dashed line, on its right on the screen (above
+ * it when it lies flat). Returns where they went, for the other labels to keep clear of.
+ */
+function placeGaps(map: MapLibreMap, boats: (Boat | null)[]): Box[] {
+  return boats.flatMap((b) => {
+    if (!b?.gap || !b.foot) return []
+    const at = map.project(b.marker.getLngLat())
+    const foot = map.project(b.foot)
+    const dx = at.x - foot.x
+    const dy = at.y - foot.y
+    const len = Math.hypot(dx, dy) || 1
+    let nx = -dy / len
+    let ny = dx / len
+    if (Math.abs(nx) < 0.3 ? ny > 0 : nx < 0) {
+      nx = -nx
+      ny = -ny
+    }
+    const w = b.gap.offsetWidth
+    const h = b.gap.offsetHeight
+    const r = 5 + (Math.abs(nx) * w) / 2 + (Math.abs(ny) * h) / 2
+    const x = (foot.x + at.x) / 2 + nx * r - w / 2
+    const y = (foot.y + at.y) / 2 + ny * r - h / 2
+    // Written from the board's own point, which carries it.
+    b.gap.style.left = `${Math.round(x - at.x)}px`
+    b.gap.style.top = `${Math.round(y - at.y)}px`
+    return [{ x, y, w, h }]
+  })
+}
+
+/**
  * Each label round its board, so that labels cover neither each other nor the other boards, and stay
- * on the map, clear of the panels and buttons over it and of the panel over its bottom.
+ * on the map, clear of the panels and buttons over it, of the panel over its bottom and of the metres
+ * written beside the dashed lines.
  */
 function arrange(map: MapLibreMap, boats: (Boat | null)[], bottom: number) {
   const box = map.getContainer()
   const origin = box.getBoundingClientRect()
   const frame: Box = { x: 0, y: 0, w: box.clientWidth, h: box.clientHeight - bottom }
   const panels = [...(box.parentElement?.querySelectorAll('.map-corner, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-right') ?? [])]
-  const keepOut = panels.map((el) => boxIn(el, origin)).filter((b) => b.w > 0 && b.h > 0)
+  const keepOut = [...panels.map((el) => boxIn(el, origin)).filter((b) => b.w > 0 && b.h > 0), ...placeGaps(map, boats)]
   const placed = boats.flatMap((b) => {
     if (!b?.pill || b.pill.style.display === 'none') return []
     const p = map.project(b.marker.getLngLat())
@@ -560,8 +582,8 @@ function MapViewImpl(props: Props) {
   const { dark, colors } = useTheme()
   const { settings, update } = useSettings()
   const satellite = settings.basemap === 'satellite'
-  // Over the whole screen the wind can come from the top: the map turned to where it blows from.
-  const canTurn = !!fullscreen && windDir != null
+  // With one wind it can come from the top, in the page as over the whole screen: the map turned to where it blows from.
+  const canTurn = windDir != null
   const windUp = settings.mapUp === 'wind'
   const bearing = canTurn && windUp ? Math.round(windDir!) % 360 : 0
   const bearingRef = useRef(bearing)
@@ -892,20 +914,20 @@ function MapViewImpl(props: Props) {
         }),
       })
     } else map.setPaintProperty('fl-mnv', 'circle-stroke-color', colors.surface)
-    // The leader's line square to the wind and each gap to it (boards tapped), over everything else.
+    // The leader's line square to the wind and each gap to it (boards tapped), over everything else and
+    // see-through, so that the map stays easy to read.
     const lead = (kind: string) => ['==', ['get', 'kind'], kind] as never
     if (!map.getSource('fl-lead')) {
       map.addSource('fl-lead', { type: 'geojson', data: empty })
-      map.addLayer({ id: 'fl-lead-casing', type: 'line', source: 'fl-lead', filter: lead('lead'), paint: { 'line-color': alpha(colors.surface, 0.6), 'line-width': 5 } })
-      map.addLayer({ id: 'fl-lead-line', type: 'line', source: 'fl-lead', filter: lead('lead'), paint: paint({ 'line-color': ['get', 'c'], 'line-width': 2.5 }) })
+      map.addLayer({ id: 'fl-lead-line', type: 'line', source: 'fl-lead', filter: lead('lead'), paint: paint({ 'line-color': ['get', 'c'], 'line-width': 2, 'line-opacity': 0.45 }) })
       map.addLayer({
         id: 'fl-lead-gap',
         type: 'line',
         source: 'fl-lead',
         filter: lead('gap'),
-        paint: paint({ 'line-color': ['get', 'c'], 'line-width': 2, 'line-dasharray': [1.5, 1.5] }),
+        paint: paint({ 'line-color': ['get', 'c'], 'line-width': 1.5, 'line-opacity': 0.55, 'line-dasharray': [2, 2] }),
       })
-    } else map.setPaintProperty('fl-lead-casing', 'line-color', alpha(colors.surface, 0.6))
+    }
     map.setPaintProperty('fl-sel-casing', 'line-color', colors.surface)
   }, [styleGen, tracks, colors, domain, multi])
 
@@ -1015,7 +1037,7 @@ function MapViewImpl(props: Props) {
       }
       if (!boat) {
         const { el, hull, pill, hit } = boatEl(color, multi ? t.label : undefined, colors, !multi && !!boardInfo, tappable ? () => pick.current(t.id) : undefined)
-        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, hit, spot: 0, heading: null }
+        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, hit, spot: 0, gap: null, foot: null, heading: null }
         cursorMarkers.current[k] = boat
       } else boat.marker.setLngLat(pos)
       const i = indexAtTime(t.track.t, cursor! - off)
@@ -1038,9 +1060,10 @@ function MapViewImpl(props: Props) {
     })
     for (let k = tracks.length; k < cursorMarkers.current.length; k++) cursorMarkers.current[k]?.marker.remove()
     cursorMarkers.current.length = tracks.length
-    // Two boards tapped or more, under one wind: the leader's line square to it, and how far behind the others are.
+    // Two boards tapped or more, under one wind: the leader's line square to it, and how far behind the
+    // others are, beside the dashed line from each of them to it.
     const lead = styleReady.current ? (map.getSource('fl-lead') as GeoJSONSource | undefined) : undefined
-    const notes: Pick<PillHead, 'note' | 'tone'>[] = shown.map(() => ({}))
+    for (const boat of cursorMarkers.current) if (boat) boat.foot = null
     if (tappable && windDir != null && shown.length >= 2) {
       const pts: RacePoint[] = shown.map(({ k }) => {
         const t = tracks[k]
@@ -1052,17 +1075,26 @@ function MapViewImpl(props: Props) {
       const order = raceOrder(pts, windDir)!
       const colorsOf = shown.map(({ k }) => tracks[k].color ?? colors.ink)
       lead?.setData({ type: 'FeatureCollection', features: leaderLines(pts, order, windDir, colorsOf) })
-      const last = Math.max(...order.gaps)
-      order.gaps.forEach((g, j) => {
-        notes[j] = j === order.leader ? { note: 'in testa', tone: 'best' } : { note: `−${fmtNum(g, 0)} m`, tone: g === last ? 'worst' : undefined }
+      const feet = feetOnLine(pts, order, windDir)
+      shown.forEach(({ k }, j) => {
+        const boat = cursorMarkers.current[k]
+        if (!boat || j === order.leader) return
+        if (!boat.gap) {
+          boat.gap = document.createElement('div')
+          boat.marker.getElement().appendChild(boat.gap)
+        }
+        boat.gap.style.cssText = gapCss(colors)
+        boat.gap.textContent = `${fmtNum(order.gaps[j], 0)} m`
+        boat.foot = feet[j]
       })
     } else lead?.setData(empty)
+    for (const boat of cursorMarkers.current) if (boat?.gap && !boat.foot) boat.gap.style.display = 'none'
     if (tappable) {
       const rows = shown.length ? compareInfo!(shown.map(({ k, i }) => ({ id: tracks[k].id, i }))) : []
       tracks.forEach((t, k) => {
         const boat = cursorMarkers.current[k]
         const j = shown.findIndex((s) => s.k === k)
-        if (boat?.pill) fillBoat(boat, { name: t.label ?? '', color: t.color ?? colors.ink, ...(j >= 0 ? notes[j] : {}) }, j >= 0 ? (rows[j] ?? []) : null, colors)
+        if (boat?.pill) fillBoat(boat, t.label ?? '', t.color ?? colors.ink, j >= 0 ? (rows[j] ?? []) : null, colors)
       })
     }
     if (multi || boardInfo) arrange(map, cursorMarkers.current, inset.current)

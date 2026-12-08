@@ -56,33 +56,49 @@ export function raceOrder(pts: RacePoint[], windDir: number): RaceOrder | null {
   return { leader, gaps: u.map((v) => Math.abs(u[leader] - v)), upwind }
 }
 
+/** Web Mercator on a unit sphere, as the map draws it: what is straight here is straight on the screen. */
+const merc = (lon: number, lat: number): [number, number] => [lon * RAD, Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2))]
+const unmerc = (x: number, y: number): [number, number] => [x / RAD, (2 * Math.atan(Math.exp(y)) - Math.PI / 2) / RAD]
+
+/**
+ * Where each rider's way to the leader's line, along the wind, meets it (the leader's own point for the
+ * leader). Worked out as the map draws, so that it falls right on the line drawn, not a little short.
+ */
+export function feetOnLine(pts: RacePoint[], order: RaceOrder, windDir: number): [number, number][] {
+  const lead = pts[order.leader]
+  const [x0, y0] = merc(lead.lon, lead.lat)
+  const sw = Math.sin(windDir * RAD)
+  const cw = Math.cos(windDir * RAD)
+  return pts.map((p) => {
+    const [x, y] = merc(p.lon, p.lat)
+    const d = -((x - x0) * sw + (y - y0) * cw)
+    return unmerc(x + d * sw, y + d * cw)
+  })
+}
+
 /**
  * On the map: the leader's line across the water, square to the wind, in the leader's colour, `half`
- * metres either side (across the whole lake, even zoomed out); and from every other rider a short line
- * to it along the wind, in their own colour, that is their gap.
+ * metres either side (across the whole lake, even zoomed out); and to it from every other rider a line
+ * along the wind, in their own colour, that is their gap. That line starts on the leader's line, so that
+ * its dashes touch it.
  */
 export function leaderLines(pts: RacePoint[], order: RaceOrder, windDir: number, colors: string[], half = 20_000): Feature[] {
   const lead = pts[order.leader]
-  const f = flat(lead.lon, lead.lat)
+  const [x0, y0] = merc(lead.lon, lead.lat)
   const sw = Math.sin(windDir * RAD)
   const cw = Math.cos(windDir * RAD)
+  // Metres in the map's units, where the leader is.
+  const h = half / (EARTH_RADIUS * Math.cos(lead.lat * RAD))
   const across: Feature = {
     type: 'Feature',
     properties: { kind: 'lead', c: colors[order.leader] },
-    geometry: { type: 'LineString', coordinates: [f.from(-half * cw, half * sw), f.from(half * cw, -half * sw)] },
+    geometry: { type: 'LineString', coordinates: [unmerc(x0 - h * cw, y0 + h * sw), unmerc(x0 + h * cw, y0 - h * sw)] },
   }
-  const gaps = pts.flatMap((p, k): Feature[] => {
-    if (k === order.leader) return []
-    const [x, y] = f.to(p.lon, p.lat)
-    // Down (or up) the wind until the line, where the leader's upwind distance is 0.
-    const d = -(x * sw + y * cw)
-    return [
-      {
-        type: 'Feature',
-        properties: { kind: 'gap', c: colors[k] },
-        geometry: { type: 'LineString', coordinates: [[p.lon, p.lat], f.from(x + d * sw, y + d * cw)] },
-      },
-    ]
-  })
+  const feet = feetOnLine(pts, order, windDir)
+  const gaps = pts.flatMap((p, k): Feature[] =>
+    k === order.leader
+      ? []
+      : [{ type: 'Feature', properties: { kind: 'gap', c: colors[k] }, geometry: { type: 'LineString', coordinates: [feet[k], [p.lon, p.lat]] } }],
+  )
   return [across, ...gaps]
 }
