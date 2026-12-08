@@ -1,4 +1,4 @@
-import { GeoJSONSource, LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl, type IControl, type StyleSpecification } from 'maplibre-gl'
+import { GeoJSONSource, LngLatBounds, Map as MapLibreMap, Marker, MercatorCoordinate, NavigationControl, setWorkerUrl, type IControl, type StyleSpecification } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Feature, FeatureCollection } from 'geojson'
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -46,6 +46,8 @@ const ICONS = {
   layers: ICON('<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/>'),
   expand: ICON('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   shrink: ICON('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
+  // Compass needle, its north half filled: turned with the map, it points where north is.
+  north: ICON('<path d="M12 2.5 15.8 12H8.2Z" fill="currentColor"/><path d="M8.2 12h7.6L12 21.5Z"/>'),
 }
 
 /** Buttons of our own among the map's controls, under the zoom: they keep its look and place. */
@@ -70,6 +72,15 @@ class MapButtons implements IControl {
     b.setAttribute('aria-label', label)
     if (pressed != null) b.setAttribute('aria-pressed', String(pressed))
     b.innerHTML = ICONS[icon]
+  }
+  /** Turns a button's icon (degrees, clockwise). */
+  turn(id: string, deg: number) {
+    const svg = this.buttons.get(id)?.firstElementChild as SVGElement | null | undefined
+    if (svg) svg.style.transform = deg ? `rotate(${deg}deg)` : ''
+  }
+  /** Shows or hides the whole group. */
+  show(visible: boolean) {
+    this.box.style.display = visible ? '' : 'none'
   }
   onAdd() {
     return this.box
@@ -257,8 +268,9 @@ function windGrid(b: LngLatBounds): FC {
   const coarse = (Math.max(halfW, halfH, 150) * 2) / 3
   const top = 2 ** (WIND_LEVELS - 1)
   const fine = coarse / top
-  const nx = Math.ceil((halfW + coarse / 2) / fine)
-  const ny = Math.ceil((halfH + coarse / 2) / fine)
+  // As far as the corners on every side, so that a map turned to the wind is covered too.
+  const nx = Math.ceil((Math.hypot(halfW, halfH) + coarse / 2) / fine)
+  const ny = nx
   // Metres per pixel at zoom 0 (MapLibre's world is 512 px wide) at this latitude.
   const mpp0 = (360 * kx) / 512
   const features: Feature[] = []
@@ -271,6 +283,56 @@ function windGrid(b: LngLatBounds): FC {
     }
   }
   return { type: 'FeatureCollection', features }
+}
+
+type Padding = { top: number; right: number; bottom: number; left: number }
+
+/** Points along the tracks, every tenth, in MapLibre's world units (x east, y south). */
+function outlineOf(tracks: MapTrack[]): [number, number][] {
+  const pts: [number, number][] = []
+  for (const { track } of tracks) {
+    for (let i = 0; i < track.t.length; i += 10) {
+      const m = MercatorCoordinate.fromLngLat([track.lon[i], track.lat[i]])
+      pts.push([m.x, m.y])
+    }
+  }
+  return pts
+}
+
+/**
+ * Fits the tracks to the map turned to `bearing` (the compass direction at the top). fitBounds would fit
+ * the north-up box around them, turned, and so stay too far out: here their own extent across and along
+ * the turned screen is fitted.
+ */
+function fitTurned(map: MapLibreMap, pts: [number, number][], bearing: number, pad: Padding, animate: boolean) {
+  if (!pts.length) return
+  const cos = Math.cos(bearing * RAD)
+  const sin = Math.sin(bearing * RAD)
+  let x0 = Infinity
+  let x1 = -Infinity
+  let y0 = Infinity
+  let y1 = -Infinity
+  for (const [x, y] of pts) {
+    const sx = x * cos + y * sin
+    const sy = y * cos - x * sin
+    x0 = Math.min(x0, sx)
+    x1 = Math.max(x1, sx)
+    y0 = Math.min(y0, sy)
+    y1 = Math.max(y1, sy)
+  }
+  const box = map.getContainer()
+  const w = Math.max(1, box.clientWidth - pad.left - pad.right)
+  const h = Math.max(1, box.clientHeight - pad.top - pad.bottom)
+  const fit = Math.min(w / Math.max(x1 - x0, 1e-9), h / Math.max(y1 - y0, 1e-9))
+  // MapLibre's world is 512 px wide at zoom 0.
+  const zoom = Math.min(map.getMaxZoom(), Math.log2(fit / 512))
+  const px = 512 * 2 ** zoom
+  // The middle of the tracks goes to the middle of the room left by the padding.
+  const cx = (x0 + x1) / 2 - (pad.left - pad.right) / 2 / px
+  const cy = (y0 + y1) / 2 - (pad.top - pad.bottom) / 2 / px
+  const center = new MercatorCoordinate(cx * cos - cy * sin, cx * sin + cy * cos).toLngLat()
+  if (animate) map.easeTo({ center, zoom, bearing, duration: 450 })
+  else map.jumpTo({ center, zoom, bearing })
 }
 
 /** The basemap wears the app's colours: its water is the page, so that it melts into it, its land one step up. */
@@ -295,6 +357,8 @@ interface Boat {
   pill: HTMLElement | null
   /** Name label on the left of the board. */
   left: boolean
+  /** Last course (deg) the board was turned to: turned again when the map turns. */
+  heading: number | null
 }
 
 function boatEl(color: string, label: string | undefined, c: ThemeColors, numbers = false): { el: HTMLElement; hull: SVGSVGElement; pill: HTMLElement | null } {
@@ -386,11 +450,23 @@ function MapViewImpl(props: Props) {
   const tailMs = (props.tailSeconds ?? 60) * 1000
   const multi = tracks.length > 1
   const replaying = cursor != null
+  const picked = !!range || !!segments?.length
   // Only the trail, while the replay runs: nothing else on the water.
-  const tailAlone = trail === 'tail' && replaying && !range && !segments?.length
+  const tailAlone = trail === 'tail' && replaying && !picked
+  // Only the trail or the stretch picked (a manoeuvre, the best legs): no whole track, no dots.
+  const bare = trail === 'tail' && (replaying || picked)
   const { dark, colors } = useTheme()
   const { settings, update } = useSettings()
   const satellite = settings.basemap === 'satellite'
+  // Over the whole screen the wind can come from the top: the map turned to where it blows from.
+  const canTurn = !!fullscreen && windDir != null
+  const windUp = settings.mapUp === 'wind'
+  const bearing = canTurn && windUp ? Math.round(windDir!) % 360 : 0
+  const bearingRef = useRef(bearing)
+  bearingRef.current = bearing
+  const toggleUp = useRef(() => {})
+  toggleUp.current = () => update({ mapUp: windUp ? 'north' : 'wind' })
+  const northCtl = useRef<MapButtons | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const [styleGen, setStyleGen] = useState(0)
@@ -425,6 +501,12 @@ function MapViewImpl(props: Props) {
     for (const { track } of tracks) for (let i = 0; i < track.t.length; i += 10) b.extend([track.lon[i], track.lat[i]])
     return b
   }, [tracks])
+  const outline = useMemo(() => outlineOf(tracks), [tracks])
+  /** The tracks fitted to the map, turned as it is meant to be. */
+  const fit = (animate = false) => {
+    const map = mapRef.current
+    if (map) fitTurned(map, outline, bearingRef.current, fitPadding(), animate)
+  }
 
   // Create the map once.
   useEffect(() => {
@@ -455,6 +537,17 @@ function MapViewImpl(props: Props) {
     if (fullRef.current) own.add('full', () => fullRef.current?.())
     map.addControl(own, 'top-right')
     buttons.current = own
+    const north = new MapButtons()
+    north.add('north', () => toggleUp.current())
+    north.show(false)
+    map.addControl(north, 'top-right')
+    northCtl.current = north
+    // Turning the map turns the needle and the boards with it.
+    map.on('rotate', () => {
+      const b = map.getBearing()
+      north.turn('north', -b)
+      for (const boat of cursorMarkers.current) if (boat?.heading != null) boat.hull.style.transform = `rotate(${Math.round(boat.heading - b)}deg)`
+    })
     // Folded into its button from the start, as it is after the first drag: the numbers on the map stay readable.
     map.once('load', () => box.current?.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'))
     map.on('style.load', () => {
@@ -489,44 +582,51 @@ function MapViewImpl(props: Props) {
   useEffect(() => {
     buttons.current?.set('basemap', satellite ? 'Torna alla mappa' : 'Vista satellitare', 'layers', satellite)
     buttons.current?.set('full', fullscreen ? 'Esci dallo schermo intero' : 'Mappa a schermo intero', fullscreen ? 'shrink' : 'expand')
-  }, [satellite, fullscreen])
+    const north = northCtl.current
+    if (north) {
+      north.show(canTurn)
+      north.set('north', windUp ? 'Nord in alto' : "Vento dall'alto", 'north', windUp)
+      north.turn('north', -(mapRef.current?.getBearing() ?? 0))
+    }
+  }, [satellite, fullscreen, canTurn, windUp])
 
   // Fit to the tracks when the set of tracks changes.
   const trackKey = tracks.map((t) => t.id).join(',')
   useEffect(() => {
-    const map = mapRef.current
-    if (map && !bounds.isEmpty()) map.fitBounds(bounds, { padding: fitPadding(), animate: false })
+    fit()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackKey])
 
-  // Into the whole screen and back: gestures as fits the size, and the tracks fitted again to it once
-  // the panel over the bottom has been measured (next frame).
-  const wasFull = useRef(fullscreen)
+  // Into the whole screen and back, or turned to the wind and back: gestures as fits the size, and the
+  // tracks fitted again once the panel over the bottom has been measured (next frame).
+  const shown = useRef({ full: fullscreen, bearing: 0 })
   useEffect(() => {
     const map = mapRef.current
-    if (!map || wasFull.current === fullscreen) return
-    wasFull.current = fullscreen
-    if (isCoarsePointer()) {
+    const was = shown.current
+    if (!map || (was.full === fullscreen && was.bearing === bearing)) return
+    if (was.full !== fullscreen && isCoarsePointer()) {
       if (fullscreen) map.cooperativeGestures.disable()
       else map.cooperativeGestures.enable()
     }
     const id = requestAnimationFrame(() => {
+      shown.current = { full: fullscreen, bearing }
       map.resize()
-      if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: fitPadding(), animate: false })
+      // Only turned, the size unchanged: the map turns before the eyes.
+      fit(was.full === fullscreen)
     })
     return () => cancelAnimationFrame(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullscreen, bounds])
+  }, [fullscreen, bearing, outline])
 
   // Over the whole screen, turned sideways or back (or the browser's own full screen): the tracks are
   // fitted again to the new shape once it has settled.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !fullscreen || bounds.isEmpty()) return
+    if (!map || !fullscreen || !outline.length) return
     let timer = 0
     const refit = () => {
       clearTimeout(timer)
-      timer = window.setTimeout(() => map.fitBounds(bounds, { padding: fitPadding(), animate: false }), 250)
+      timer = window.setTimeout(() => fit(), 250)
     }
     window.addEventListener('resize', refit)
     return () => {
@@ -534,7 +634,7 @@ function MapViewImpl(props: Props) {
       window.removeEventListener('resize', refit)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullscreen, bounds])
+  }, [fullscreen, outline])
 
   useEffect(() => {
     const map = mapRef.current
@@ -669,11 +769,11 @@ function MapViewImpl(props: Props) {
   }, [styleGen, tracks, colors, domain, multi])
 
   // How the whole tracks show: set back around a picked stretch (range or best legs); with several
-  // riders, faint while the replay runs; in trail mode, hidden, so the moving trails stand out.
+  // riders, faint while the replay runs; in trail mode, hidden while the trails run or a stretch is
+  // picked, so that only those stand out.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleReady.current) return
-    const picked = range || !!segments?.length
     tracks.forEach((t, k) => {
       const line = `fl-trk-${k}-line`
       if (!map.getLayer(line)) return
@@ -681,12 +781,12 @@ function MapViewImpl(props: Props) {
       // a bead at every joint.
       const tailOnly = trail === 'tail'
       const grey = (picked || (tailOnly && !replaying)) && !t.color
-      const op = tailOnly && replaying && !picked ? 0 : grey ? 1 : picked ? 0.35 : !multi ? 1 : replaying ? 0.28 : tailOnly ? 0.3 : 0.85
+      const op = bare ? 0 : grey ? 1 : picked ? 0.35 : !multi ? 1 : replaying ? 0.28 : tailOnly ? 0.3 : 0.85
       map.setPaintProperty(line, 'line-color', grey ? mix(colors.muted, colors.surface, 0.45) : (t.color ?? speedColor(colors, domain)))
       map.setPaintProperty(line, 'line-opacity', op)
       map.setPaintProperty(`fl-trk-${k}-casing`, 'line-opacity', op * 0.6)
     })
-  }, [styleGen, tracks, range, segments, multi, replaying, trail, colors, domain])
+  }, [styleGen, tracks, picked, bare, multi, replaying, trail, colors, domain])
 
   // Highlighted range: brighter copy on top, the rest dimmed.
   useEffect(() => {
@@ -771,13 +871,17 @@ function MapViewImpl(props: Props) {
       }
       if (!boat) {
         const { el, hull, pill } = boatEl(color, multi ? t.label : undefined, colors, !multi && !!boardInfo)
-        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, left: false }
+        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, left: false, heading: null }
         cursorMarkers.current[k] = boat
       } else boat.marker.setLngLat(pos)
       const i = indexAtTime(t.track.t, cursor! - off)
-      // Standing still the GPS course is noise: the board keeps its last heading.
+      // Standing still the GPS course is noise: the board keeps its last heading. On a turned map the
+      // course is measured from its top.
       const crs = t.track.crs[i]
-      if (t.track.spd[i] > 1 && Number.isFinite(crs)) boat.hull.style.transform = `rotate(${Math.round(crs)}deg)`
+      if (t.track.spd[i] > 1 && Number.isFinite(crs)) {
+        boat.heading = crs
+        boat.hull.style.transform = `rotate(${Math.round(crs - map.getBearing())}deg)`
+      }
       if (!multi && boardInfo && boat.pill) fillNumbers(boat.pill, boardInfo(i), colors)
       if ((multi || trail === 'tail') && tail) {
         const i0 = indexAtTime(t.track.t, cursor! - off - tailMs)
@@ -815,10 +919,10 @@ function MapViewImpl(props: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleReady.current) return
-    for (const id of ['fl-mnv', 'fl-stop']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', tailAlone ? 'none' : 'visible')
+    for (const id of ['fl-mnv', 'fl-stop']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', bare ? 'none' : 'visible')
     const pinEl = pinMarker.current?.getElement()
-    if (pinEl) pinEl.style.display = tailAlone ? 'none' : ''
-  }, [tailAlone, pin, tracks, colors, styleGen])
+    if (pinEl) pinEl.style.display = bare ? 'none' : ''
+  }, [bare, pin, tracks, colors, styleGen])
 
   return (
     <div className={`map-view relative overflow-hidden ${className ?? ''}`} style={{ '--map-inset': `${props.bottomInset ?? 0}px` } as CSSProperties}>
@@ -832,7 +936,7 @@ function MapViewImpl(props: Props) {
           {windDir != null && (
             <div className="flex h-8 items-center gap-1.5 rounded-full bg-surface/90 pr-3 pl-1.5">
               <svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true">
-                <g transform={`rotate(${windDir})`}>
+                <g transform={`rotate(${windDir - bearing})`}>
                   <path d="M0 -8.5 L0 7" stroke="var(--ink)" strokeWidth="1.8" strokeLinecap="round" />
                   <path d="M-3.8 3 L0 7.5 L3.8 3" fill="none" stroke="var(--ink)" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
                 </g>
@@ -850,7 +954,7 @@ function MapViewImpl(props: Props) {
                 {windByRider.map((w) => (
                   <li key={w.label} className="flex items-center gap-1.5">
                     <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true" className="shrink-0">
-                      <g transform={`rotate(${w.dir})`}>
+                      <g transform={`rotate(${w.dir - bearing})`}>
                         <path d="M0 -7 L0 5" stroke={w.color} strokeWidth="1.8" strokeLinecap="round" />
                         <path d="M-3.2 1.8 L0 6 L3.2 1.8" fill="none" stroke={w.color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
                       </g>

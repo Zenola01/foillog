@@ -245,8 +245,16 @@ thead th {
 .map-full .map-corner {
   left: max(0.5rem, env(safe-area-inset-left));
 }
+/* Upright on an iPhone, the system fades the top of the screen under its status bar, past the safe
+   area: the numbers and the buttons start below that fade. */
+.map-full {
+  --map-top: max(0.5rem, calc(env(safe-area-inset-top) + min(env(safe-area-inset-top) / 2, 1.75rem)));
+}
 .map-full .map-top {
-  top: calc(env(safe-area-inset-top) + 0.5rem);
+  top: var(--map-top);
+}
+.map-full .maplibregl-ctrl-top-right {
+  top: calc(var(--map-top) - 10px);
 }
 .map-view .maplibregl-ctrl-bottom-right,
 .map-view .maplibregl-ctrl-bottom-left {

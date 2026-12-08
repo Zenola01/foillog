@@ -40,6 +40,8 @@ export interface Settings {
   gear: GearItem[]
   /** Under the tracks: the map, or the satellite pictures. */
   basemap: 'map' | 'satellite'
+  /** Map over the whole screen: north at the top, or the wind coming from the top. */
+  mapUp: 'north' | 'wind'
 }
 
 const KEY = 'foillog.settings'
@@ -55,6 +57,7 @@ const DEFAULTS: Settings = {
   topShare: 0.2,
   gear: [],
   basemap: 'map',
+  mapUp: 'north',
 }
 
 function load(): Settings {
