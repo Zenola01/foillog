@@ -30,8 +30,21 @@ const rule =
   `Bolina: bordi a meno di ${UPWIND_MAX}° dal vento; traverso tra ${UPWIND_MAX}° e ${DOWNWIND_MIN}°; poppa oltre ${DOWNWIND_MIN}°. ` +
   `Contano i bordi di almeno ${MIN_LEG_SECONDS} s, per più di metà in foil: bolina e poppa ordinati per VMG, il traverso per velocità.`
 
-/** Session page: averages of the best upwind and downwind legs, with all the legs for reference. */
-export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Settings['speedUnit']; onSetWind?: () => void }) {
+/**
+ * Session page: averages of the best upwind and downwind legs, with all the legs for reference; the legs
+ * picked out on the map only when asked for (`onMap`).
+ */
+export function BestLegsCard({
+  legs,
+  unit,
+  onSetWind,
+  onMap,
+}: {
+  legs: Leg[]
+  unit: Settings['speedUnit']
+  onSetWind?: () => void
+  onMap?: { shown: boolean; toggle: () => void }
+}) {
   const { settings } = useSettings()
   const share = settings.topShare
   const u = SPEED_SHORT[unit]
@@ -99,6 +112,12 @@ export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Set
         </section>
       ))}
 
+      {onMap && share < 1 && groups.some((g) => g.best) && (
+        <button type="button" aria-pressed={onMap.shown} onClick={onMap.toggle} className={`${btnSecondary} w-full`}>
+          {onMap.shown ? 'Togli dalla mappa' : 'Mostra sulla mappa'}
+        </button>
+      )}
+
       {groups.some((g) => g.best) && (
         <div className="overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-sm">
@@ -127,10 +146,7 @@ export function BestLegsCard({ legs, unit, onSetWind }: { legs: Leg[]; unit: Set
         </div>
       )}
 
-      <p className="text-xs text-ink-2">
-        {rule}
-        {share < 1 && ' I bordi scelti sono evidenziati sulla mappa.'}
-      </p>
+      <p className="text-xs text-ink-2">{rule}</p>
     </div>
   )
 }
@@ -280,20 +296,22 @@ function CourseRays({
       <p className="text-sm font-semibold">{COURSE[course]}</p>
       {drawn.length > 0 && (
         <svg viewBox={`0 0 160 ${h}`} className="block w-full" aria-hidden="true">
-          <line x1={ox} x2={ox} y1={4} y2={h - 4} stroke="var(--grid)" strokeWidth={1.5} />
-          <path d="M150 3V15M146 11L150 15.5L154 11" fill="none" stroke="var(--ink-2)" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-          {drawn.map(({ r, across, along }) => {
+          {/* Thin lines, as thin on a wide screen as on a phone: the drawing grows, the strokes do not. */}
+          <line x1={ox} x2={ox} y1={4} y2={h - 4} stroke="var(--grid)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <path d="M150 3V15M146 11L150 15.5L154 11" fill="none" stroke="var(--ink-2)" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          {/* The longest first, the shortest on top: two riders at the same angle still show both lines. */}
+          {[...drawn].sort((p, q) => Math.hypot(q.across, q.along) - Math.hypot(p.across, p.along)).map(({ r, across, along }) => {
             const x = ox + across * scale
             const y = up ? oy - along * scale : oy + along * scale
             return (
               <g key={r.id}>
-                <line x1={ox} y1={y} x2={x} y2={y} stroke={r.color} strokeOpacity={0.7} strokeWidth={1.2} strokeDasharray="3 3" />
-                <line x1={ox} y1={oy} x2={x} y2={y} stroke={r.color} strokeWidth={2.5} strokeLinecap="round" />
-                <circle cx={x} cy={y} r={4.5} fill={r.color} stroke="var(--surface)" strokeWidth={2} />
+                <line x1={ox} y1={y} x2={x} y2={y} stroke={r.color} strokeOpacity={0.7} strokeWidth={1} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+                <line x1={ox} y1={oy} x2={x} y2={y} stroke={r.color} strokeWidth={1.75} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+                <circle cx={x} cy={y} r={3.5} fill={r.color} stroke="var(--surface)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
               </g>
             )
           })}
-          <circle cx={ox} cy={oy} r={3} fill="var(--ink-2)" />
+          <circle cx={ox} cy={oy} r={2.5} fill="var(--ink-2)" />
         </svg>
       )}
       <ul className="space-y-1 text-xs">

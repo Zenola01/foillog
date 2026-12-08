@@ -141,8 +141,9 @@ function SideCandles({ details, unit, kind }: { details: ManeuverDetail[]; unit:
       const of = details.filter((d) => d.maneuver.from === from)
       return {
         key: from,
-        label: from === 'S' ? 'da dritta' : 'da sinistra',
-        note: of.length === 1 ? `1 ${KIND_NAME[kind].toLowerCase()}` : `${of.length} ${PLURAL[kind].toLowerCase()}`,
+        // Short enough for two candles side by side on a phone; the title says «da dritta e da sinistra».
+        label: from === 'S' ? 'dritta' : 'sinistra',
+        note: of.length === 1 ? '1 manovra' : `${of.length} manovre`,
         values: of.flatMap((d) => {
           const v = get(d)
           return v == null ? [] : [toUnit(v, unit)]
@@ -184,8 +185,8 @@ export interface ManeuverRider {
 }
 
 /**
- * Compare page: the tacks or the jibes of each rider as violins, so that whether one keeps more VMG and
- * speed shows in the shape and not only in an average.
+ * Compare page: the tacks or the jibes of each rider as candles, so that whether one keeps more VMG and
+ * speed shows in the spread and not only in an average.
  */
 export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; unit: SpeedUnit }) {
   const [kind, setKind] = useState<Kind>('jibe')
@@ -227,19 +228,16 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
           ]}
         />
       </div>
-      <p className="text-xs text-ink-2">
-        Più il violino è largo, più {what} a quel valore; dentro, la riga va dal 25% al 75% e il pallino è la mediana. Le cadute non
-        contano. Tocca un violino per i numeri.
-      </p>
+      <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle {what}, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
       {vmg.some((g) => g.values.length) ? (
         <>
           <div>
             <p className="px-1 text-sm font-semibold">VMG medio</p>
-            <Distribution kind="violin" groups={vmg} unit={u} better="max" height={210} label={`VMG medio nelle ${what}, rider per rider`} />
+            <Distribution groups={vmg} unit={u} better="max" height={210} label={`VMG medio nelle ${what}, rider per rider`} />
           </div>
           <div>
             <p className="px-1 text-sm font-semibold">Velocità minima</p>
-            <Distribution kind="violin" groups={low} unit={u} better="max" height={210} label={`Velocità minima nelle ${what}, rider per rider`} />
+            <Distribution groups={low} unit={u} better="max" height={210} label={`Velocità minima nelle ${what}, rider per rider`} />
           </div>
         </>
       ) : (

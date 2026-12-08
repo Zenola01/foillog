@@ -3,7 +3,7 @@ import { legHeel } from '../src/lib/analysis/heel'
 import { legMade, legPool } from '../src/lib/analysis/bestLegs'
 import { progressLinesOption } from '../src/lib/charts'
 import { lineOf, ownTitle } from '../src/lib/sessionLine'
-import { density, niceTicks, quantile, rankValues, spread } from '../src/lib/stats'
+import { niceTicks, quantile, rankValues, spread } from '../src/lib/stats'
 import type { ThemeColors } from '../src/lib/theme'
 import type { Leg, Track } from '../src/lib/types'
 import { fmtTime } from '../src/lib/units'
@@ -17,13 +17,6 @@ describe('spread of values', () => {
 
   it('has nothing to say about no values', () => {
     expect(spread([])).toBeNull()
-  })
-
-  it('draws a violin whose outline holds the whole of the values', () => {
-    const xs = [10, 11, 11.5, 12, 14]
-    const at = Array.from({ length: 401 }, (_, k) => 5 + k * 0.05)
-    const area = density(xs, at).reduce((s, d) => s + d * 0.05, 0)
-    expect(area).toBeCloseTo(1, 1)
   })
 })
 

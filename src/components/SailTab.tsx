@@ -32,6 +32,7 @@ export function SailTab({
   who,
   onEditWind,
   readOnly,
+  legsOnMap,
 }: {
   a: SessionAnalysis
   tr: Track
@@ -45,6 +46,8 @@ export function SailTab({
   who: Whose
   onEditWind?: () => void
   readOnly: boolean
+  /** The best legs picked out on the map, or not: only when asked for. */
+  legsOnMap?: { shown: boolean; toggle: () => void }
 }) {
   const u = SPEED_SHORT[unit]
   const option = useMemo(() => {
@@ -81,7 +84,7 @@ export function SailTab({
           sub={vs?.vmg.down ? `${who.short}: ${fmtSpeed(vs.vmg.down.v, unit)} ${u}` : 'media su 10 s'}
         />
       </div>
-      <BestLegsCard legs={a.legs} unit={unit} onSetWind={readOnly ? undefined : onSetWind} />
+      <BestLegsCard legs={a.legs} unit={unit} onSetWind={readOnly ? undefined : onSetWind} onMap={legsOnMap} />
       <LegCandles legs={a.legs} unit={unit} />
       {tr.roll && <HeelCard tr={tr} legs={a.legs} />}
       <div className={`${card} space-y-3 p-3`}>

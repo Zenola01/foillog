@@ -28,6 +28,7 @@ import { norm360 } from '../lib/geo'
 import { pastOfRecord, pastOfRow, useHistory, type PastSession } from '../lib/history'
 import { useLibrary } from '../lib/library'
 import { boardRows, type LiveRider } from '../lib/liveMetrics'
+import { prefersReducedMotion } from '../lib/motion'
 import { bandName, bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
@@ -285,13 +286,21 @@ export function SessionView({
   const rangeInfo = rangeIdx && rangeIdx[1] > rangeIdx[0] ? rangeStats(tr, a, rangeIdx[0], rangeIdx[1]) : null
 
   const mapTracks = useMemo<MapTrack[]>(() => [{ id: rec.id, track: tr, foil: a.foil }], [rec.id, tr, a.foil])
-  // The best legs (Andature tab): picked out on the map.
+  // The best legs (Andature tab): picked out on the map only when asked for, so that the track keeps
+  // its speed colours and «Solo scia» only the trail.
   const share = settings.topShare
   const top = useMemo(() => {
     if (share >= 1) return null
     const chosen = (['up', 'down', 'reach'] as const).flatMap((c) => bestLegs(a.legs, c, share)?.chosen ?? [])
     return { legs: new Set(chosen), segments: chosen.map((l) => [l.i0, l.i1] as [number, number]) }
   }, [a.legs, share])
+  const [legsShown, setLegsShown] = useState(false)
+  const toggleLegs = () => {
+    setLegsShown(!legsShown)
+    // On a phone the map is far above the numbers: up to it, to see them.
+    const map = stage.column.current
+    if (!legsShown && map && map.getBoundingClientRect().top < 0) map.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  }
   const stopPoints = useMemo(() => a.stops.map((s) => s.i0), [a.stops])
   const domain = useMemo<[number, number]>(() => {
     const s = Array.from(tr.spd)
@@ -336,7 +345,7 @@ export function SessionView({
               tracks={mapTracks}
               cursor={cursor}
               range={range}
-              segments={tab === 'andature' ? top?.segments : null}
+              segments={tab === 'andature' && legsShown ? top?.segments : null}
               maneuvers={a.maneuvers}
               stops={stopPoints}
               selectedManeuver={selMnv}
@@ -649,6 +658,7 @@ export function SessionView({
               who={who}
               onEditWind={readOnly ? undefined : editWindSpeed}
               readOnly={readOnly}
+              legsOnMap={top ? { shown: legsShown, toggle: toggleLegs } : undefined}
             />
           )}
           {videoOpened.current && (

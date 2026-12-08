@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { density, niceTicks, rankValues, spread, type Spread } from '../lib/stats'
+import { niceTicks, rankValues, spread, type Spread } from '../lib/stats'
 import { fmtNum } from '../lib/units'
 
 export interface DistGroup {
@@ -19,14 +19,12 @@ const LEFT = 32
 const RIGHT = 6
 
 /**
- * Values spread out by group, side by side on one axis: candles (the middle half of the values as a
- * box, the median as a line across it, wicks out to the highest and the lowest) or violins (how the
- * values bunch up, with a thin candle inside). The median is written over each group, the best one
- * green and the worst red; a tap on a group writes all its numbers underneath.
+ * Values spread out by group, side by side on one axis, as candles: the middle half of the values as a
+ * box, the median as a line across it, wicks out to the highest and the lowest. The median is written
+ * over each group, the best one green and the worst red; a tap on a group writes all its numbers underneath.
  */
 export function Distribution({
   groups,
-  kind = 'box',
   unit,
   better,
   digits = 1,
@@ -35,7 +33,6 @@ export function Distribution({
   label,
 }: {
   groups: DistGroup[]
-  kind?: 'box' | 'violin'
   unit: string
   /** Which way is better: the medians get green and red, and the readout says best and worst. */
   better?: 'max' | 'min'
@@ -68,12 +65,6 @@ export function Distribution({
     const all = groups.flatMap((g) => g.values).filter(Number.isFinite)
     let lo = Math.min(...all)
     let hi = Math.max(...all)
-    // Violins reach a little past their values: room for them too.
-    for (const { s } of stats) {
-      if (!s || !violin(kind, s)) continue
-      lo = Math.min(lo, s.min - reachOf(s))
-      hi = Math.max(hi, s.max + reachOf(s))
-    }
     const short = Math.max(minSpan, hi > lo ? 0 : 2) - (hi - lo)
     if (short > 0) {
       lo -= short / 2
@@ -87,7 +78,7 @@ export function Distribution({
     const colW = (w - LEFT - RIGHT) / Math.max(1, groups.length)
     // No ticks finer than the numbers written (no 23,5° when they are whole degrees).
     return { lo, hi, y, colW, ticks: niceTicks(lo, hi, 4, 10 ** -digits) }
-  }, [groups, stats, kind, w, height, minSpan, digits])
+  }, [groups, w, height, minSpan, digits])
 
   if (!stats.some(({ s }) => s)) return null
   const shown = stats.find(({ g }) => g.key === picked)
@@ -127,9 +118,9 @@ export function Distribution({
               className={s ? 'cursor-pointer outline-none' : undefined}
             >
               <rect x={cx - geo.colW / 2 + 2} y={2} width={geo.colW - 4} height={height - 4} rx={10} fill={on ? 'var(--surface-2)' : 'transparent'} />
-              {s && (violin(kind, s) ? <Violin s={s} values={g.values} cx={cx} half={Math.min(40, geo.colW * 0.4)} y={geo.y} color={color} /> : <Candle s={s} values={g.values} cx={cx} half={Math.min(17, geo.colW * 0.2)} y={geo.y} color={color} />)}
+              {s && <Candle s={s} values={g.values} cx={cx} half={Math.min(17, geo.colW * 0.2)} y={geo.y} color={color} />}
               {s && (
-                <text x={cx} y={geo.y(violin(kind, s) ? s.max + reachOf(s) : s.max) - 8} textAnchor="middle" fontSize={14} fontWeight={700} fill={tone} className="tabular">
+                <text x={cx} y={geo.y(s.max) - 8} textAnchor="middle" fontSize={14} fontWeight={700} fill={tone} className="tabular">
                   {fmt(s.median)}
                 </text>
               )}
@@ -190,33 +181,6 @@ function Candle({ s, values, cx, half, y, color }: { s: Spread; values: number[]
         <circle key={k} cx={cx + jitter(k) * half * 0.55} cy={y(v)} r={2.2} fill={color} fillOpacity={0.85} />
       ))}
       <line x1={cx - half - 3} x2={cx + half + 3} y1={y(s.median)} y2={y(s.median)} stroke="var(--ink)" strokeWidth={2.5} strokeLinecap="round" />
-    </g>
-  )
-}
-
-/** A violin needs a few values to have a shape; fewer get a candle. */
-const violin = (kind: 'box' | 'violin', s: Spread) => kind === 'violin' && s.n >= 3
-
-/** How far past its lowest and highest value a violin's outline goes. */
-const reachOf = (s: Spread) => (s.max - s.min) * 0.12 || 0.5
-
-function Violin({ s, values, cx, half, y, color }: { s: Spread; values: number[]; cx: number; half: number; y: (v: number) => number; color: string }) {
-  const path = useMemo(() => {
-    const steps = 48
-    const ext = reachOf(s)
-    const at = Array.from({ length: steps + 1 }, (_, k) => s.min - ext + ((s.max - s.min + 2 * ext) * k) / steps)
-    const d = density(values, at)
-    const top = Math.max(...d) || 1
-    const right = at.map((v, k) => `${(cx + (d[k] / top) * half).toFixed(1)} ${y(v).toFixed(1)}`)
-    const left = at.map((v, k) => `${(cx - (d[k] / top) * half).toFixed(1)} ${y(v).toFixed(1)}`).reverse()
-    return `M${right.join('L')}L${left.join('L')}Z`
-  }, [s, values, cx, half, y])
-  return (
-    <g>
-      <path d={path} fill={color} fillOpacity={0.28} stroke={color} strokeWidth={1.5} strokeLinejoin="round" />
-      <line x1={cx} x2={cx} y1={y(s.max)} y2={y(s.min)} stroke="var(--ink-2)" strokeWidth={1} />
-      <rect x={cx - 3} y={y(s.q3)} width={6} height={Math.max(2, y(s.q1) - y(s.q3))} rx={3} fill="var(--ink)" />
-      <circle cx={cx} cy={y(s.median)} r={3.2} fill="var(--surface)" stroke="var(--ink)" strokeWidth={1.5} />
     </g>
   )
 }

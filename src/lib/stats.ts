@@ -1,4 +1,4 @@
-// Small statistics for the candles and violins: quartiles, a density, and the best and worst of a row.
+// Small statistics for the candles: quartiles, the best and worst of a row, and the ticks of an axis.
 
 /** The value below which a share `p` (0..1) of the values lie, read between neighbours. NaN for none. */
 export function quantile(xs: number[], p: number): number {
@@ -33,23 +33,6 @@ export function spread(xs: number[]): Spread | null {
     max: Math.max(...v),
     mean: v.reduce((s, x) => s + x, 0) / v.length,
   }
-}
-
-/**
- * How dense the values are around each point of `at`, from a Gaussian kernel with Silverman's width:
- * the outline of a violin. The total under the curve is 1.
- */
-export function density(xs: number[], at: number[]): number[] {
-  const n = xs.length
-  if (!n) return at.map(() => 0)
-  const mean = xs.reduce((s, x) => s + x, 0) / n
-  const sd = Math.sqrt(xs.reduce((s, x) => s + (x - mean) ** 2, 0) / Math.max(1, n - 1))
-  const iqr = quantile(xs, 0.75) - quantile(xs, 0.25)
-  // A few equal values have no spread at all: a narrow bump rather than a division by zero.
-  const width = Math.min(sd, iqr / 1.34) || sd || Math.abs(mean) * 0.05 || 1
-  const h = 0.9 * width * n ** -0.2
-  const k = 1 / (n * h * Math.sqrt(2 * Math.PI))
-  return at.map((y) => xs.reduce((s, x) => s + Math.exp(-0.5 * ((y - x) / h) ** 2), 0) * k)
 }
 
 export type Rank = 'best' | 'worst'
