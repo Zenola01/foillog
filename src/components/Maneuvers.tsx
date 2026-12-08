@@ -517,7 +517,12 @@ function Readout({
         <StatTile label="Angolo al vento" value={<Pair text={anglesText(fig.entryAngle, fig.exitAngle)} />} sub="ingresso → uscita" />
         <StatTile label="SOG" value={<Pair text={speedsText(fig.entrySpeed, fig.exitSpeed, unit)} />} unit={u} sub="ingresso → uscita" />
         <StatTile label="VMG" value={<Pair text={speedsText(fig.entryVmg, fig.exitVmg, unit)} />} unit={u} sub="ingresso → uscita" />
-        <StatTile label="VMG medio" value={fmtSpeed(fig.meanVmg, unit)} unit={u} sub="dall’ingresso all’uscita" />
+        <StatTile
+          label="VMG medio"
+          value={fmtSpeed(fig.meanVmg, unit)}
+          unit={u}
+          sub={fig.vmgSpan === 'turn' ? 'solo la curva' : fig.vmgSpan === 'mixed' ? 'a traverso, solo la curva' : 'dall’ingresso all’uscita'}
+        />
         <StatTile label="Velocità minima" value={fmtSpeed(fig.minSpeed, unit)} unit={u} />
         {fig.heelIn != null && <StatTile label="Inclinazione" value={`${fmtNum(fig.heelIn, 0)}°`} sub="massima verso l’interno" />}
         <StatTile

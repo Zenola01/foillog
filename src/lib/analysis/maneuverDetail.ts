@@ -1,5 +1,6 @@
 import { angDiff, bearing, EARTH_RADIUS, norm180, RAD } from '../geo'
 import type { Maneuver, Track } from '../types'
+import { courseOf } from './pointsOfSail'
 
 // What happens inside each manoeuvre: its path seen with the wind from the top, and how fast the
 // rider turns. Worked out on demand for the manoeuvres tab.
@@ -70,8 +71,14 @@ export interface ManeuverDetail {
   /** VMG (m/s) on the way in and on the way out: towards the wind in a tack, away from it in a jibe. */
   entryVmg: number | null
   exitVmg: number | null
-  /** Mean VMG (m/s) from the way in to the way out: the ground the whole manoeuvre made, or lost. */
+  /**
+   * Mean VMG (m/s) from the way in to the way out: the ground the whole manoeuvre made, or lost. A jibe
+   * from one reach to another (no downwind on either side, as the points of sail count it) is read
+   * over the turn alone: its way in and out cross the wind rather than go down it.
+   */
   meanVmg: number | null
+  /** Whether the mean VMG was read over the turn alone. */
+  vmgTurnOnly: boolean
   /** Most heel towards the inside while turning (deg); negative if it never leaned in. */
   heelIn: number | null
   /** Mean radius of the turn (m). */
@@ -234,6 +241,7 @@ function detail(tr: Track, maneuvers: Maneuver[], k: number, windDir: number): M
     entryVmg: null,
     exitVmg: null,
     meanVmg: null,
+    vmgTurnOnly: false,
     heelIn: null,
     radius: null,
   }
@@ -292,9 +300,13 @@ function detail(tr: Track, maneuvers: Maneuver[], k: number, windDir: number): M
   out.exitSpeed = speedOf(i1, wayOut)
   out.entryVmg = vmgOf(out.entrySpeed, out.entryAngle)
   out.exitVmg = vmgOf(out.exitSpeed, out.exitAngle)
-  // Over the whole manoeuvre: how far it got up (or down) the wind, over the time it took.
+  // Over the whole manoeuvre: how far it got up (or down) the wind, over the time it took. A jibe
+  // from one reach to another, over the turn alone.
   const upwind = (i: number) => (lon[i] - lon0) * kx * sinW + (lat[i] - lat0) * ky * cosW
-  if (t[wayOut] > t[wayIn]) out.meanVmg = (towards * (upwind(wayOut) - upwind(wayIn))) / ((t[wayOut] - t[wayIn]) / 1000)
+  const reaching = (angle: number | null) => angle != null && courseOf(angle) !== 'down'
+  out.vmgTurnOnly = m.kind === 'jibe' && i1 > i0 && reaching(out.entryAngle) && reaching(out.exitAngle)
+  const [from, to] = out.vmgTurnOnly ? [i0, i1] : [wayIn, wayOut]
+  if (t[to] > t[from]) out.meanVmg = (towards * (upwind(to) - upwind(from))) / ((t[to] - t[from]) / 1000)
 
   // The angle turned, from the same rate as the turn's ends (the smoothed course lags behind them).
   let sum = 0
@@ -336,6 +348,8 @@ export function detailAverages(ds: ManeuverDetail[]) {
     entryVmg: meanOf(ds.flatMap((d) => d.entryVmg ?? [])),
     exitVmg: meanOf(ds.flatMap((d) => d.exitVmg ?? [])),
     meanVmg: meanOf(ds.flatMap((d) => d.meanVmg ?? [])),
+    /** Where the mean VMG was read: from the way in to the way out, over the turn alone, or some of each. */
+    vmgSpan: !ds.some((d) => d.vmgTurnOnly) ? ('way' as const) : ds.every((d) => d.vmgTurnOnly) ? ('turn' as const) : ('mixed' as const),
     heelIn: meanOf(ds.flatMap((d) => d.heelIn ?? [])),
   }
 }

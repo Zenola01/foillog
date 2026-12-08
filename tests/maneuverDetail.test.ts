@@ -225,11 +225,30 @@ describe('speed and VMG in a manoeuvre', () => {
   it('gives the mean VMG from the way in to the way out', () => {
     // Slowed to 15 kn in the jibe, but heading straight downwind there: about what the legs make.
     const jibe = oneTurn(140, -140)
+    expect(jibe.vmgTurnOnly).toBe(false)
     expect(kn(jibe.meanVmg)).toBeGreaterThan(14)
     expect(kn(jibe.meanVmg)).toBeLessThan(16.5)
     const tack = oneTurn(50, -50)
+    expect(tack.vmgTurnOnly).toBe(false)
     expect(kn(tack.meanVmg)).toBeGreaterThan(12)
     expect(kn(tack.meanVmg)).toBeLessThan(16)
+  })
+
+  it('reads a jibe from one reach to another over the turn alone, one from downwind in full', () => {
+    const reaches = oneTurn(100, -100)
+    expect(reaches.vmgTurnOnly).toBe(true)
+    // The ground made downwind between the start and the end of the turn, over its time.
+    const s = at(reaches, reaches.turnStart)
+    const e = at(reaches, reaches.turnEnd)
+    const overTurn = -(reaches.y[e] - reaches.y[s]) / (reaches.t[e] - reaches.t[s])
+    expect(kn(reaches.meanVmg)).toBeCloseTo(kn(overTurn), 0)
+    // Its way in and out at 100° make next to nothing downwind: the whole way would read much less.
+    expect(kn(reaches.meanVmg)).toBeGreaterThan(kn(reaches.entryVmg) + 3)
+    // Downwind on one side is enough to read the whole way, and a tack always is.
+    expect(oneTurn(140, -100).vmgTurnOnly).toBe(false)
+    expect(oneTurn(80, -80).vmgTurnOnly).toBe(false)
+    expect(detailAverages([reaches, oneTurn(140, -140)]).vmgSpan).toBe('mixed')
+    expect(detailAverages([reaches]).vmgSpan).toBe('turn')
   })
 
   it('averages over the manoeuvres', () => {

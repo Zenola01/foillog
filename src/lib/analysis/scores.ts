@@ -36,7 +36,7 @@ const FULL_MARKS = {
   up: { vmg: 14.1, angle: 39.9 },
   down: { vmg: 27.2, angle: 27.4 },
   tack: 8.2,
-  jibe: 17.8,
+  jibe: 17.9,
 }
 
 /** On a course, VMG weighs this much; the angle to the wind the rest. */
