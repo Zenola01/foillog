@@ -16,7 +16,7 @@ import { asRecord, feed, getSession, loadTrack } from '../lib/cloud'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { useLibrary } from '../lib/library'
-import type { LiveRider } from '../lib/liveMetrics'
+import { compareBoards, type LiveRider } from '../lib/liveMetrics'
 import { useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { groupTogether, together, type Span } from '../lib/together'
@@ -307,6 +307,8 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
     [items, colors, unit],
   )
   const cursor = replay.touched || replay.playing ? replay.t : null
+  // Boards tapped on the map: their numbers side by side, the better ones in green.
+  const compareInfo = useMemo(() => compareBoards(riders, settings), [riders, settings])
 
   return (
     <div className="space-y-4">
@@ -345,6 +347,7 @@ function Comparison({ items, settings, onChange }: { items: Loaded[]; settings: 
               trail={settings.trailMode}
               windDir={wind}
               windByRider={windByRider}
+              compareInfo={compareInfo}
               overlay={<LiveInfo riders={riders} cursor={cursor} />}
               fullscreen={full}
               onFullscreen={stage.toggle}

@@ -5,6 +5,7 @@ import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import { indexAtTime } from '../lib/analysis/series'
 import { alpha, mix } from '../lib/charts'
 import { EARTH_RADIUS, RAD } from '../lib/geo'
+import type { BoardRow } from '../lib/liveMetrics'
 import { useSettings, type Settings } from '../lib/settings'
 import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
 import type { Maneuver, Track } from '../lib/types'
@@ -133,6 +134,11 @@ interface Props {
   overlay?: ReactNode
   /** One rider: the numbers written beside the board at point i of the track. */
   boardInfo?: (i: number) => BoardRow[]
+  /**
+   * Several riders: a tap on a board writes its numbers beside it, a second tap takes them away. Given
+   * the boards tapped (the track's id and its point), their numbers, the best of each row and the worst marked.
+   */
+  compareInfo?: (picked: { id: string; i: number }[]) => BoardRow[][]
   /** Over the whole screen: one finger moves the map, as there is no page to scroll past. */
   fullscreen?: boolean
   /** With it, a button on the map goes in and out of the whole screen. */
@@ -140,11 +146,6 @@ interface Props {
   /** Height (px) covered at the bottom by a panel over the map: the tracks are fitted above it, the credits moved up. */
   bottomInset?: number
   className?: string
-}
-
-export interface BoardRow {
-  label: string
-  value: string
 }
 
 /** Paint objects with expressions built at runtime; MapLibre's static paint types cannot follow them. */
@@ -355,13 +356,40 @@ interface Boat {
   hull: SVGSVGElement
   /** Beside the board: the rider's name (several riders) or the chosen numbers (one rider). */
   pill: HTMLElement | null
+  /** Several riders compared: the board and its name can be tapped for the numbers. */
+  hit: HTMLButtonElement | null
   /** Name label on the left of the board. */
   left: boolean
   /** Last course (deg) the board was turned to: turned again when the map turns. */
   heading: number | null
 }
 
-function boatEl(color: string, label: string | undefined, c: ThemeColors, numbers = false): { el: HTMLElement; hull: SVGSVGElement; pill: HTMLElement | null } {
+/** Beside the board: a name, or a box of numbers. On the side away from the other boards (see placeLabels). */
+const pillCss = (kind: 'name' | 'numbers', c: ThemeColors, left: boolean, tappable: boolean) =>
+  `position:absolute;${left ? 'right' : 'left'}:17px;white-space:nowrap;color:${c.ink};font-family:"Barlow Condensed",system-ui,sans-serif;font-weight:600;` +
+  (kind === 'name'
+    ? `top:-11px;font-size:14px;background:${c.surface};border-radius:999px;padding:2px 8px;`
+    : `top:0;transform:translateY(-50%);display:grid;grid-template-columns:auto auto;column-gap:8px;font-size:16px;line-height:1.25;background:${alpha(c.surface, 0.92)};border-radius:10px;padding:4px 9px;box-shadow:0 1px 3px rgba(0,0,0,.3);`) +
+  (tappable ? 'pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;' : '')
+
+/** Calls `fn` on a tap or a click, but not when a drag of the map that started there ends. */
+function onTap(node: HTMLElement, fn: () => void) {
+  let at: [number, number] | null = null
+  node.addEventListener('pointerdown', (e) => (at = [e.clientX, e.clientY]))
+  node.addEventListener('click', (e) => {
+    const moved = at != null && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 6
+    at = null
+    if (!moved) fn()
+  })
+}
+
+function boatEl(
+  color: string,
+  label: string | undefined,
+  c: ThemeColors,
+  numbers = false,
+  tap?: () => void,
+): { el: HTMLElement; hull: SVGSVGElement; pill: HTMLElement | null; hit: HTMLButtonElement | null } {
   const el = document.createElement('div')
   el.style.cssText = 'position:relative;width:0;height:0;pointer-events:none;'
   const hull = document.createElementNS(SVG_NS, 'svg')
@@ -378,26 +406,53 @@ function boatEl(color: string, label: string | undefined, c: ThemeColors, number
   hull.appendChild(path)
   el.appendChild(hull)
   let pill: HTMLElement | null = null
+  let hit: HTMLButtonElement | null = null
   if (label) {
     pill = document.createElement('div')
     pill.textContent = label
-    pill.style.cssText = `position:absolute;left:17px;top:-11px;font:600 14px "Barlow Condensed",system-ui,sans-serif;color:${c.ink};background:${c.surface};border-radius:999px;padding:2px 8px;white-space:nowrap;`
+    pill.dataset.kind = 'name'
+    pill.style.cssText = pillCss('name', c, false, !!tap)
     el.appendChild(pill)
+    if (tap) {
+      // A finger's width around the board.
+      hit = document.createElement('button')
+      hit.type = 'button'
+      hit.setAttribute('aria-label', `Numeri di ${label}`)
+      hit.setAttribute('aria-pressed', 'false')
+      hit.style.cssText = 'position:absolute;left:-20px;top:-20px;width:40px;height:40px;border:0;border-radius:50%;padding:0;background:transparent;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;'
+      onTap(hit, tap)
+      onTap(pill, tap)
+      el.appendChild(hit)
+    }
   } else if (numbers) {
     pill = document.createElement('div')
-    pill.style.cssText = `position:absolute;left:17px;top:0;transform:translateY(-50%);display:grid;grid-template-columns:auto auto;column-gap:8px;font:600 16px/1.25 "Barlow Condensed",system-ui,sans-serif;color:${c.ink};background:${alpha(c.surface, 0.92)};border-radius:10px;padding:4px 9px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.3);`
+    pill.style.cssText = pillCss('numbers', c, false, false)
     el.appendChild(pill)
   }
-  return { el, hull, pill }
+  return { el, hull, pill, hit }
 }
 
-/** Writes the numbers beside the board, a label and a value a row; the rows are rebuilt only when the choice changes. */
-function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors) {
-  pill.style.display = rows.length ? 'grid' : 'none'
-  const key = rows.map((r) => r.label).join('|')
+/**
+ * Writes the numbers beside the board, a label and a value a row, under the rider's name when several
+ * are compared, the best values in green and the worst in red. The rows are rebuilt only when the
+ * choice changes.
+ */
+function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors, head?: { name: string; color: string }) {
+  pill.style.display = rows.length || head ? 'grid' : 'none'
+  const key = [head?.name ?? '', ...rows.map((r) => r.label)].join('|')
   if (pill.dataset.key !== key) {
     pill.dataset.key = key
+    const top: HTMLElement[] = []
+    if (head) {
+      const name = document.createElement('span')
+      name.style.cssText = 'grid-column:1/-1;display:flex;align-items:center;gap:6px;font-size:15px;'
+      const mark = document.createElement('span')
+      mark.style.cssText = `width:12px;height:3px;border-radius:2px;background:${head.color};`
+      name.append(mark, head.name)
+      top.push(name)
+    }
     pill.replaceChildren(
+      ...top,
       ...rows.flatMap((r) => {
         const label = document.createElement('span')
         label.textContent = r.label
@@ -409,7 +464,26 @@ function fillNumbers(pill: HTMLElement, rows: BoardRow[], c: ThemeColors) {
       }),
     )
   }
-  rows.forEach((r, k) => (pill.children[2 * k + 1].textContent = r.value))
+  const first = head ? 1 : 0
+  rows.forEach((r, k) => {
+    const value = pill.children[first + 2 * k + 1] as HTMLElement
+    value.textContent = r.value
+    value.style.color = r.tone === 'best' ? c.goodText : r.tone === 'worst' ? c.criticalText : ''
+  })
+}
+
+/** Several riders: the name beside the board, or once tapped the name over the chosen numbers. */
+function fillBoat(b: Boat, name: string, color: string, rows: BoardRow[] | null, c: ThemeColors) {
+  const pill = b.pill!
+  const kind = rows ? 'numbers' : 'name'
+  if (pill.dataset.kind !== kind) {
+    pill.dataset.kind = kind
+    delete pill.dataset.key
+    pill.style.cssText = pillCss(kind, c, b.left, !!b.hit)
+    pill.textContent = rows ? '' : name
+  }
+  if (rows) fillNumbers(pill, rows, c, { name, color })
+  b.hit?.setAttribute('aria-pressed', String(!!rows))
 }
 
 /**
@@ -445,7 +519,8 @@ function placeLabels(map: MapLibreMap, boats: (Boat | null)[]) {
 }
 
 function MapViewImpl(props: Props) {
-  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windByRider, legend, boardInfo, fullscreen, className } = props
+  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windByRider, legend, boardInfo, compareInfo, fullscreen, className } =
+    props
   const trail = props.trail ?? 'full'
   const tailMs = (props.tailSeconds ?? 60) * 1000
   const multi = tracks.length > 1
@@ -487,6 +562,9 @@ function MapViewImpl(props: Props) {
   const fitPadding = () => ({ top: 36, right: 36, left: 36, bottom: 36 + inset.current })
   const cursorMarkers = useRef<(Boat | null)[]>([])
   const pinMarker = useRef<Marker | null>(null)
+  // Several riders: the boards tapped, by track id, in the order they were tapped.
+  const [tapped, setTapped] = useState<string[]>([])
+  const pick = useRef((id: string) => setTapped((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])))
 
   const domain = useMemo<[number, number]>(() => {
     if (props.speedDomain) return props.speedDomain
@@ -857,6 +935,9 @@ function MapViewImpl(props: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
+    const tappable = multi && !!compareInfo
+    /** The boards tapped and on the water now: their place in the tracks and their point. */
+    const shown: { k: number; i: number }[] = []
     tracks.forEach((t, k) => {
       const color = t.color ?? colors.ink
       const off = t.offset ?? 0
@@ -870,11 +951,12 @@ function MapViewImpl(props: Props) {
         return
       }
       if (!boat) {
-        const { el, hull, pill } = boatEl(color, multi ? t.label : undefined, colors, !multi && !!boardInfo)
-        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, left: false, heading: null }
+        const { el, hull, pill, hit } = boatEl(color, multi ? t.label : undefined, colors, !multi && !!boardInfo, tappable ? () => pick.current(t.id) : undefined)
+        boat = { marker: new Marker({ element: el, anchor: 'center' }).setLngLat(pos).addTo(map), hull, pill, hit, left: false, heading: null }
         cursorMarkers.current[k] = boat
       } else boat.marker.setLngLat(pos)
       const i = indexAtTime(t.track.t, cursor! - off)
+      if (tapped.includes(t.id)) shown.push({ k, i })
       // Standing still the GPS course is noise: the board keeps its last heading. On a turned map the
       // course is measured from its top.
       const crs = t.track.crs[i]
@@ -893,8 +975,16 @@ function MapViewImpl(props: Props) {
     })
     for (let k = tracks.length; k < cursorMarkers.current.length; k++) cursorMarkers.current[k]?.marker.remove()
     cursorMarkers.current.length = tracks.length
+    if (tappable) {
+      const rows = shown.length ? compareInfo!(shown.map(({ k, i }) => ({ id: tracks[k].id, i }))) : []
+      tracks.forEach((t, k) => {
+        const boat = cursorMarkers.current[k]
+        const j = shown.findIndex((s) => s.k === k)
+        if (boat?.pill) fillBoat(boat, t.label ?? '', t.color ?? colors.ink, j >= 0 ? (rows[j] ?? []) : null, colors)
+      })
+    }
     if (multi || boardInfo) placeLabels(map, cursorMarkers.current)
-  }, [cursor, tracks, colors, styleGen, multi, trail, tailMs, boardInfo])
+  }, [cursor, tracks, colors, styleGen, multi, trail, tailMs, boardInfo, compareInfo, tapped])
 
   // Labelled pin (top speed).
   useEffect(() => {

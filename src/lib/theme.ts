@@ -15,6 +15,9 @@ export interface ThemeColors {
   accent: string
   good: string
   critical: string
+  /** The same, as text on a surface. */
+  goodText: string
+  criticalText: string
   /** Categorical slots in fixed order: series[k] always means the k-th compared session. */
   series: string[]
   /** Sequential ramp for speed, slow to fast. */
@@ -38,6 +41,8 @@ function read(): ThemeColors {
     accent: v('--accent-text'),
     good: v('--good'),
     critical: v('--critical'),
+    goodText: v('--good-text'),
+    criticalText: v('--critical-text'),
     series: [1, 2, 3, 4, 5, 6, 7, 8].map((k) => v(`--series-${k}`)),
     speed: [1, 2, 3, 4, 5].map((k) => v(`--speed-${k}`)),
   }

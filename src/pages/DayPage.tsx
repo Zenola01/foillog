@@ -13,7 +13,7 @@ import { compareSpeedOption } from '../lib/charts'
 import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
 import { useFullscreen } from '../lib/fullscreen'
-import type { LiveRider } from '../lib/liveMetrics'
+import { compareBoards, type LiveRider } from '../lib/liveMetrics'
 import { useSettings, type Settings } from '../lib/settings'
 import type { SessionData } from '../lib/store'
 import { isCoarsePointer, useTheme } from '../lib/theme'
@@ -178,6 +178,8 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
     [foils, colors, shared],
   )
   const cursor = replay.touched || replay.playing ? replay.t : null
+  // Boards tapped on the map: their numbers side by side, the better ones in green.
+  const compareInfo = useMemo(() => compareBoards(live, settings), [live, settings])
   const speedOpt = useMemo(
     () => compareSpeedOption(loaded.map((r) => ({ name: r.name, color: r.color, tr: r.data!.track, offset: 0 })), unit, colors, false, coarse),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -226,6 +228,7 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
                 trail={settings.trailMode}
                 windDir={shared}
                 windByRider={windByRider}
+                compareInfo={compareInfo}
                 overlay={loaded.length > 1 ? <LiveInfo riders={live} cursor={cursor} /> : undefined}
                 fullscreen={full}
                 onFullscreen={stage.toggle}

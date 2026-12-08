@@ -39,6 +39,7 @@
   --good: #0ca30c;
   --good-text: #006300;
   --critical: #d03b3b;
+  --critical-text: #c42f2f;
   --speed-1: #d6a400;
   --speed-2: #dd6a1c;
   --speed-3: #cc3560;
@@ -78,6 +79,7 @@
     --good: #0ca30c;
     --good-text: #0ca30c;
     --critical: #d03b3b;
+    --critical-text: #ff6b6b;
     --speed-1: #6248f0;
     --speed-2: #b93fd2;
     --speed-3: #f4506f;
