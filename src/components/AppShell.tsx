@@ -30,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     // The screen is the app's own: the page scrolls inside main, and the bars are part of the layout
     // rather than fixed to the window, which iOS 26 can leave stuck halfway up the screen.
-    <div className="relative flex h-dvh flex-col overflow-clip">
+    <div className="relative flex h-full flex-col overflow-clip">
       <button
         type="button"
         onClick={() => main.current?.focus()}
@@ -62,13 +62,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main ref={main} tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto overscroll-y-contain outline-none">
-        <div className="mx-auto w-full max-w-6xl px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-28 md:pt-4 md:pb-12">
+        <div className="mx-auto w-full max-w-6xl px-4 pt-[calc(env(safe-area-inset-top)+1rem)] pb-[calc(7rem+var(--lost-bottom))] md:pt-4 md:pb-12">
           <div key={pathname} className="page-enter">
             {children}
           </div>
         </div>
       </main>
-      <nav className="absolute inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-30 md:hidden" aria-label="Sezioni">
+      <nav className="bottom-safe absolute inset-x-3 z-30 md:hidden" aria-label="Sezioni">
         <div className="relative grid grid-cols-5 rounded-2xl border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
           {active >= 0 && (
             <span aria-hidden className="slide absolute inset-y-1 left-0 w-1/5 px-1" style={{ transform: `translateX(${active * 100}%)` }}>

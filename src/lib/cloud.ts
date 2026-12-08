@@ -4,7 +4,7 @@ import { haversine } from './geo'
 import type { SessionData, SessionRecord } from './store'
 import { supabase } from './supabase'
 import { decodeTrackFile, encodeTrackFile } from './trackCodec'
-import type { GearItem, ModelWind, PolarPoint, SessionGear, SessionSummary } from './types'
+import type { GearItem, ModelWind, PolarPoint, SessionGear, SessionPerf, SessionSummary } from './types'
 
 // Everything that talks to the crew's Supabase project. Row-level security decides what each
 // query returns, so these functions simply ask for "everything" and get what the rider may see.
@@ -201,6 +201,7 @@ export interface HistoryRow {
   foilTime: number
   distance: number
   s10: number | null
+  perf: SessionPerf | null
 }
 
 /** All of a rider's sessions, only the few numbers above (not the whole summary and preview). */
@@ -209,7 +210,7 @@ export async function historyOf(userId: string): Promise<HistoryRow[]> {
     await supabase
       .from('sessions')
       .select(
-        'id, started_at, wind_speed, gear, polar:summary->polar, windDir:summary->windDir, vmgUp:summary->bestVmgUp, vmgDown:summary->bestVmgDown, foilTime:summary->foilTime, distance:summary->distance, s10:summary->records->s10',
+        'id, started_at, wind_speed, gear, polar:summary->polar, windDir:summary->windDir, vmgUp:summary->bestVmgUp, vmgDown:summary->bestVmgDown, foilTime:summary->foilTime, distance:summary->distance, s10:summary->records->s10, perf:summary->perf',
       )
       .eq('user_id', userId)
       .order('started_at', { ascending: false }),

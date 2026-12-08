@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { bandOfSpeed, bandRange, bestPolar, bestVmg, comparePolar, fromPoints, parseWind, windText, type PolarSource } from '../src/lib/polars'
+import {
+  bandOfSpeed,
+  bandRange,
+  bestPolar,
+  bestVmg,
+  comparePolar,
+  fromPoints,
+  parseWind,
+  strongWeak,
+  windText,
+  type PolarComparison,
+  type PolarSource,
+} from '../src/lib/polars'
 import type { PolarPoint } from '../src/lib/types'
 
 const KN = 1852 / 3600
@@ -78,10 +90,46 @@ describe('best polars', () => {
     expect(cmp.byCourse.up!.ratio).toBeCloseTo((0.9 * 30 + 1 * 10) / 40, 5)
     expect(cmp.byCourse.down!.ratio).toBeCloseTo(1.1, 5)
     expect(cmp.byCourse.reach).toBeNull()
+    // Tack by tack: starboard upwind 90%, port upwind as fast, starboard downwind 110%.
+    expect(cmp.byTack.up.S!.ratio).toBeCloseTo(0.9, 5)
+    expect(cmp.byTack.up.S!.seconds).toBe(30)
+    expect(cmp.byTack.up.P!.ratio).toBeCloseTo(1, 5)
+    expect(cmp.byTack.down.S!.ratio).toBeCloseTo(1.1, 5)
+    expect(cmp.byTack.down.P).toBeNull()
     expect(cmp.faster).toBe(1)
     // 5 s at -52.5° are too few, and nobody has ever been at 7.5°.
     expect(cmp.sectors).toBe(3)
     expect(cmp.overall.seconds).toBe(60)
     expect(comparePolar(today, [])).toBeNull()
+  })
+})
+
+describe('strongest and weakest tack', () => {
+  const share = (ratio: number, seconds = 60) => ({ ratio, seconds })
+  const cmp = (up: [number, number], down: [number, number]): PolarComparison => ({
+    byCourse: { up: share(1), reach: share(0.7), down: share(1) },
+    byTack: {
+      up: { S: share(up[0]), P: share(up[1]) },
+      // Reaching says little about how well the rider sailed.
+      reach: { S: share(0.7), P: null },
+      // 20 s are too few to count.
+      down: { S: share(down[0]), P: share(down[1], 20) },
+    },
+    overall: share(0.93),
+    faster: 0,
+    sectors: 10,
+  })
+
+  it('names the tack that went best and worst, upwind and downwind', () => {
+    const sw = strongWeak(cmp([0.95, 0.86], [0.98, 0.5]))!
+    expect(sw.strong).toMatchObject({ course: 'down', tack: 'S', ratio: 0.98 })
+    expect(sw.weak).toMatchObject({ course: 'up', tack: 'P', ratio: 0.86 })
+  })
+
+  it('says nothing when they are two points apart or there is only one', () => {
+    expect(strongWeak(cmp([0.95, 0.94], [0.96, 0.5]))).toBeNull()
+    const one = cmp([0.95, 0.86], [0.98, 0.5])
+    one.byTack.up = { S: null, P: null }
+    expect(strongWeak(one)).toBeNull()
   })
 })

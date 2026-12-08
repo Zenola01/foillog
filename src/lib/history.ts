@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import { historyOf, type CloudSession, type HistoryRow } from './cloud'
 import { bandOfSpeed, type PolarSource } from './polars'
 import type { SessionRecord } from './store'
-import type { SessionGear } from './types'
+import type { SessionGear, SessionPerf } from './types'
 
 /** Another session of the same rider, as the session page compares with and picks gear from. */
 export interface PastSession extends PolarSource {
   gear: SessionGear[] | null
+  /** Upwind and downwind averages, for the advice. */
+  perf: SessionPerf | null | undefined
 }
 
 export const pastOfRow = (r: HistoryRow): PastSession => ({
@@ -17,6 +19,7 @@ export const pastOfRow = (r: HistoryRow): PastSession => ({
   vmgUp: r.vmgUp,
   vmgDown: r.vmgDown,
   gear: r.gear,
+  perf: r.perf,
 })
 
 export const pastOfRecord = (r: SessionRecord): PastSession => ({
@@ -27,6 +30,7 @@ export const pastOfRecord = (r: SessionRecord): PastSession => ({
   vmgUp: r.summary.bestVmgUp,
   vmgDown: r.summary.bestVmgDown,
   gear: r.gear ?? null,
+  perf: r.summary.perf,
 })
 
 export const pastOfCloud = (s: CloudSession): PastSession => ({
@@ -37,6 +41,7 @@ export const pastOfCloud = (s: CloudSession): PastSession => ({
   vmgUp: s.summary.bestVmgUp,
   vmgDown: s.summary.bestVmgDown,
   gear: s.gear,
+  perf: s.summary.perf,
 })
 
 const NONE: HistoryRow[] = []

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
-import { lacksPerf, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
+import { bestCourses, courseAdvice, lacksPerf, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
 import type { SimLeg } from '../src/lib/sim'
 import type { Leg, Maneuver, SessionPerf, SessionSummary } from '../src/lib/types'
 import { MS_TO_KN } from '../src/lib/units'
@@ -210,5 +210,49 @@ describe('what a session is scored on', () => {
     const unknown = analyzeTrack(adrift, null, { foilOnKn: 7 }).summary
     expect(unknown.windDir).toBeNull()
     expect(unknown.perf).toBeNull()
+  })
+})
+
+describe('what the VMG was lost on', () => {
+  /** Upwind or downwind averages in knots and degrees, over ten minutes. */
+  const course = (vmg: number, sog: number, twa: number, seconds = 600) => ({ vmg: kn(vmg), sog: kn(sog), twa, seconds })
+
+  it('takes the session with the best average VMG, in the same wind and the current form', () => {
+    const a = { band: 'medium' as const, perf: perfOf([10, 16, 51], [18, 24, 140], null, null) }
+    const b = { band: 'medium' as const, perf: perfOf([11, 17, 50], [17, 25, 133], null, null) }
+    const strong = { band: 'strong' as const, perf: perfOf([14, 21, 48], [22, 30, 140], null, null) }
+    const older = { band: 'medium' as const, perf: { ...perfOf([13, 20, 49], null, null, null), v: 1 } }
+    const best = bestCourses([a, b, strong, older, { band: 'medium', perf: undefined }], 'medium')
+    expect(best.up!.vmg).toBeCloseTo(kn(11))
+    expect(best.down!.vmg).toBeCloseTo(kn(18))
+    expect(bestCourses([a, b], 'light')).toEqual({ up: null, down: null })
+  })
+
+  it('says when the angle cost more than the speed, and which way to steer', () => {
+    // Upwind as fast, but 6° further off the wind: head up.
+    const up = courseAdvice('up', course(9.3, 17, 57), course(10.5, 17, 51))!
+    expect(up).toMatchObject({ lack: 'angle', steer: 'up' })
+    // Downwind as fast, but 12° higher than the best session: bear away.
+    expect(courseAdvice('down', course(15.3, 24.5, 128), course(18.4, 24, 140))).toMatchObject({ lack: 'angle', steer: 'away' })
+  })
+
+  it('says when the speed cost more, and to steer for speed when the angle was given it up for', () => {
+    // Upwind 5° higher than the best session but much slower: bear away a little.
+    expect(courseAdvice('up', course(9.2, 14, 46), course(10.5, 17, 51))).toMatchObject({ lack: 'speed', steer: 'away' })
+    // Downwind deeper and slower: head up a little.
+    expect(courseAdvice('down', course(15.6, 19, 145), course(18.4, 24, 140))).toMatchObject({ lack: 'speed', steer: 'up' })
+    // Slower at the same angle: nothing to steer.
+    expect(courseAdvice('up', course(9.3, 15, 51), course(10.5, 17, 51))).toMatchObject({ lack: 'speed', steer: null })
+  })
+
+  it('says nothing without a real loss, an angle that differs or enough time', () => {
+    // 2% under the best VMG.
+    expect(courseAdvice('up', course(10.3, 16.7, 51), course(10.5, 17, 51))).toBeNull()
+    // Better than the best.
+    expect(courseAdvice('down', course(19, 25, 140), course(18.4, 24, 140))).toBeNull()
+    // The angle cost more, but it is 2° off: the same angle.
+    expect(courseAdvice('up', course(10, 17.2, 53), course(10.5, 17, 51))).toBeNull()
+    expect(courseAdvice('up', course(9, 15, 51, 60), course(10.5, 17, 51))).toBeNull()
+    expect(courseAdvice('up', course(9, 15, 51), null)).toBeNull()
   })
 })

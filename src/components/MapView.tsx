@@ -825,7 +825,7 @@ function MapViewImpl(props: Props) {
       {/* MapLibre's stylesheet sets position:relative on this node (and wins over Tailwind's layered
           utilities), so it is sized with height/width rather than absolute insets. */}
       <div ref={box} className="h-full w-full" />
-      {props.overlay && <div className="map-corner pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-3.75rem)] flex-col items-start gap-1.5">{props.overlay}</div>}
+      {props.overlay && <div className="map-corner map-top pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-3.75rem)] flex-col items-start gap-1.5">{props.overlay}</div>}
       {/* What the colours and the arrows on the water mean, small along the bottom: the map is the picture. */}
       {(windDir != null || !!windByRider?.length || legend) && (
         <div className="map-corner pointer-events-none absolute bottom-[calc(0.5rem+var(--map-inset))] left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap items-end gap-1.5 font-display text-[15px] leading-none font-semibold tabular">

@@ -122,6 +122,33 @@ body,
   overflow: hidden;
 }
 
+/*
+ * The app's height. In the app added to the iPhone's home screen, iOS 26 makes 100% and dvh short by
+ * the status bar and leaves a black strip at the bottom (WebKit 301108, 301994); there 100vh is the
+ * whole screen. Where iOS keeps the strip for itself all the same, --lost-bottom keeps the menu bar
+ * and the replay above it.
+ */
+:root {
+  --app-h: 100dvh;
+  --lost-bottom: 0px;
+}
+@media (display-mode: standalone) {
+  :root {
+    --app-h: 100vh;
+    --lost-bottom: calc(100vh - 100dvh);
+  }
+}
+html,
+body {
+  height: var(--app-h);
+}
+.bottom-safe {
+  bottom: max(calc(env(safe-area-inset-bottom) + 8px), calc(var(--lost-bottom) + 8px));
+}
+.pb-safe {
+  padding-bottom: max(calc(env(safe-area-inset-bottom) + 0.5rem), calc(var(--lost-bottom) + 0.5rem));
+}
+
 /* Not scroll containers at all: a focused field cannot shift the page, and the menu bar with it. */
 body,
 #root {
@@ -218,6 +245,9 @@ thead th {
 .map-full .map-corner {
   left: max(0.5rem, env(safe-area-inset-left));
 }
+.map-full .map-top {
+  top: calc(env(safe-area-inset-top) + 0.5rem);
+}
 .map-view .maplibregl-ctrl-bottom-right,
 .map-view .maplibregl-ctrl-bottom-left {
   bottom: var(--map-inset, 0px);
@@ -234,9 +264,13 @@ thead th {
   flex: 1 1 340px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
-.stage-controls > [role="radiogroup"] {
+.stage-controls > [role="radiogroup"],
+.stage-controls > .stage-exit {
   flex: 0 0 auto;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.stage-controls > .stage-exit {
+  margin-left: auto;
 }
 /* The map's own buttons (satellite, whole screen) look like its zoom. */
 .maplibregl-ctrl-group button.fl-btn {

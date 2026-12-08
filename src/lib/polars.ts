@@ -1,5 +1,5 @@
 import { courseOf, type Course } from './analysis/pointsOfSail'
-import type { PolarBin, PolarPoint, WindBand } from './types'
+import type { PolarBin, PolarPoint, Tack, WindBand } from './types'
 import { fmtNum, fromUnit, MS_TO_KN, SPEED_SHORT, toUnit, type SpeedUnit } from './units'
 
 // The best polar over many sessions, kept apart by wind strength, and how one session compares
@@ -128,6 +128,8 @@ export interface Share {
 
 export interface PolarComparison {
   byCourse: Record<Course, Share | null>
+  /** The same, one tack at a time: S starboard (TWA > 0), P port. */
+  byTack: Record<Course, Record<Tack, Share | null>>
   overall: Share
   /** Sectors where this session went faster than the best. */
   faster: number
@@ -135,23 +137,67 @@ export interface PolarComparison {
   sectors: number
 }
 
+const tackOf = (twa: number): Tack => (twa > 0 ? 'S' : 'P')
+
 /** A session's polar against a best one: where both have a speed, how close it came. */
 export function comparePolar(session: PolarBin[], best: PolarBin[]): PolarComparison | null {
   const ref = new Map(best.map((b) => [b.twa, b.speed]))
-  const sum: Record<Course, [number, number]> = { up: [0, 0], reach: [0, 0], down: [0, 0] }
+  // Speed ratio × seconds, and seconds, by course and tack.
+  const sum: Record<Course, Record<Tack, [number, number]>> = {
+    up: { S: [0, 0], P: [0, 0] },
+    reach: { S: [0, 0], P: [0, 0] },
+    down: { S: [0, 0], P: [0, 0] },
+  }
   let faster = 0
   let sectors = 0
   for (const b of session) {
     const r = ref.get(b.twa)
     const c = courseOf(b.twa)
     if (r == null || !(r > 0) || !c || b.seconds < MIN_SECTOR_SECONDS) continue
-    sum[c][0] += (b.speed / r) * b.seconds
-    sum[c][1] += b.seconds
+    const s = sum[c][tackOf(b.twa)]
+    s[0] += (b.speed / r) * b.seconds
+    s[1] += b.seconds
     sectors++
     if (b.speed > r) faster++
   }
   if (!sectors) return null
   const share = ([w, s]: [number, number]): Share | null => (s > 0 ? { ratio: w / s, seconds: s } : null)
-  const all: [number, number] = [sum.up[0] + sum.reach[0] + sum.down[0], sum.up[1] + sum.reach[1] + sum.down[1]]
-  return { byCourse: { up: share(sum.up), reach: share(sum.reach), down: share(sum.down) }, overall: share(all)!, faster, sectors }
+  const add = (x: [number, number], y: [number, number]): [number, number] => [x[0] + y[0], x[1] + y[1]]
+  const course = (c: Course) => add(sum[c].S, sum[c].P)
+  const tacks = (c: Course) => ({ S: share(sum[c].S), P: share(sum[c].P) })
+  return {
+    byCourse: { up: share(course('up')), reach: share(course('reach')), down: share(course('down')) },
+    byTack: { up: tacks('up'), reach: tacks('reach'), down: tacks('down') },
+    overall: share(add(add(course('up'), course('reach')), course('down')))!,
+    faster,
+    sectors,
+  }
+}
+
+/** Time on a course and tack below which it does not count as the best or the worst. */
+const SIDE_SECONDS = 30
+/** Speed shares closer than this say nothing about which side went better. */
+const SIDE_SPREAD = 0.03
+
+/** Upwind or downwind on one tack. */
+export interface Side {
+  course: 'up' | 'down'
+  tack: Tack
+}
+
+/**
+ * Upwind and downwind, the tack that came closest to the best polar and the one furthest from it;
+ * null when they hardly differ.
+ */
+export function strongWeak(cmp: PolarComparison): { strong: Side & Share; weak: Side & Share } | null {
+  const sides: (Side & Share)[] = []
+  for (const course of ['up', 'down'] as const) {
+    for (const tack of ['S', 'P'] as const) {
+      const share = cmp.byTack[course][tack]
+      if (share && share.seconds >= SIDE_SECONDS) sides.push({ course, tack, ...share })
+    }
+  }
+  sides.sort((x, y) => y.ratio - x.ratio)
+  const [strong, weak] = [sides[0], sides[sides.length - 1]]
+  return sides.length > 1 && strong.ratio - weak.ratio >= SIDE_SPREAD ? { strong, weak } : null
 }

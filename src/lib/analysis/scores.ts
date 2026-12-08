@@ -1,3 +1,4 @@
+import { RAD } from '../geo'
 import { bandOfSpeed } from '../polars'
 import type { CoursePerf, Leg, Maneuver, SessionPerf, SessionSummary, TurnPerf, WindBand } from '../types'
 import { MS_TO_KN } from '../units'
@@ -67,6 +68,58 @@ export function sessionPerf(legs: Leg[], maneuvers: Maneuver[]): SessionPerf {
 
 /** Whether a stored summary still has to get what the scores need, or holds it in an older form. */
 export const lacksPerf = (s: SessionSummary) => s.windDir != null && s.perf?.v !== PERF_VERSION
+
+/** On each course, the average of the session with the best average VMG among `sessions` sailed in `band`. */
+export function bestCourses(
+  sessions: { band: WindBand | null; perf?: SessionPerf | null }[],
+  band: WindBand,
+): Record<'up' | 'down', CoursePerf | null> {
+  const best: Record<'up' | 'down', CoursePerf | null> = { up: null, down: null }
+  for (const s of sessions) {
+    if (s.band !== band || s.perf?.v !== PERF_VERSION) continue
+    for (const c of ['up', 'down'] as const) {
+      const p = s.perf[c]
+      const top = best[c]
+      if (p && p.seconds >= MIN_COURSE_SECONDS && (!top || p.vmg > top.vmg)) best[c] = p
+    }
+  }
+  return best
+}
+
+/** VMG a session must lose to the best one before the advice says what it lost it on. */
+const ADVICE_LOSS = 0.03
+/** Average angles to the wind closer than this (deg) are the same angle. */
+const ADVICE_DEGREES = 3
+
+/** What cost VMG on a course against the session with the best average VMG. */
+export interface CourseAdvice {
+  course: 'up' | 'down'
+  /** The angle to the wind or the speed: whichever lost more. */
+  lack: 'angle' | 'speed'
+  mine: CoursePerf
+  best: CoursePerf
+  /** Steering 'up' towards the wind or 'away' from it would help; null when the angle was the same. */
+  steer: 'up' | 'away' | null
+}
+
+/**
+ * VMG is speed times the cosine of the angle to the wind (to dead downwind, downwind): against the
+ * best session, the smaller of the two shares is what the VMG was lost on.
+ */
+export function courseAdvice(course: 'up' | 'down', mine: CoursePerf | null | undefined, best: CoursePerf | null): CourseAdvice | null {
+  if (!mine || !best || mine.seconds < MIN_COURSE_SECONDS || !(best.vmg > 0) || !(best.sog > 0)) return null
+  if (mine.vmg > best.vmg * (1 - ADVICE_LOSS)) return null
+  const along = (twa: number) => Math.abs(Math.cos(twa * RAD))
+  const speed = mine.sog / best.sog
+  const angle = along(mine.twa) / along(best.twa)
+  // Degrees further from the wind upwind, or from dead downwind downwind, than the best session.
+  const wider = course === 'up' ? mine.twa - best.twa : best.twa - mine.twa
+  if (angle < speed) return wider >= ADVICE_DEGREES ? { course, lack: 'angle', mine, best, steer: course === 'up' ? 'up' : 'away' } : null
+  if (speed > 1 - ADVICE_LOSS) return null
+  // Slower and higher upwind, or deeper downwind: the angle the speed was given up for.
+  const steer = wider > -ADVICE_DEGREES ? null : course === 'up' ? 'away' : 'up'
+  return { course, lack: 'speed', mine, best, steer }
+}
 
 /** A key for what was worked out from a session, which an older form must not answer to. */
 export const perfKey = (id: string, ...from: unknown[]) => [id, PERF_VERSION, ...from].join('|')

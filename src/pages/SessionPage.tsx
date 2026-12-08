@@ -941,7 +941,7 @@ function SailTab({
             <span>mure a dritta →</span>
           </p>
         </div>
-        <VsBestSummary vs={vs} band={band} who={who} unit={unit} onEditWind={onEditWind} />
+        <VsBestSummary vs={vs} band={band} who={who} unit={unit} perf={a.summary.perf} onEditWind={onEditWind} />
       </div>
       <div className={`${card} overflow-x-auto`}>
         <table className="w-full min-w-[420px] text-sm">
