@@ -4,11 +4,14 @@ import type { LiveMetric, Settings } from './settings'
 import type { Track } from './types'
 import { compass, fmtDist, fmtSpeed, SPEED_SHORT, toUnit } from './units'
 
+/** Riders compared: the best value of a number, in green, and the worst, in red. */
+export type Tone = 'best' | 'worst'
+
 /** A number written beside a board; riders compared, the best of the row and the worst are marked. */
 export interface BoardRow {
   label: string
   value: string
-  tone?: 'best' | 'worst'
+  tone?: Tone
 }
 
 /** A rider replayed on the shared clock. */
@@ -24,7 +27,7 @@ export interface LiveRider {
   foil?: Uint8Array | null
 }
 
-interface MetricDef {
+export interface MetricDef {
   key: LiveMetric
   /** Name in the menu. */
   label: string
@@ -139,23 +142,38 @@ export function boardRows(r: LiveRider, s: Settings): (i: number) => BoardRow[] 
 export function compareBoards(riders: LiveRider[], s: Settings): (picked: { id: string; i: number }[]) => BoardRow[][] {
   const chosen = METRICS.filter((m) => m.key !== 'foil' && s.liveMetrics.includes(m.key))
   return (picked) => {
-    const at = picked.map(({ id, i }) => ({ r: riders.find((x) => x.id === id), i }))
-    const rows = at.map(({ r, i }) => new Map(r ? chosen.filter((m) => m.available(r)).map((m) => [m.key, { label: m.head(s), value: m.value(r, i, s) } as BoardRow]) : []))
-    for (const m of chosen) {
-      if (!m.rank) continue
-      const ranked = at.flatMap(({ r, i }, k) => (r && m.available(r) ? [{ k, ...m.rank!(r, i, s) }] : [])).filter((x) => Number.isFinite(x.v))
-      if (ranked.length < 2 || ranked.some((x) => x.side !== ranked[0].side)) continue
-      const hi = Math.max(...ranked.map((x) => x.v))
-      const lo = Math.min(...ranked.map((x) => x.v))
-      if (hi === lo) continue
-      for (const x of ranked) {
-        const row = rows[x.k].get(m.key)!
-        if (x.v === hi) row.tone = 'best'
-        else if (x.v === lo) row.tone = 'worst'
-      }
-    }
-    return rows.map((r) => [...r.values()])
+    const at = picked.map(({ id, i }) => {
+      const r = riders.find((x) => x.id === id)
+      return r ? { r, i } : null
+    })
+    const tones = rankRiders(chosen, at, s)
+    return at.map((a, k) =>
+      a ? chosen.filter((m) => m.available(a.r)).map((m) => ({ label: m.head(s), value: m.value(a.r, a.i, s), tone: tones.get(m.key)?.[k] })) : [],
+    )
   }
+}
+
+/**
+ * For each number, the best rider and the worst (an empty place for the others, and for riders not on
+ * the water): only among two riders or more, angle and VMG among those on the same side of the wind
+ * (upwind with upwind, downwind with downwind), and only when they differ as shown.
+ */
+export function rankRiders(metrics: MetricDef[], at: ({ r: LiveRider; i: number } | null)[], s: Settings): Map<LiveMetric, (Tone | undefined)[]> {
+  const out = new Map<LiveMetric, (Tone | undefined)[]>()
+  for (const m of metrics) {
+    if (!m.rank) continue
+    const ranked = at.flatMap((a, k) => (a && m.available(a.r) ? [{ k, ...m.rank!(a.r, a.i, s) }] : [])).filter((x) => Number.isFinite(x.v))
+    const tones: (Tone | undefined)[] = at.map(() => undefined)
+    for (const side of new Set(ranked.map((x) => x.side))) {
+      const group = ranked.filter((x) => x.side === side)
+      const hi = Math.max(...group.map((x) => x.v))
+      const lo = Math.min(...group.map((x) => x.v))
+      if (group.length < 2 || hi === lo) continue
+      for (const x of group) tones[x.k] = x.v === hi ? 'best' : x.v === lo ? 'worst' : undefined
+    }
+    if (tones.some(Boolean)) out.set(m.key, tones)
+  }
+  return out
 }
 
 /** Riders in the order set by hand; those not placed yet follow, as they came. */

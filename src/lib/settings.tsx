@@ -42,6 +42,8 @@ export interface Settings {
   basemap: 'map' | 'satellite'
   /** Map over the whole screen: north at the top, or the wind coming from the top. */
   mapUp: 'north' | 'wind'
+  /** Several riders over the map: their numbers open, or folded to the title. */
+  liveShown: boolean
 }
 
 const KEY = 'foillog.settings'
@@ -58,6 +60,7 @@ const DEFAULTS: Settings = {
   gear: [],
   basemap: 'map',
   mapUp: 'north',
+  liveShown: true,
 }
 
 function load(): Settings {

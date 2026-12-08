@@ -104,6 +104,7 @@
   --color-good: var(--good);
   --color-good-text: var(--good-text);
   --color-critical: var(--critical);
+  --color-critical-text: var(--critical-text);
   --font-sans: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Barlow Condensed", "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -272,7 +273,37 @@ thead th {
 }
 .stage-controls > .replay-bar {
   flex: 1 1 340px;
+  padding: 6px 8px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+/* There the replay keeps to a thin band over the map: the same controls, closer together. */
+.stage-controls .replay-play {
+  width: 36px;
+  height: 36px;
+}
+.stage-controls .replay-track {
+  height: 36px;
+}
+.stage-controls .replay-row {
+  margin-top: 2px;
+}
+.stage-controls .replay-round {
+  width: 34px;
+  height: 34px;
+}
+.stage-controls .replay-round svg {
+  width: 22px;
+  height: 22px;
+}
+.stage-controls .replay-speed {
+  min-height: 30px;
+  padding-block: 2px;
+}
+.stage-controls .scrubber::-webkit-slider-thumb {
+  height: 36px;
+}
+.stage-controls .scrubber::-moz-range-thumb {
+  height: 36px;
 }
 .stage-controls > [role="radiogroup"],
 .stage-controls > .stage-exit {

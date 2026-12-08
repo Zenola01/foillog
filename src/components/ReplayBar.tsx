@@ -129,7 +129,7 @@ export function ReplayBar({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const round = 'press flex size-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-surface-2'
+  const round = 'replay-round press flex size-10 shrink-0 items-center justify-center rounded-full text-ink hover:bg-surface-2'
   return (
     <div className="replay-bar rounded-2xl bg-surface p-2.5">
       <div className="flex items-center gap-1">
@@ -138,11 +138,11 @@ export function ReplayBar({
           onClick={replay.toggle}
           aria-label={replay.playing ? 'Metti in pausa il replay' : 'Avvia il replay'}
           title={replay.playing ? 'Pausa (K)' : 'Avvia (K)'}
-          className="flex press size-11 shrink-0 items-center justify-center rounded-full bg-accent-btn text-on-accent"
+          className="replay-play flex press size-11 shrink-0 items-center justify-center rounded-full bg-accent-btn text-on-accent"
         >
           {replay.playing ? <IconPause width={18} height={18} /> : <IconPlay width={18} height={18} />}
         </button>
-        <div className="relative h-11 min-w-0 flex-1">
+        <div className="replay-track relative h-11 min-w-0 flex-1">
           <div className="absolute inset-y-1" style={{ insetInline: NEEDLE }}>
             {bars ? (
               <>
@@ -175,7 +175,7 @@ export function ReplayBar({
           />
         </div>
       </div>
-      <div className="mt-1 flex items-center gap-1 font-display text-[15px] leading-tight font-medium text-ink-2">
+      <div className="replay-row mt-1 flex items-center gap-1 font-display text-[15px] leading-tight font-medium text-ink-2">
         <span className="min-w-[4.4rem] pl-1 tabular">{label}</span>
         <button type="button" onClick={() => skip(-SKIP_MS)} aria-label="Indietro di 10 secondi" title="Indietro di 10 s (J)" className={round}>
           <IconBack10 width={26} height={26} />
@@ -188,7 +188,7 @@ export function ReplayBar({
             value={replay.speed}
             onChange={(e) => replay.setSpeed(Number(e.target.value))}
             aria-label="Velocità del replay"
-            className="min-h-9 shrink-0 rounded-full bg-surface-2 px-2 py-1 font-display text-[16px] font-semibold text-ink"
+            className="replay-speed min-h-9 shrink-0 rounded-full bg-surface-2 px-2 py-1 font-display text-[16px] font-semibold text-ink"
           >
             {SPEEDS.map((s) => (
               <option key={s} value={s}>

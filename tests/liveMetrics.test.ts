@@ -59,6 +59,15 @@ describe('numbers of the boards tapped on the map', () => {
     expect(b).toEqual(['Vel. kn: 15,0', 'Angolo: 60° dx'])
   })
 
+  it('ranks angle and VMG among the riders on the same side of the wind', () => {
+    const rows = boards([rider('A', 17, 40), rider('B', 19, 50), rider('C', 22, 140)], ['twa', 'vmg'])
+    expect(rows).toEqual([
+      ['VMG kn: 13,0 ↑ +', 'Angolo: 40° dx +'],
+      ['VMG kn: 12,2 ↑ −', 'Angolo: 50° dx −'],
+      ['VMG kn: 16,9 ↓', 'Angolo: 140° dx'],
+    ])
+  })
+
   it('marks the best and the worst of three, the one between plain', () => {
     const rows = boards([rider('A', 12, 130), rider('B', 18, 130), rider('C', 15, 130)], ['spd'])
     expect(rows).toEqual([['Vel. kn: 12,0 −'], ['Vel. kn: 18,0 +'], ['Vel. kn: 15,0']])
