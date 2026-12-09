@@ -10,7 +10,6 @@ import {
   type RateSource,
 } from '../lib/analysis/maneuverDetail'
 import { maneuverOption, type ManeuverLine } from '../lib/charts'
-import { scrollToTop } from '../lib/scroll'
 import type { SessionData } from '../lib/store'
 import type { ThemeColors } from '../lib/theme'
 import type { Maneuver, SessionAnalysis, Tack } from '../lib/types'
@@ -67,7 +66,6 @@ export function ManeuversTab({
   unit,
   colors,
   selected,
-  onPick,
   onSelect,
 }: {
   kind: Kind
@@ -76,14 +74,12 @@ export function ManeuversTab({
   unit: SpeedUnit
   colors: ThemeColors
   selected: number | null
-  /** Picks a manoeuvre and zooms the map and the charts on it. */
-  onPick: (k: number) => void
-  /** Only marks it (none for the average): tapping one line after another must not move the page. */
+  /** Shows a manoeuvre on the map, none for the average; the page does not move, so one can tap one line after another. */
   onSelect: (k: number | null) => void
 }) {
   if (a.wind.dir == null) return <p className={`${card} p-4 text-sm text-ink-2`}>Imposta il vento per riconoscere strambate e virate.</p>
   if (!a.maneuvers.some((m) => m.kind === kind)) return <p className={`${card} p-4 text-sm text-ink-2`}>{NONE[kind]}</p>
-  return <Analysis kind={kind} a={a} tr={tr} windDir={a.wind.dir} unit={unit} colors={colors} selected={selected} onPick={onPick} onSelect={onSelect} />
+  return <Analysis kind={kind} a={a} tr={tr} windDir={a.wind.dir} unit={unit} colors={colors} selected={selected} onSelect={onSelect} />
 }
 
 const NONE: Record<Kind, string> = { tack: 'Nessuna virata riconosciuta in questa uscita.', jibe: 'Nessuna strambata riconosciuta in questa uscita.' }
@@ -96,7 +92,6 @@ function Analysis({
   unit,
   colors,
   selected,
-  onPick,
   onSelect,
 }: {
   kind: Kind
@@ -106,7 +101,6 @@ function Analysis({
   unit: SpeedUnit
   colors: ThemeColors
   selected: number | null
-  onPick: (k: number) => void
   onSelect: (k: number | null) => void
 }) {
   const u = SPEED_SHORT[unit]
@@ -128,7 +122,7 @@ function Analysis({
 
       <SideCandles details={done} unit={unit} kind={kind} />
 
-      <Overlay kind={kind} details={details} maneuvers={ms} tr={tr} unit={unit} colors={colors} selected={selected} onSelect={onSelect} onPick={onPick} />
+      <Overlay kind={kind} details={details} maneuvers={ms} tr={tr} unit={unit} colors={colors} selected={selected} onSelect={onSelect} />
     </div>
   )
 }
@@ -145,8 +139,9 @@ interface Measure {
 }
 
 /**
- * What the candles of the manoeuvres show: the mean VMG and the lowest speed (in the speed unit), how
- * fast the rider turned, and how much the board leaned into the turn (only where the device measures it).
+ * What the candles of the manoeuvres show: the mean VMG, the lowest speed and the speed on the way in
+ * and out (in the speed unit), the angle to the wind on the way in, how fast the rider turned, and how
+ * much the board leaned into the turn (only where the device measures it).
  */
 function measures(unit: SpeedUnit): Measure[] {
   const u = SPEED_SHORT[unit]
@@ -154,12 +149,16 @@ function measures(unit: SpeedUnit): Measure[] {
   return [
     { key: 'vmg', title: `VMG medio (${u})`, unit: u, get: (d) => speed(d.meanVmg), digits: 1, better: 'max' },
     { key: 'low', title: `Velocità minima (${u})`, unit: u, get: (d) => speed(d.maneuver.minSpeed), digits: 1, better: 'max' },
+    { key: 'in', title: `Velocità in ingresso (${u})`, unit: u, get: (d) => speed(d.entrySpeed), digits: 1, better: 'max' },
+    { key: 'out', title: `Velocità in uscita (${u})`, unit: u, get: (d) => speed(d.exitSpeed), digits: 1, better: 'max' },
+    // No colours: a closer or a deeper angle wins nothing by itself, VMG comes first.
+    { key: 'angle', title: 'Angolo di ingresso (°)', unit: '°', get: (d) => d.entryAngle, digits: 0, minSpan: 10 },
     { key: 'rate', title: 'Velocità angolare (°/s)', unit: '°/s', get: (d) => d.turnRate, digits: 0, minSpan: 10 },
     { key: 'heel', title: 'Sbandamento (°)', unit: '°', get: (d) => d.heelIn, digits: 0, minSpan: 10 },
   ]
 }
 
-/** Each manoeuvre's mean VMG, lowest speed, turn rate and heel, from starboard against from port. */
+/** Each manoeuvre's figures (see `measures`), from starboard against from port. */
 function SideCandles({ details, unit, kind }: { details: ManeuverDetail[]; unit: SpeedUnit; kind: Kind }) {
   const what = PLURAL[kind].toLowerCase()
   const charts = measures(unit).flatMap((m) => {
@@ -219,6 +218,7 @@ export interface ManeuverRider {
  */
 export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; unit: SpeedUnit }) {
   const [kind, setKind] = useState<Kind>('jibe')
+  const [side, setSide] = useState<Tack>('S')
   const per = useMemo(
     () => riders.map((r) => ({ r, details: r.windDir == null ? [] : maneuverDetails(r.track, r.a.maneuvers, r.windDir) })),
     [riders],
@@ -227,9 +227,9 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
   const what = PLURAL[kind].toLowerCase()
   const charts = measures(unit).flatMap((m) => {
     const groups: DistGroup[] = per.map(({ r, details }) => {
-      const all = r.a.maneuvers.filter((x) => x.kind === kind)
+      const all = r.a.maneuvers.filter((x) => x.kind === kind && x.from === side)
       const foiled = all.filter((x) => x.foiled).length
-      const values = details.flatMap((d) => (d && d.maneuver.kind === kind ? (m.get(d) ?? []) : []))
+      const values = details.flatMap((d) => (d && d.maneuver.kind === kind && d.maneuver.from === side ? (m.get(d) ?? []) : []))
       return {
         key: r.id,
         label: r.name,
@@ -245,15 +245,26 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
     <div className={`${card} space-y-3 p-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="card-title">Manovre a confronto</p>
-        <Segmented
-          label="Quali manovre"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'jibe', label: 'Strambate' },
-            { value: 'tack', label: 'Virate' },
-          ]}
-        />
+        <div className="flex flex-wrap gap-2">
+          <Segmented
+            label="Quali manovre"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'jibe', label: 'Strambate' },
+              { value: 'tack', label: 'Virate' },
+            ]}
+          />
+          <Segmented
+            label="Da quale mura"
+            value={side}
+            onChange={setSide}
+            options={[
+              { value: 'S', label: 'Da dritta' },
+              { value: 'P', label: 'Da sinistra' },
+            ]}
+          />
+        </div>
       </div>
       <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle {what}, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
       {charts.length ? (
@@ -274,7 +285,9 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
           ))}
         </div>
       ) : (
-        <p className="text-sm text-ink-2">Nessuna {KIND_NAME[kind].toLowerCase()} da confrontare.</p>
+        <p className="text-sm text-ink-2">
+          Nessuna {KIND_NAME[kind].toLowerCase()} {side === 'S' ? 'da dritta' : 'da sinistra'} da confrontare.
+        </p>
       )}
     </div>
   )
@@ -348,7 +361,6 @@ function Overlay({
   colors,
   selected,
   onSelect,
-  onPick,
 }: {
   kind: Kind
   details: (ManeuverDetail | null)[]
@@ -358,7 +370,6 @@ function Overlay({
   colors: ThemeColors
   selected: number | null
   onSelect: (k: number | null) => void
-  onPick: (k: number) => void
 }) {
   const u = SPEED_SHORT[unit]
   const all = useMemo(() => details.filter((d): d is ManeuverDetail => d != null), [details])
@@ -369,15 +380,17 @@ function Overlay({
   const [source, setSource] = useState<RateSource>(tr.hdg ? 'compass' : 'track')
   // The average comes first, then the best one, then each in turn.
   const [view, setView] = useState<View>(() => (selected != null && details[selected] ? selected : 'avg'))
-  // A manoeuvre picked elsewhere (the map, a line) brings its own group into view, and its numbers.
+  // A manoeuvre picked elsewhere (the map, a line) brings its own group into view, and its numbers;
+  // taken off the map, back to the average.
   const [seen, setSeen] = useState(selected)
   if (selected !== seen) {
     setSeen(selected)
     const m = selected != null ? details[selected]?.maneuver : null
+    if (selected == null) setView('avg')
     // One of the other kind belongs to the other tab, which shows it.
-    if (m && m.kind === kind) {
+    else if (m && m.kind === kind) {
       setSide(m.from)
-      setView(selected!)
+      setView(selected)
     }
   }
 
@@ -394,10 +407,11 @@ function Overlay({
   const go = (v: View) => {
     const k = v === 'avg' ? null : v === 'best' ? best!.index : v
     setView(v)
-    // Chosen here, not elsewhere: the map only marks it.
     setSeen(k)
     onSelect(k)
   }
+  // Tapping the line in evidence again takes it off the map.
+  const tap = (k: number) => (k === selected ? go('avg') : onSelect(k))
 
   // The average manoeuvre: its figures, and its path and curves where most of the manoeuvres reach.
   const figures = useMemo(() => detailAverages(focus ? [focus] : shown), [focus, shown])
@@ -489,7 +503,7 @@ function Overlay({
         </div>
         {shown.length > 0 && (
           <>
-            <PathsPlot drawn={drawn} focus={focus} average={average} focusColor={focusColor} colors={colors} tr={tr} unit={unit} onPick={onSelect} />
+            <PathsPlot drawn={drawn} focus={focus} average={average} focusColor={focusColor} colors={colors} tr={tr} unit={unit} onPick={tap} />
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
               {foiled.length > 0 && (
                 <span className="inline-flex items-center gap-1.5">
@@ -525,15 +539,7 @@ function Overlay({
               place={current === 'avg' ? 'media' : current === 'best' ? 'migliore' : `${shown.findIndex((d) => d.index === current) + 1}/${shown.length}`}
               unit={unit}
               onStep={views.length > 1 ? (by) => go(views[(views.indexOf(current) + by + views.length) % views.length]) : undefined}
-              onMap={
-                focus
-                  ? () => {
-                      onPick(focus.index)
-                      // On a phone the map is up above; on a large screen it stays beside the charts.
-                      if (!window.matchMedia('(min-width: 1024px)').matches) scrollToTop(true)
-                    }
-                  : undefined
-              }
+              onClear={selected != null && focus ? () => go('avg') : undefined}
             />
           </>
         )}
@@ -559,19 +565,19 @@ function Overlay({
                 />
               )}
             </div>
-            <TimeChart lines={rateLines} seconds={seconds} unit="°/s" yMin={-20} colors={colors} onPick={onSelect} height={190} label="Velocità angolare nel tempo, attorno al passaggio" />
+            <TimeChart lines={rateLines} seconds={seconds} unit="°/s" yMin={-20} colors={colors} onPick={tap} height={190} label="Velocità angolare nel tempo, attorno al passaggio" />
           </div>
 
           {heelLines.length > 0 && (
             <div className={`${card} space-y-2 p-3`}>
               <p className="card-title">Sbandamento verso l’interno della curva (°)</p>
-              <TimeChart lines={heelLines} seconds={seconds} unit="°" colors={colors} onPick={onSelect} height={170} label="Sbandamento nel tempo, attorno al passaggio" />
+              <TimeChart lines={heelLines} seconds={seconds} unit="°" colors={colors} onPick={tap} height={170} label="Sbandamento nel tempo, attorno al passaggio" />
             </div>
           )}
 
           <div className={`${card} space-y-2 p-3`}>
             <p className="card-title">Velocità ({u})</p>
-            <TimeChart lines={speedLines} seconds={seconds} unit={u} digits={1} colors={colors} onPick={onSelect} height={170} label="Velocità nel tempo, attorno al passaggio" />
+            <TimeChart lines={speedLines} seconds={seconds} unit={u} digits={1} colors={colors} onPick={tap} height={170} label="Velocità nel tempo, attorno al passaggio" />
           </div>
         </>
       )}
@@ -625,7 +631,7 @@ function Readout({
   place,
   unit,
   onStep,
-  onMap,
+  onClear,
 }: {
   fig: Figures
   title: string
@@ -639,7 +645,8 @@ function Readout({
   place: string
   unit: SpeedUnit
   onStep?: (by: 1 | -1) => void
-  onMap?: () => void
+  /** Takes the manoeuvre off the map, back to the average. */
+  onClear?: () => void
 }) {
   const u = SPEED_SHORT[unit]
   return (
@@ -661,9 +668,9 @@ function Readout({
               </button>
             </>
           )}
-          {onMap && (
-            <button type="button" className={btnGhost} onClick={onMap}>
-              Sulla mappa
+          {onClear && (
+            <button type="button" className={`${btnGhost} text-lg leading-none`} aria-label="Togli dalla mappa" title="Togli dalla mappa" onClick={onClear}>
+              ×
             </button>
           )}
         </span>

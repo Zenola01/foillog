@@ -9,6 +9,19 @@ echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, DataZoomCompo
 
 export type Chart = EChartsType
 
+/**
+ * Months and days on the time axes in Italian (ECharts' own Italian names). ECharts fills in the rest
+ * from its English locale, though its type asks for all of it.
+ */
+const IT = {
+  time: {
+    month: ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'],
+    monthAbbr: ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'],
+    dayOfWeek: ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'],
+    dayOfWeekAbbr: ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'],
+  },
+} as Parameters<typeof echarts.registerLocale>[1]
+
 /** Thin ECharts wrapper: one instance per mount, resized with its box, option replaced on change. */
 export function EChart({
   option,
@@ -36,7 +49,7 @@ export function EChart({
   after.current = onOption
 
   useEffect(() => {
-    const c = echarts.init(el.current!, undefined, { renderer: 'canvas' })
+    const c = echarts.init(el.current!, undefined, { renderer: 'canvas', locale: IT })
     chart.current = c
     const ro = new ResizeObserver(() => c.resize())
     ro.observe(el.current!)

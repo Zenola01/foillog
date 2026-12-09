@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { bestLegs, legPool, MIN_LEG_SECONDS, type BestLegs, type LegAverages } from '../lib/analysis/bestLegs'
 import { DOWNWIND_MIN, UPWIND_MAX, type Course } from '../lib/analysis/pointsOfSail'
 import { useSettings, type Settings } from '../lib/settings'
@@ -260,27 +260,50 @@ export function BestLegsCompare({
 }
 
 /**
- * The angle to the wind of every leg upwind and downwind, one candle per rider: who sailed higher or
- * deeper, and how steadily. All the legs, not only the best; no colours, since the angle alone wins nothing.
+ * The angle to the wind of every leg upwind and downwind on one tack, one candle per rider: who sailed
+ * higher or deeper, and how steadily. All the legs, not only the best; no colours, since the angle
+ * alone wins nothing.
  */
 function AngleCandles({ riders }: { riders: { id: string; name: string; color: string; legs: Leg[] }[] }) {
+  const [tack, setTack] = useState<'S' | 'P'>('S')
   const charts = (['up', 'down'] as const).flatMap((course) => {
     const groups = riders.map((r) => {
-      const pool = legPool(r.legs, course)
+      const pool = legPool(r.legs, course).filter((l) => (tack === 'S' ? l.twa! > 0 : l.twa! < 0))
       return { key: r.id, label: r.name, color: r.color, note: pool.length ? `${pool.length} ${legsWord(pool.length)}` : 'nessun bordo', values: pool.map((l) => Math.abs(l.twa!)) }
     })
     return groups.some((g) => g.values.length) ? [{ course, groups }] : []
   })
-  if (!charts.length) return null
+  // Nothing to show on either tack: no card. On one only, the other says so and its button stays.
+  if (!charts.length && !riders.some((r) => legPool(r.legs, 'up').length + legPool(r.legs, 'down').length)) return null
   return (
     <div className="space-y-1">
-      <p className="text-sm font-semibold">Angolo al vento di tutti i bordi</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Angolo al vento di tutti i bordi</p>
+        <Segmented
+          compact
+          label="Quali mure"
+          value={tack}
+          onChange={setTack}
+          options={[
+            { value: 'S', label: 'Mure a dritta' },
+            { value: 'P', label: 'Mure a sinistra' },
+          ]}
+        />
+      </div>
       <p className="text-xs text-ink-2">La candela va dal 25% al 75% dei bordi, la riga è la mediana. Tocca una candela per i numeri.</p>
+      {!charts.length && <p className="text-sm text-ink-2">Nessun bordo con mure a {tack === 'S' ? 'dritta' : 'sinistra'}.</p>}
       <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
         {charts.map(({ course, groups }) => (
           <div key={course} className="min-w-0">
             <p className="px-1 text-sm text-ink-2">{COURSE[course]}</p>
-            <Distribution groups={groups} unit="°" digits={0} minSpan={10} height={200} label={`Angolo al vento dei bordi di ${COURSE[course].toLowerCase()}, rider per rider`} />
+            <Distribution
+              groups={groups}
+              unit="°"
+              digits={0}
+              minSpan={10}
+              height={200}
+              label={`Angolo al vento dei bordi di ${COURSE[course].toLowerCase()} con mure a ${tack === 'S' ? 'dritta' : 'sinistra'}, rider per rider`}
+            />
           </div>
         ))}
       </div>

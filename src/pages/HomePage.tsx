@@ -6,10 +6,11 @@ import { FileDrop } from '../components/FileDrop'
 import { IconShare, IconX, Logo } from '../components/icons'
 import { ScoreHero, SessionLine } from '../components/Scores'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented, Skeleton } from '../components/ui'
-import { lacksPerf, sessionScores } from '../lib/analysis/scores'
+import { averageScores, lacksPerf, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
 import { feed, myCrews, type CloudSession } from '../lib/cloud'
 import { byDay } from '../lib/crewStats'
+import { useHistory } from '../lib/history'
 import { useLibrary, type ImportJob } from '../lib/library'
 import { lineOf } from '../lib/sessionLine'
 import { useMissingScores, useOthersPerf } from '../lib/missingScores'
@@ -151,6 +152,20 @@ export default function HomePage() {
     }
     return null
   }, [view, days])
+  // Your average scores over all your sessions, in the crew and on this device (not the examples);
+  // those in the list are the freshest (brought up to date as they are worked out again).
+  const history = useHistory(view === 'mine' ? userId : null)
+  const average = useMemo(() => {
+    if (view !== 'mine' || !history) return null
+    const fresh = new Map((loaded.mine ?? []).map((r) => [r.id, r]))
+    return averageScores([
+      ...history.map((h) => {
+        const r = fresh.get(h.id)
+        return r ? sessionScores(r.summary.perf, r.wind_speed) : sessionScores(h.perf, h.wind_speed)
+      }),
+      ...myLocal.flatMap((s) => (s.demo ? [] : [sessionScores(s.summary.perf, s.windSpeed)])),
+    ])
+  }, [view, history, loaded.mine, myLocal])
   // Without a crew spot, the place it started from.
   const latestPlace = usePlace(latest && !latest.e.row?.spot ? (latest.e.row ? latest.e.row.preview[0] : latest.e.rec.preview[0]) : null)
   const canShareRec = (s: SessionRecord) => !!user && !s.demo && isMine(s)
@@ -215,6 +230,7 @@ export default function HomePage() {
             <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block rounded-3xl">
               <ScoreHero
                 scores={latest.scores}
+                average={average}
                 caption={[`Ultima uscita, ${fmtShortDate(latest.e.at)}`, latest.e.row?.spot?.name ?? latestPlace].filter(Boolean).join(' · ')}
                 track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
                 windDir={(latest.e.row ?? latest.e.rec).summary.windDir}

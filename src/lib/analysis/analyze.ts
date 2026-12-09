@@ -18,7 +18,7 @@ import { pointsOfSail, POLAR_VERSION } from './pointsOfSail'
 import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
 import { bestDistanceWindow, bestNTimeWindows, bestTimeWindow } from './speed'
-import { estimateWind } from './wind'
+import { balanceWind, estimateWind } from './wind'
 
 export const DEFAULT_FOIL_KN = 7
 
@@ -40,10 +40,14 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
 
   const rawLegs = findLegs(tr)
   const turns = findTurns(tr, rawLegs)
-  const wind: WindEstimate =
+  const estimated: WindEstimate =
     opts.windOverride != null
       ? { dir: opts.windOverride, source: 'manual', confidence: 1 }
       : estimateWind(tr, rawLegs, turns, { modelDir: opts.modelWind?.dir, instrument })
+  // Worked out from the track (or a weather model): set to the direction the legs agree on.
+  const guessed = estimated.source === 'track' || estimated.source === 'mixed' || estimated.source === 'model'
+  const wind: WindEstimate =
+    estimated.dir != null && guessed ? { ...estimated, dir: balanceWind(tr, foil, rawLegs, turns, estimated.dir) } : estimated
 
   const W = wind.dir
   const found = W != null ? findManeuvers(tr, rawLegs, turns, foil, W) : null

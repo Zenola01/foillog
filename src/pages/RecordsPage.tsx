@@ -5,8 +5,9 @@ import { EChart } from '../components/EChart'
 import { BestPolarsCard } from '../components/Polars'
 import { RequireAuth } from '../components/RequireAuth'
 import { SessionLine } from '../components/Scores'
+import { ScoreTrends } from '../components/ScoreTrends'
 import { btnGhost, btnSecondary, card, Segmented, StatTile, zones } from '../components/ui'
-import { lacksPerf, MIN_COURSE_SECONDS, MIN_TURNS } from '../lib/analysis/scores'
+import { lacksPerf, MIN_COURSE_SECONDS, MIN_TURNS, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
 import { progressLinesOption, progressOption, type ProgressLine } from '../lib/charts'
 import { listSpots, loadTrack, sessionsAtSpot, sessionsOf, updateSession, type CloudSession } from '../lib/cloud'
@@ -88,9 +89,9 @@ function Records({ userId }: { userId?: string }) {
   const scored = useCallback((id: string, summary: SessionSummary) => setRows((rs) => rs && rs.map((r) => (r.id === id ? { ...r, summary } : r))), [])
   useMissingScores(me ? rows : null, NO_LOCAL, scored)
   const othersPerf = useOthersPerf(me ? null : rows, user!.id)
+  const perfOf = useCallback((r: CloudSession) => (lacksPerf(r.summary) ? (othersPerf.get(r.id) ?? null) : (r.summary.perf ?? null)), [othersPerf])
   const vmgCharts = useMemo(() => {
     const sorted = [...shown].sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))
-    const perfOf = (r: CloudSession) => (lacksPerf(r.summary) ? (othersPerf.get(r.id) ?? null) : (r.summary.perf ?? null))
     const line = (name: string, color: string, get: (p: SessionPerf) => number | null): ProgressLine => ({
       name,
       color,
@@ -106,7 +107,18 @@ function Records({ userId }: { userId?: string }) {
     const maneuvers = [line('Virate', colors.series[0], (p) => turns(p.tack)), line('Strambate', colors.series[1], (p) => turns(p.jibe))]
     const option = (lines: ProgressLine[]) => (lines.some((l) => l.points.length > 1) ? progressLinesOption(lines, settings.speedUnit, colors) : null)
     return { courses: option(courses), maneuvers: option(maneuvers) }
-  }, [shown, othersPerf, settings.speedUnit, colors])
+  }, [shown, perfOf, settings.speedUnit, colors])
+  // The scores session by session, oldest first.
+  const scoreRows = useMemo(
+    () =>
+      [...shown]
+        .sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))
+        .flatMap((r) => {
+          const scores = sessionScores(perfOf(r), r.wind_speed)
+          return scores ? [{ t: Date.parse(r.started_at), scores, wind: r.wind_speed }] : []
+        }),
+    [shown, perfOf],
+  )
   const name = me ? (profile?.display_name ?? 'Io') : (rows?.[0]?.profile?.display_name ?? 'Rider')
   const u = SPEED_SHORT[settings.speedUnit]
   const past = useMemo(() => shown.map(pastOfCloud), [shown])
@@ -201,6 +213,7 @@ function Records({ userId }: { userId?: string }) {
               )
             }
           />
+          {scoreRows.length > 1 && <ScoreTrends rows={scoreRows} unit={settings.speedUnit} colors={colors} />}
           {shown.length > 1 && (
             <div className={`${card} p-3`}>
               <p className="card-title">Progressi</p>
@@ -231,7 +244,6 @@ function Records({ userId }: { userId?: string }) {
 
 const count = (n: number) => (n === 1 ? 'Un’uscita' : `${n} uscite`)
 
-/** Your sessions without the wind on the water, to type it in one after the other. */
 function EnterWind({ rows, unit, onSaved }: { rows: CloudSession[]; unit: SpeedUnit; onSaved: (id: string, ms: number) => void }) {
   const [open, setOpen] = useState(false)
   const n = rows.length

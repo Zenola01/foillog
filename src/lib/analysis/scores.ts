@@ -14,7 +14,7 @@ import { maneuverDetails } from './maneuverDetail'
 // they are.
 
 /** Raised when what SessionPerf holds changes: sessions with an older one get analysed again. */
-export const PERF_VERSION = 4
+export const PERF_VERSION = 5
 
 /** Legs beyond these wind angles (deg) are reaches, and neither upwind nor downwind score counts them. */
 const UPWIND_WITHIN = 60
@@ -157,9 +157,12 @@ export interface SessionScores {
  * `windSpeed`: the mean wind the rider typed in (m/s); without it the session counts as a medium
  * wind. Null when there is nothing to score. The overall counts only the parts that have a score.
  */
-export function sessionScores(perf: SessionPerf | null | undefined, windSpeed: number | null | undefined): SessionScores | null {
+export const sessionScores = (perf: SessionPerf | null | undefined, windSpeed: number | null | undefined) => scoresInBand(perf, bandOfSpeed(windSpeed))
+
+/** As `sessionScores`, from the band of the wind typed in (null: none typed in). */
+export function scoresInBand(perf: SessionPerf | null | undefined, band: WindBand | null): SessionScores | null {
   if (perf?.v !== PERF_VERSION) return null
-  const demand = WIND_DEMAND[bandOfSpeed(windSpeed) ?? 'medium']
+  const demand = WIND_DEMAND[band ?? 'medium']
   const shareOf = (ratio: number) => Math.max(0, Math.min(1, ratio / demand))
   const course = (p: CoursePerf | null, full: { vmg: number; angle: number }, angle: (twa: number) => number) =>
     p && p.seconds >= MIN_COURSE_SECONDS
@@ -191,4 +194,48 @@ export function sessionScores(perf: SessionPerf | null | undefined, windSpeed: n
     tack: shown(parts.tack),
     jibe: shown(parts.jibe),
   }
+}
+
+/** A score's average is shown beside a session only over at least this many sessions with that score. */
+export const MIN_SESSIONS_FOR_AVERAGE = 3
+
+export type ScoreAverages = SessionScores & {
+  /** How many sessions have a score at all. */
+  sessions: number
+}
+
+/** The average of each score over the sessions that have it (rounded); null with too few of them. */
+export function averageScores(all: (SessionScores | null)[]): ScoreAverages {
+  const scored = all.filter((x): x is SessionScores => x != null)
+  const avg = (k: keyof SessionScores) => {
+    const xs = scored.flatMap((x) => x[k] ?? [])
+    return xs.length >= MIN_SESSIONS_FOR_AVERAGE ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null
+  }
+  return { overall: avg('overall'), up: avg('up'), down: avg('down'), tack: avg('tack'), jibe: avg('jibe'), sessions: scored.length }
+}
+
+/** A trend that moves less than this (points) from the first session to the last is steady. */
+export const STEADY_POINTS = 3
+
+/**
+ * The straight line that best fits the scores over time (least squares), as its values at the first
+ * and the last session; null with fewer than three sessions, too few to tell a trend from chance.
+ */
+export function scoreTrend(points: { t: number; v: number }[]): { from: number; to: number } | null {
+  if (points.length < 3) return null
+  const t0 = points[0].t
+  const xs = points.map((p) => (p.t - t0) / 86_400_000)
+  const mx = xs.reduce((a, b) => a + b, 0) / xs.length
+  const my = points.reduce((a, p) => a + p.v, 0) / points.length
+  let sxy = 0
+  let sxx = 0
+  points.forEach((p, k) => {
+    sxy += (xs[k] - mx) * (p.v - my)
+    sxx += (xs[k] - mx) ** 2
+  })
+  // All on the same day: no time for a trend.
+  if (sxx === 0) return null
+  const slope = sxy / sxx
+  const at = (x: number) => my + slope * (x - mx)
+  return { from: at(xs[0]), to: at(xs[xs.length - 1]) }
 }

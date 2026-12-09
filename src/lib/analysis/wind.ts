@@ -1,7 +1,7 @@
 import { angDiff, axialDist, circularMean, norm180, norm360, RAD } from '../geo'
 import type { InstrumentWind, Track, WindEstimate } from '../types'
 import type { RawLeg, Turn } from './maneuvers'
-import { indexAtTime } from './series'
+import { indexAtTime, pointWeights, weightedPercentile } from './series'
 
 // Wind direction from the track alone has a 180° ambiguity: tacks and jibes both happen on the
 // wind axis (head to wind and dead downwind), so the turns reveal the axis but not which end the
@@ -195,6 +195,65 @@ export function estimateWind(
     score += 0.5 * Math.sign(diff) * Math.min(1, Math.abs(diff) / 1.5)
   }
   return { dir: score >= 0 ? e : ends[1], source: 'track', confidence: 0.35 }
+}
+
+/** Each of the four (upwind and downwind, on each tack) needs this much steady sailing (s) to be compared. */
+const BALANCE_MIN_SECONDS = 60
+/** Kept out on either side of a turn (ms): heading up out of a tack still looks like a steady leg. */
+const BALANCE_AWAY_MS = 4000
+/** A correction bigger than this (deg) is not a better estimate but a sign that something else is off. */
+const BALANCE_MAX = 15
+/** Worked out with narrower and wider upwind and downwind bands, the two must agree this well (deg). */
+const BALANCE_AGREE = 3
+
+/**
+ * The wind direction refined on the legs. Off by δ, the angle to the wind reads δ wider on starboard
+ * and δ closer on port, upwind and downwind alike; a rider better on one tack points higher upwind on
+ * it but also sails deeper downwind, which moves the two differences in opposite directions. So a
+ * quarter of the sum of the two differences (starboard minus port, upwind and downwind) is how far off
+ * the direction is. The turns alone get it only to several degrees: each one is judged on the courses
+ * before and after it, which are rarely mirror images.
+ */
+export function balanceWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[], dir: number): number {
+  const { t, crs } = tr
+  const n = t.length
+  const w = pointWeights(tr)
+  const steady = new Uint8Array(n)
+  for (const l of legs) for (let i = l.i0; i <= l.i1; i++) if (foil[i]) steady[i] = 1
+  for (const tu of turns) {
+    for (let i = tu.i0; i >= 0 && t[tu.i0] - t[i] <= BALANCE_AWAY_MS; i--) steady[i] = 0
+    for (let i = tu.i0; i < n && t[i] - t[tu.i1] <= BALANCE_AWAY_MS; i++) steady[i] = 0
+  }
+  // Upwind below `up`, downwind beyond `down` (deg off the wind).
+  const balance = (up: number, down: number): number | null => {
+    let W = dir
+    for (let round = 0; round < 8; round++) {
+      // Upwind on starboard, upwind on port, downwind on starboard, downwind on port.
+      const groups: [number, number][][] = [[], [], [], []]
+      const secs = [0, 0, 0, 0]
+      for (let i = 0; i < n; i++) {
+        if (!steady[i] || !(w[i] > 0)) continue
+        const twa = norm180(W - crs[i])
+        const a = Math.abs(twa)
+        const g = a > 15 && a < up ? 0 : a > down && a < 165 ? 2 : -1
+        if (g < 0) continue
+        const k = g + (twa > 0 ? 0 : 1)
+        groups[k].push([a, w[i]])
+        secs[k] += w[i]
+      }
+      if (secs.some((x) => x < BALANCE_MIN_SECONDS)) return round === 0 ? null : W
+      const [upS, upP, downS, downP] = groups.map((g) => weightedPercentile(g, 0.5))
+      const off = (upS - upP + downS - downP) / 4
+      W = norm360(W - off)
+      if (Math.abs(angDiff(dir, W)) > BALANCE_MAX) return null
+      if (Math.abs(off) < 0.1) break
+    }
+    return W
+  }
+  // Much reaching moves the answer with where reaching is cut off: then the legs settle nothing.
+  const narrow = balance(70, 120)
+  const wide = balance(80, 100)
+  return narrow != null && wide != null && Math.abs(angDiff(narrow, wide)) <= BALANCE_AGREE ? narrow : dir
 }
 
 /**

@@ -190,12 +190,27 @@ export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Ui
 
   // Second pass, point by point: changes of tack with no straight leg on one side (two jibes a few
   // seconds apart, the first turn of the session) never show up between legs.
+  const overlaps = (c: { i0: number; i1: number }) => seen.some(([i0, i1]) => i0 - 3 <= c.i1 && c.i0 <= i1 + 3)
   for (const c of tackChanges(tr, s3, windDir)) {
-    if (seen.some(([i0, i1]) => i0 - 3 <= c.i1 && c.i0 <= i1 + 3)) continue
+    if (overlaps(c)) continue
+    add(c.i0, c.i1, c.through, c.from, c.to)
+  }
+  // Third pass: through the wind or dead downwind, in the water, and off again on the old tack. No
+  // change of tack, so the passes above miss it, but it is a tack or a jibe that failed.
+  for (const c of failedPassages(tr, s3, foil, windDir)) {
+    if (overlaps(c)) continue
     add(c.i0, c.i1, c.through, c.from, c.to)
   }
   out.sort((x, y) => x.i0 - y.i0)
-  return { maneuvers: out, falls }
+  // A failed manoeuvre takes in the fall that ended it: nothing else found in it counts.
+  const kept: Maneuver[] = []
+  for (const m of out) {
+    const prev = kept[kept.length - 1]
+    if (prev?.fell && m.i0 <= prev.i1) continue
+    kept.push(m)
+  }
+  const failed = kept.filter((m) => m.fell)
+  return { maneuvers: kept, falls: falls.filter((f) => !failed.some((m) => f.i0 <= m.i1 && m.i0 <= f.i1)) }
 }
 
 /** A crash rather than a turn: this share of the speed lost within a second. */
@@ -209,6 +224,21 @@ const TRY_TURN = 15
 const TRY_WITHIN = 40
 /** Sailing on for this long after crossing over (ms), the manoeuvre is over. */
 const SETTLE_MS = 8000
+/**
+ * Off the foil or in the water within this long (ms) of crossing over, the manoeuvre failed: the rider
+ * came out of it but could not stay up…
+ */
+const HOLD_MS = 15_000
+/** …unless they were back to this share of the speed they turned in with… */
+const BACK_SHARE = 0.9
+/** …for this long (ms): then a fall is another matter. */
+const BACK_MS = 3000
+/** Off the foil and stopping within this long (ms), without getting back on it, is a fall. */
+const OFF_MS = 20_000
+/** Going into a turn, the rider is at least this share of the speed of a moment before. */
+const TURN_SPEED_SHARE = 0.75
+/** The turn into a passage is looked for this far back (ms). */
+const TURN_BACK_MS = 12_000
 
 /** Where the rider stopped sailing between i0 and i1: stopped, lost the GPS or crashed; i1 + 1 if never. */
 function sailedUntil(tr: Track, s3: Float32Array, i0: number, i1: number): number {
@@ -219,6 +249,12 @@ function sailedUntil(tr: Track, s3: Float32Array, i0: number, i1: number): numbe
     while (back + 1 < i && t[back + 1] <= t[i] - 1000) back++
     if (spd[i] < (1 - CRASH_LOSS) * spd[back]) return i
   }
+  return i1 + 1
+}
+
+/** Where the rider stopped (or lost the GPS) between i0 and i1; i1 + 1 if never. */
+function stoppedAt(tr: Track, s3: Float32Array, i0: number, i1: number): number {
+  for (let i = i0 + 1; i <= i1; i++) if (tr.gap[i] || s3[i] < STOP_SPEED) return i
   return i1 + 1
 }
 
@@ -239,6 +275,109 @@ function crossing(tr: Track, s3: Float32Array, windDir: number, i0: number, end:
   return null
 }
 
+/** Where the course started turning into the passage at `at` (its first point on the new side). */
+function turnStart(tr: Track, windDir: number, at: number, kind: Maneuver['kind']): number {
+  const { t, crs, gap } = tr
+  const target = kind === 'tack' ? windDir : windDir + 180
+  const off = (i: number) => Math.abs(angDiff(crs[i], target))
+  let k = at - 1
+  let steady = 0
+  while (k > 0 && !gap[k] && t[at] - t[k - 1] <= TURN_BACK_MS) {
+    const d = off(k - 1) - off(k)
+    // Turning the other way just before: the turn into the passage starts here.
+    if (d <= -3) break
+    // Two points on the same course: the course before the turn.
+    if (d < 2) {
+      if (++steady >= 2) return k + 1
+    } else steady = 0
+    k--
+  }
+  return Math.max(0, k)
+}
+
+interface Passage {
+  at: number
+  kind: Maneuver['kind']
+  /** Where the course started turning into it. */
+  start: number
+  /** The speed going into the turn (m/s). */
+  entry: number
+}
+
+/**
+ * The first passage through the wind or dead downwind between i0 and `end` that the rider turned into
+ * on the foil and went through at speed. After a crash the board turns round too, but at a crawl.
+ */
+function passage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number, i0: number, end: number): Passage | null {
+  const { t, spd, gap } = tr
+  let from = i0
+  for (;;) {
+    const c = crossing(tr, s3, windDir, from, end)
+    if (!c) return null
+    from = c.at
+    if (spd[c.at] < SAILING_SPEED) continue
+    // How fast the rider went into it, seen without a hole in the GPS: across one, nobody knows what
+    // happened.
+    let entry = 0
+    let seen = true
+    for (let k = c.at; k >= 0 && t[c.at] - t[k] <= 8000; k--) {
+      entry = Math.max(entry, s3[k])
+      if (gap[k] || (k > 0 && t[k] - t[k - 1] > 3000)) seen = false
+    }
+    if (!seen || entry < SAILING_SPEED) continue
+    // On the foil going into the turn, at about the speed of its start.
+    let hi = c.at - 1
+    while (hi > 0 && t[c.at] - t[hi - 1] <= 4000 && s3[hi] < TURN_SPEED_SHARE * entry) hi--
+    if (hi < 0 || s3[hi] < TURN_SPEED_SHARE * entry || !foil[hi]) continue
+    return { ...c, start: turnStart(tr, windDir, c.at, c.kind), entry }
+  }
+}
+
+/**
+ * How the rider came out of a passage: null when back up to speed on the foil (or still on it after
+ * HOLD_MS); otherwise where they came off the foil and, if they then stopped before getting back on
+ * it, where they went in the water.
+ */
+function afterPassage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number, p: Passage): { off: number; stop: number | null } | null {
+  const { t, crs, gap } = tr
+  const side = Math.sign(norm180(windDir - crs[p.at]))
+  let off = -1
+  let fast = -1
+  for (let i = p.at; i < t.length; i++) {
+    if (off < 0 ? t[i] - t[p.at] > HOLD_MS : t[i] - t[off] > OFF_MS) break
+    if (gap[i]) return { off: off >= 0 ? off : i, stop: i }
+    if (s3[i] < STOP_SPEED) {
+      // In the water: stopped for a few seconds. A moment that slow is the board touching down.
+      let j = i
+      while (j + 1 < t.length && !gap[j + 1] && s3[j + 1] < STOP_SPEED) j++
+      if (t[j] - t[i] >= 2000) return { off: off >= 0 ? off : i, stop: i }
+    }
+    if (off >= 0) {
+      // Back on the foil after touching down: going again.
+      if (foil[i]) break
+      continue
+    }
+    // Clearly back on the old tack and sailing: the next manoeuvre, not the end of this one.
+    const twa = norm180(windDir - crs[i])
+    const clear = Math.abs(twa) >= CLEAR_MIN && Math.abs(twa) <= CLEAR_MAX
+    if (t[i] - t[p.at] >= 3000 && clear && Math.sign(twa) === -side && s3[i] >= SAILING_SPEED) break
+    if (!foil[i]) off = i
+    if (s3[i] >= BACK_SHARE * p.entry) {
+      if (fast < 0) fast = i
+      if (t[i] - t[fast] >= BACK_MS) break
+    } else fast = -1
+  }
+  return off >= 0 ? { off, stop: null } : null
+}
+
+/** The last point of a stop from i, across short GPS gaps (a watch under water). */
+function backUp(tr: Track, s3: Float32Array, i: number): number {
+  const { t } = tr
+  let end = i
+  while (end + 1 < t.length && s3[end + 1] < STOP_SPEED && t[end + 1] - t[end] <= 60_000) end++
+  return end
+}
+
 /** The manoeuvre a fall cut short: towards dead downwind a jibe, towards the wind a tack; null if neither. */
 function attempt(tr: Track, windDir: number, i0: number, end: number): Maneuver['kind'] | null {
   const start = Math.abs(norm180(windDir - tr.crs[i0]))
@@ -255,9 +394,9 @@ function attempt(tr: Track, windDir: number, i0: number, end: number): Maneuver[
 }
 
 /**
- * Metrics of a manoeuvre between i0 and i1, shared by both ways of finding it. Null when it started off
- * the foil (sailing slowly after a fall, or getting going), and a stop when the rider fell without having
- * started to turn.
+ * Metrics of a manoeuvre between i0 and i1, shared by all the ways of finding it. Null when it started
+ * off the foil (sailing slowly after a fall, or getting going), and a stop when the rider fell without
+ * having started to turn.
  */
 function measure(
   tr: Track,
@@ -271,36 +410,59 @@ function measure(
   to: Tack,
 ): Maneuver | Stop | null {
   const { t, spd, crs } = tr
-  const wentIn = (last: number) => {
-    for (let i = i0 + 1; i <= last; i++) if (tr.gap[i]) return true
+  const wentIn = (a: number, b: number) => {
+    for (let i = a + 1; i <= b; i++) if (tr.gap[i]) return true
     // A stop (or a GPS gap) means the rider went in the water.
-    return stoppedSeconds(t, s3, i0, last) >= 3
+    return stoppedSeconds(t, s3, a, b) >= 3
   }
-  const end = sailedUntil(tr, s3, i0, i1)
-  const fall = (): Stop => ({ i0: Math.min(end, i1), i1, duration: stoppedSeconds(t, s3, i0, i1) })
+  const crash = sailedUntil(tr, s3, i0, i1)
+  const fall = (): Stop => ({ i0: Math.min(crash, i1), i1, duration: stoppedSeconds(t, s3, i0, i1) })
   // Not a foiling manoeuvre. A fall in it still counts, as a fall.
-  if (!foil[i0]) return wentIn(i1) ? fall() : null
-  // Which manoeuvre it was: where the course crossed over while still sailing.
-  const crossed = crossing(tr, s3, windDir, i0, end)
-  if (crossed) {
-    kind = crossed.kind
-    // Sailing on for a few seconds on the new tack, the manoeuvre was over: a touchdown or a fall
-    // after that is another matter.
-    let cut = crossed.at
-    while (cut < i1 && t[cut + 1] - t[crossed.at] <= SETTLE_MS) cut++
-    if (cut < end) i1 = cut
+  if (!foil[i0]) return wentIn(i0, i1) ? fall() : null
+  // Which manoeuvre it was: where the course crossed over, turned into on the foil.
+  const p = passage(tr, s3, foil, windDir, i0, stoppedAt(tr, s3, i0, i1))
+  let fell: boolean
+  let touched = false
+  if (p) {
+    kind = p.kind
+    // A long run-up (a touchdown, some wobbling on the old tack) is not part of the manoeuvre: it
+    // starts a couple of seconds before the turn.
+    if (t[p.start] - t[i0] > 4000) while (i0 < p.start && t[p.start] - t[i0 + 1] >= 2000) i0++
+    const out = afterPassage(tr, s3, foil, windDir, p)
+    fell = out?.stop != null
+    if (out?.stop != null) {
+      // In the water before getting going again: the manoeuvre failed, and the fall is part of it.
+      i1 = backUp(tr, s3, out.stop)
+    } else {
+      // Sailing on for a few seconds on the new tack, the manoeuvre was over: a fall after getting
+      // back up to speed is another matter.
+      let cut = p.at
+      while (cut < i1 && t[cut + 1] - t[p.at] <= SETTLE_MS) cut++
+      if (cut < stoppedAt(tr, s3, i0, i1)) i1 = cut
+      // Off the foil before getting back up to speed: touched.
+      touched = out != null
+    }
+  } else {
+    fell = wentIn(i0, i1)
+    if (fell) {
+      // Turned round in the water: the manoeuvre it was going to be, if the rider had started turning.
+      const tried = attempt(tr, windDir, i0, crash)
+      if (!tried) return fall()
+      kind = tried
+    } else {
+      const crossed = crossing(tr, s3, windDir, i0, i1 + 1)
+      if (crossed) {
+        kind = crossed.kind
+        let cut = crossed.at
+        while (cut < i1 && t[cut + 1] - t[crossed.at] <= SETTLE_MS) cut++
+        i1 = cut
+      }
+    }
   }
-  const fell = wentIn(i1)
-  if (fell && !crossed) {
-    // Turned round in the water: the manoeuvre it was going to be, if the rider had started turning.
-    const tried = attempt(tr, windDir, i0, end)
-    if (!tried) return fall()
-    kind = tried
-  } else if (!crossed) kind = crossing(tr, s3, windDir, i0, i1 + 1)?.kind ?? kind
 
   let minSpeed = Infinity
   let minAt = i0
-  let foiled = true
+  let foiled = !touched
   let at = Math.round((i0 + i1) / 2)
   let bestApex = Infinity
   const target = kind === 'tack' ? windDir : windDir + 180
@@ -330,6 +492,31 @@ function measure(
     foiled: foiled && !fell,
     fell,
   }
+}
+
+/**
+ * Passages through the wind or dead downwind, turned into on the foil from a clear tack, that ended in
+ * the water before the rider got going again (in a window from the turn to sailing again).
+ */
+function failedPassages(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number): TackChange[] {
+  const { t, crs } = tr
+  const n = t.length
+  const out: TackChange[] = []
+  let from = 0
+  for (;;) {
+    const p = passage(tr, s3, foil, windDir, from, n)
+    if (!p) break
+    from = p.at
+    const before = norm180(windDir - crs[p.start])
+    if (Math.abs(before) < CLEAR_MIN || Math.abs(before) > CLEAR_MAX) continue
+    const stop = afterPassage(tr, s3, foil, windDir, p)?.stop
+    if (stop == null) continue
+    const end = backUp(tr, s3, stop)
+    const side: Tack = before > 0 ? 'S' : 'P'
+    out.push({ i0: p.start, i1: end, from: side, to: side === 'S' ? 'P' : 'S', through: p.kind })
+    from = end
+  }
+  return out
 }
 
 /** Wind angles counted as clearly on one tack (deg): away from head to wind and dead downwind. */
@@ -439,11 +626,15 @@ function widen(tr: Track, i: number, dir: number, step: -1 | 1): number {
   return k
 }
 
+/** Two stops this close (ms), with no foiling between them, are one fall: drifting or dragged in between. */
+const SAME_FALL_MS = 15_000
+
 /**
  * Stops after foiling (a fall, or a rest) that are not part of a manoeuvre: at least 5 s below
  * walking pace within 40 s of having been on the foil. The window is that long because a watch
  * under water after a fall loses the GPS for 10–30 s before the stop shows up in the data. `falls`
- * are those already found among the changes of tack, added as they are.
+ * are those already found among the changes of tack, added as they are. Stopping again soon after,
+ * without getting back on the foil, is the same fall.
  */
 export function findStops(tr: Track, foil: Uint8Array, maneuvers: Maneuver[], falls: Stop[] = []): Stop[] {
   const { t, gap } = tr
@@ -451,10 +642,15 @@ export function findStops(tr: Track, foil: Uint8Array, maneuvers: Maneuver[], fa
   const s3 = movingAverage(tr, tr.spd, 1500)
   const inManeuver = new Uint8Array(n)
   for (const m of [...maneuvers, ...falls]) inManeuver.fill(1, m.i0, m.i1 + 1)
+  // Where the falls already counted end: in a manoeuvre, or turned round in the water.
+  const counted = [...maneuvers.filter((m) => m.fell), ...falls].map((m) => m.i1).sort((x, y) => x - y)
   const out: Stop[] = []
   let lastFoil = -Infinity
+  let lastFall = -Infinity
+  let k = 0
   let s = -1
   for (let i = 0; i <= n; i++) {
+    while (k < counted.length && counted[k] < i) lastFall = Math.max(lastFall, t[counted[k++]])
     const slow = i < n && s3[i] < STOP_SPEED && !gap[i]
     if (i < n && foil[i]) lastFoil = t[i]
     if (slow) {
@@ -464,7 +660,13 @@ export function findStops(tr: Track, foil: Uint8Array, maneuvers: Maneuver[], fa
     if (s >= 0) {
       const e = i - 1
       const duration = (t[e] - t[s]) / 1000
-      if (duration >= 5 && t[s] - lastFoil <= 40_000 && !inManeuver[s] && !inManeuver[e]) out.push({ i0: s, i1: e, duration })
+      if (duration >= 5 && t[s] - lastFoil <= 40_000 && !inManeuver[s] && !inManeuver[e]) {
+        const prev = out[out.length - 1]
+        if (prev && lastFoil < t[prev.i0] && t[s] - t[prev.i1] <= SAME_FALL_MS) {
+          prev.i1 = e
+          prev.duration += duration
+        } else if (!(lastFoil < lastFall && t[s] - lastFall <= SAME_FALL_MS)) out.push({ i0: s, i1: e, duration })
+      }
       s = -1
     }
   }

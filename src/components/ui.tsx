@@ -17,11 +17,15 @@ export const zones = 'flex flex-wrap gap-0.5 overflow-hidden rounded-2xl'
 export const instrumentLabel = 'font-display text-[15px] font-semibold text-ink-2 first-letter:uppercase'
 
 /** A value out of 100 as a row of segments lighting up when it comes into view. */
-export function LedBar({ value, delay = 0, className = '' }: { value: number; delay?: number; className?: string }) {
+export function LedBar({ value, mark, delay = 0, className = '' }: { value: number; mark?: number | null; delay?: number; className?: string }) {
   const [ref, seen] = useSeen<HTMLSpanElement>()
   return (
-    <span ref={ref} aria-hidden className={`led block ${className}`}>
-      <span className="led-fill" style={{ width: `${value}%`, animationDelay: `${delay}ms`, animationPlayState: seen ? 'running' : 'paused' }} />
+    <span ref={ref} aria-hidden className={`relative block ${className}`}>
+      <span className="led block">
+        <span className="led-fill" style={{ width: `${value}%`, animationDelay: `${delay}ms`, animationPlayState: seen ? 'running' : 'paused' }} />
+      </span>
+      {/* Outside the segments, which would cut it. */}
+      {mark != null && <span className="led-mark" style={{ left: `${Math.max(0, Math.min(100, mark))}%` }} />}
     </span>
   )
 }

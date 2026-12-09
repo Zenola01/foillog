@@ -322,6 +322,72 @@ export function progressLinesOption(lines: ProgressLine[], unit: SpeedUnit, c: T
   }
 }
 
+/**
+ * Scores session by session (1–100), with the trend through them as a dashed line from the first
+ * session to the last; the tooltip says the day and its wind.
+ */
+export function scoreTrendOption(
+  points: { t: number; v: number; wind: number | null }[],
+  trend: { from: number; to: number } | null,
+  color: string,
+  unit: SpeedUnit,
+  c: ThemeColors,
+): EChartsCoreOption {
+  const u = SPEED_SHORT[unit]
+  const day = (t: number) => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })
+  return {
+    animation: false,
+    grid: { left: 36, right: 16, top: 14, bottom: 30 },
+    tooltip: {
+      ...tooltipBase(c),
+      trigger: 'item',
+      formatter: (p: { value: [number, number, number | null] }) =>
+        `<b style="font-size:15px">${p.value[1]}</b> punti<br><span style="color:${c.ink2}">${day(p.value[0])}${p.value[2] != null ? `, vento ${fmtNum(Math.round(toUnit(p.value[2], unit) * 10) / 10)} ${u}` : ''}</span>`,
+    },
+    xAxis: {
+      type: 'time',
+      axisLine: { lineStyle: { color: c.axis } },
+      axisTick: { show: false },
+      axisLabel: { color: c.muted, hideOverlap: true },
+      splitLine: { show: false },
+    },
+    // Close round the scores, in tens, never past 0 or 100.
+    yAxis: valueAxis(c, '', {
+      min: (v: { min: number }) => Math.max(0, Math.floor((v.min - 5) / 10) * 10),
+      max: (v: { max: number }) => Math.min(100, Math.ceil((v.max + 5) / 10) * 10),
+      minInterval: 5,
+    }),
+    series: [
+      {
+        type: 'line',
+        data: points.map((p) => [p.t, p.v, p.wind]),
+        showSymbol: true,
+        symbolSize: 8,
+        lineStyle: { width: 2, color },
+        itemStyle: { color, borderColor: c.surface, borderWidth: 2 },
+        emphasis: { scale: 1.3 },
+        z: 3,
+      },
+      ...(trend && points.length > 1
+        ? [
+            {
+              type: 'line',
+              data: [
+                [points[0].t, Math.round(trend.from * 10) / 10],
+                [points[points.length - 1].t, Math.round(trend.to * 10) / 10],
+              ],
+              showSymbol: false,
+              silent: true,
+              tooltip: { show: false },
+              lineStyle: { width: 2, type: [6, 4], color: c.ink2 },
+              z: 2,
+            },
+          ]
+        : []),
+    ],
+  }
+}
+
 export function progressOption(points: { t: number; v: number }[], unit: SpeedUnit, c: ThemeColors): EChartsCoreOption {
   const u = SPEED_SHORT[unit]
   return {

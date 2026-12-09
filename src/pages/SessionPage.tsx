@@ -18,7 +18,7 @@ import { VideoTab } from '../components/VideoTab'
 import { WindDial } from '../components/WindDial'
 import { rangeStats } from '../lib/analysis/analyze'
 import { bestLegs } from '../lib/analysis/bestLegs'
-import { lacksPerf } from '../lib/analysis/scores'
+import { averageScores, lacksPerf, scoresInBand, sessionScores } from '../lib/analysis/scores'
 import { lacksPolar } from '../lib/analysis/pointsOfSail'
 import { indexAtTime } from '../lib/analysis/series'
 import { useAuth } from '../lib/auth'
@@ -273,14 +273,25 @@ export function SessionView({
     selectRange([Math.max(t0, tr.t[i0] - pad), Math.min(t1, tr.t[i1] + pad)])
     replay.setT(tr.t[i0])
   }
-  const pickManeuver = (k: number) => {
-    const m = a.maneuvers[k]
-    if (!m) return
-    setSelMnv(k)
-    focus(m.i0, m.i1, 6000)
+  // A record picked out on the map: no manoeuvre any more.
+  const focusRecord = (i0: number, i1: number, pad?: number) => {
+    setSelMnv(null)
+    focus(i0, i1, pad)
+  }
+  // A manoeuvre chosen anywhere (its tab, the map, a line) shows on the map at once; none takes it off.
+  const showManeuver = (k: number | null) => {
+    const m = k == null ? null : a.maneuvers[k]
+    setSelMnv(m ? k : null)
+    if (m) focus(m.i0, m.i1, 6000)
+    else selectRange(null)
   }
   // A manoeuvre opens in the tab of its kind.
   const tabOf = (k: number): Tab => (a.maneuvers[k]?.kind === 'tack' ? 'virate' : 'strambate')
+  // Another tab: a manoeuvre chosen in the one left goes off the map.
+  const changeTab = (next: Tab) => {
+    if (selMnv != null && tabOf(selMnv) !== next) showManeuver(null)
+    setTab(next)
+  }
 
   const rangeIdx = range ? ([indexAtTime(tr.t, range[0]), indexAtTime(tr.t, range[1])] as const) : null
   const rangeInfo = rangeIdx && rangeIdx[1] > rangeIdx[0] ? rangeStats(tr, a, rangeIdx[0], rangeIdx[1]) : null
@@ -327,6 +338,14 @@ export function SessionView({
   // The polar against the best of the rider's other sessions in the same wind (as typed in).
   const band = bandOfSpeed(rec.windSpeed)
   const vs = useVsBest(a.polar, band, others)
+  // The rider's average scores, over this session and the others (never the examples).
+  const average = useMemo(
+    () =>
+      others
+        ? averageScores([rec.demo ? null : sessionScores(sum.perf, rec.windSpeed), ...others.map((o) => scoresInBand(o.perf, o.band))])
+        : null,
+    [others, sum.perf, rec.windSpeed, rec.demo],
+  )
   const who = whose(riderIsMe, rec.rider)
   const editWindSpeed = () => {
     setWindEdit(false)
@@ -350,7 +369,8 @@ export function SessionView({
               stops={stopPoints}
               selectedManeuver={selMnv}
               onManeuverClick={(k) => {
-                pickManeuver(k)
+                // The one already shown, tapped again: off the map.
+                showManeuver(k === selMnv ? null : k)
                 setTab(tabOf(k))
               }}
               pin={pin}
@@ -451,7 +471,7 @@ export function SessionView({
             </div>
           )}
 
-          <ScoreCard perf={sum.perf} windSpeed={rec.windSpeed} />
+          <ScoreCard perf={sum.perf} windSpeed={rec.windSpeed} average={average} />
 
           {/* Wind */}
           {windEdit ? (
@@ -532,21 +552,21 @@ export function SessionView({
               label="Velocità max (2 s)"
               value={sp(sum.records.s2)}
               unit={u}
-              onClick={a.records.s2 ? () => focus(a.records.s2!.i0, a.records.s2!.i1) : undefined}
+              onClick={a.records.s2 ? () => focusRecord(a.records.s2!.i0, a.records.s2!.i1) : undefined}
             />
             <StatTile
               label="Max su 10 s"
               value={sp(sum.records.s10)}
               unit={u}
               sub={`5×10 s: ${sp(sum.records.s5x10)} ${u}`}
-              onClick={a.records.s10 ? () => focus(a.records.s10!.i0, a.records.s10!.i1) : undefined}
+              onClick={a.records.s10 ? () => focusRecord(a.records.s10!.i0, a.records.s10!.i1) : undefined}
             />
             <StatTile
               label="Max su 500 m"
               value={sp(sum.records.m500)}
               unit={u}
               sub={`1 miglio: ${sp(sum.records.nm)} ${u}`}
-              onClick={a.records.m500 ? () => focus(a.records.m500!.i0, a.records.m500!.i1, 3000) : undefined}
+              onClick={a.records.m500 ? () => focusRecord(a.records.m500!.i0, a.records.m500!.i1, 3000) : undefined}
             />
             <StatTile label="Distanza" value={fmtDist(sum.distance, settings.distUnit)} sub={`in foil ${fmtDist(sum.foilDistance, settings.distUnit)}`} />
             <StatTile label="Durata" value={fmtDuration(sum.duration)} sub={`in movimento ${fmtDuration(sum.movingTime)}`} />
@@ -557,14 +577,14 @@ export function SessionView({
               share={sum.jibes ? sum.jibesFoiled / sum.jibes : undefined}
               value={sum.jibes ? `${sum.jibesFoiled}/${sum.jibes}` : '–'}
               sub={sum.jibes ? fmtPct(sum.jibesFoiled / sum.jibes) : wind.dir == null ? 'serve il vento' : 'nessuna'}
-              onClick={sum.jibes ? () => setTab('strambate') : undefined}
+              onClick={sum.jibes ? () => changeTab('strambate') : undefined}
             />
             <StatTile
               label="Virate in foil"
               share={sum.tacks ? sum.tacksFoiled / sum.tacks : undefined}
               value={sum.tacks ? `${sum.tacksFoiled}/${sum.tacks}` : '–'}
               sub={sum.tacks ? fmtPct(sum.tacksFoiled / sum.tacks) : wind.dir == null ? 'serve il vento' : 'nessuna'}
-              onClick={sum.tacks ? () => setTab('virate') : undefined}
+              onClick={sum.tacks ? () => changeTab('virate') : undefined}
             />
             {sum.upwindAngle != null && (
               <StatTile
@@ -572,7 +592,7 @@ export function SessionView({
                 value={`${Math.round(sum.upwindAngle)}°`}
                 sub={`VMG max ${sp(sum.bestVmgUp)} ${u}`}
                 aside={<AngleMark angle={sum.upwindAngle} />}
-                onClick={() => setTab('andature')}
+                onClick={() => changeTab('andature')}
               />
             )}
             {sum.downwindAngle != null && (
@@ -581,18 +601,18 @@ export function SessionView({
                 value={`${Math.round(sum.downwindAngle)}°`}
                 sub={`VMG max ${sp(sum.bestVmgDown)} ${u}`}
                 aside={<AngleMark angle={sum.downwindAngle} />}
-                onClick={() => setTab('andature')}
+                onClick={() => changeTab('andature')}
               />
             )}
             {reach && (
-              <StatTile label="Traverso" value={fmtDuration(reach.seconds)} sub={`media ${sp(reach.speed)} ${u}`} onClick={() => setTab('andature')} />
+              <StatTile label="Traverso" value={fmtDuration(reach.seconds)} sub={`media ${sp(reach.speed)} ${u}`} onClick={() => changeTab('andature')} />
             )}
             {vs?.cmp && (
               <StatTile
                 label="Polare"
                 value={fmtPct(vs.cmp.overall.ratio)}
                 sub={`${who.of}, ${bandName(vs.band).toLowerCase()}`}
-                onClick={() => setTab('andature')}
+                onClick={() => changeTab('andature')}
               />
             )}
             {sum.longestFlight && (
@@ -605,7 +625,8 @@ export function SessionView({
             {sum.avgHr != null && <StatTile label="Battito medio" value={fmtNum(sum.avgHr, 0)} unit="bpm" sub={`max ${fmtNum(sum.maxHr ?? NaN, 0)} bpm`} />}
           </div>
 
-          {rangeInfo && range && (
+          {/* A manoeuvre's stretch has its own numbers in its tab. */}
+          {rangeInfo && range && selMnv == null && (
             <div className={`${card} p-3.5`}>
               <div className="mb-2 flex items-center gap-2">
                 <p className="min-w-0 flex-1 text-sm">
@@ -630,7 +651,7 @@ export function SessionView({
           )}
 
           {/* Tabs */}
-          <SlidingTabs tabs={TABS} value={tab} onChange={setTab} label="Dettagli" />
+          <SlidingTabs tabs={TABS} value={tab} onChange={changeTab} label="Dettagli" />
 
           {(tab === 'virate' || tab === 'strambate') && (
             <ManeuversTab
@@ -641,8 +662,7 @@ export function SessionView({
               unit={unit}
               colors={colors}
               selected={selMnv}
-              onPick={pickManeuver}
-              onSelect={setSelMnv}
+              onSelect={showManeuver}
             />
           )}
           {tab === 'andature' && (

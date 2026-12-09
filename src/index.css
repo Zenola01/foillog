@@ -359,6 +359,17 @@ thead th {
   transform-origin: left;
   animation: grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+/* The average over the rider's sessions: a green notch standing out of the bar. */
+.led-mark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--good);
+  box-shadow: 0 0 0 1px var(--surface);
+}
 
 /* The replay's slider: nothing but a needle, as wide as a finger to grab, over the speed of the session. */
 .scrubber {

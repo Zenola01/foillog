@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
 import { maneuverDetails } from '../src/lib/analysis/maneuverDetail'
-import { bestCourses, courseAdvice, lacksPerf, PERF_VERSION, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
+import { averageScores, bestCourses, courseAdvice, lacksPerf, PERF_VERSION, scoreTrend, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
 import type { SimLeg } from '../src/lib/sim'
 import type { Leg, SessionPerf, SessionSummary } from '../src/lib/types'
 import { MS_TO_KN } from '../src/lib/units'
@@ -288,5 +288,29 @@ describe('what the VMG was lost on', () => {
     expect(courseAdvice('up', course(10, 17.2, 53), course(10.5, 17, 51))).toBeNull()
     expect(courseAdvice('up', course(9, 15, 51, 60), course(10.5, 17, 51))).toBeNull()
     expect(courseAdvice('up', course(9, 15, 51), null)).toBeNull()
+  })
+})
+
+describe('scores over many sessions', () => {
+  const day = (d: number) => Date.UTC(2026, 8, d)
+  const scores = (overall: number | null, tack: number | null) => ({ overall, up: null, down: null, tack, jibe: null })
+
+  it('averages each score over the sessions that have it, from three on', () => {
+    const a = averageScores([scores(70, 80), scores(80, null), scores(75, 60), null])
+    expect(a.sessions).toBe(3)
+    expect(a.overall).toBe(75)
+    // Only two sessions with tacks scored: too few for an average.
+    expect(a.tack).toBeNull()
+    expect(averageScores([scores(70, 80), scores(80, 70), scores(75, 60)]).tack).toBe(70)
+  })
+
+  it('draws the trend through the sessions, rising, falling or flat', () => {
+    expect(scoreTrend([{ t: day(1), v: 60 }, { t: day(2), v: 70 }])).toBeNull()
+    const up = scoreTrend([{ t: day(1), v: 60 }, { t: day(11), v: 66 }, { t: day(21), v: 70 }])!
+    expect(up.from).toBeCloseTo(60.33, 1)
+    expect(up.to).toBeCloseTo(70.33, 1)
+    const flat = scoreTrend([{ t: day(1), v: 70 }, { t: day(5), v: 74 }, { t: day(9), v: 70 }])!
+    expect(flat.to - flat.from).toBeCloseTo(0, 5)
+    expect(scoreTrend([{ t: day(1), v: 60 }, { t: day(1), v: 70 }, { t: day(1), v: 80 }])).toBeNull()
   })
 })

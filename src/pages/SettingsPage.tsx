@@ -255,7 +255,8 @@ export default function SettingsPage() {
         <p className="text-ink-2">
           Su questo dispositivo ci sono {sessions?.length ?? 0} uscite. Quelle condivise con la crew stanno anche sul server della crew
           (Supabase) e le vedono solo i membri delle tue crew. Per stimare il vento, FoilLog invia a Open-Meteo la zona (arrotondata a circa
-          1 km) e l'orario dell'uscita.
+          1 km) e l'orario dell'uscita; per il nome del posto, invia a OpenStreetMap e Open-Meteo il punto di partenza arrotondato a circa
+          200 m.
         </p>
         <button
           type="button"
@@ -275,7 +276,7 @@ export default function SettingsPage() {
           Mappe © <a href="https://www.openstreetmap.org/copyright" className="underline">OpenStreetMap</a>, tiles{' '}
           <a href="https://openfreemap.org" className="underline">OpenFreeMap</a>. Vento:{' '}
           <a href="https://open-meteo.com" className="underline">Open-Meteo</a> (CC BY 4.0). Località:{' '}
-          <a href="https://nominatim.org" className="underline">Nominatim</a>. Grafici: Apache ECharts. Mappe: MapLibre.
+          <a href="https://nominatim.org" className="underline">Nominatim</a>, altitudini Open-Meteo. Grafici: Apache ECharts. Mappe: MapLibre.
         </p>
       </section>
     </div>

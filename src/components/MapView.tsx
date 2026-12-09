@@ -161,6 +161,9 @@ const empty: FC = { type: 'FeatureCollection', features: [] }
  * Solid-colour tracks split only on foil state: every joint between pieces shows as a brighter bead
  * once the line is see-through.
  */
+/** The whole track of one rider with nothing picked on it: a little see-through, so that it does not crowd the map. */
+const WHOLE_OPACITY = 0.7
+
 function lineFeatures(tr: Track, foil: Uint8Array | null | undefined, i0: number, i1: number, domain: [number, number], bySpeed = true): FC {
   const features: Feature[] = []
   const step = Math.max(1, Math.ceil((i1 - i0 + 1) / 9000))
@@ -1012,10 +1015,15 @@ function MapViewImpl(props: Props) {
       // a bead at every joint.
       const tailOnly = trail === 'tail'
       const grey = (picked || (tailOnly && !replaying)) && !t.color
-      const op = bare ? 0 : grey ? 1 : picked ? 0.35 : !multi ? 1 : replaying ? 0.28 : tailOnly ? 0.3 : 0.85
+      const op = bare ? 0 : grey ? 1 : picked ? 0.35 : !multi ? WHOLE_OPACITY : replaying ? 0.28 : tailOnly ? 0.3 : 0.85
       map.setPaintProperty(line, 'line-color', grey ? mix(colors.muted, colors.surface, 0.45) : (t.color ?? speedColor(colors, domain)))
       map.setPaintProperty(line, 'line-opacity', op)
       map.setPaintProperty(`fl-trk-${k}-casing`, 'line-opacity', op * 0.6)
+      // See-through pieces must not overlap where they meet: round ends would leave a darker bead at
+      // every change of colour.
+      const cap = op < 1 ? 'butt' : 'round'
+      map.setLayoutProperty(line, 'line-cap', cap)
+      map.setLayoutProperty(`fl-trk-${k}-casing`, 'line-cap', cap)
     })
   }, [styleGen, tracks, picked, bare, multi, replaying, trail, colors, domain])
 
