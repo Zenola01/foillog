@@ -118,29 +118,44 @@ export function SailTab({
   )
 }
 
-/** The VMG of every leg, upwind and downwind, starboard against port: where most legs went and how far the best ones got. */
+/**
+ * Every leg upwind and downwind, starboard against port: its VMG and its angle to the wind. Where most
+ * legs went, and how far the best ones got.
+ */
 function LegCandles({ legs, unit }: { legs: Leg[]; unit: Settings['speedUnit'] }) {
   const u = SPEED_SHORT[unit]
   const charts = (['up', 'down'] as const).flatMap((course) => {
     const pool = legPool(legs, course)
-    const groups: DistGroup[] = (['S', 'P'] as const).map((tack) => {
-      const of = pool.filter((l) => l.tack === tack)
-      return { key: tack, label: TACK[tack], note: legsWord(of.length), values: of.map((l) => toUnit(legMade(l, course), unit)) }
-    })
-    return groups.some((g) => g.values.length) ? [{ course, groups }] : []
+    const by = (get: (l: Leg) => number): DistGroup[] =>
+      (['S', 'P'] as const).map((tack) => {
+        const of = pool.filter((l) => l.tack === tack)
+        return { key: tack, label: TACK[tack], note: legsWord(of.length), values: of.map(get) }
+      })
+    const vmg = by((l) => toUnit(legMade(l, course), unit))
+    return vmg.some((g) => g.values.length) ? [{ course, vmg, angle: by((l) => Math.abs(l.twa!)) }] : []
   })
   if (!charts.length) return null
+  const where = (course: Course) => (course === 'up' ? 'in bolina' : 'in poppa')
   return (
     <div className={`${card} space-y-2 p-3`}>
       <div>
-        <p className="card-title">VMG dei bordi ({u})</p>
+        <p className="card-title">VMG e angolo al vento dei bordi</p>
         <p className="text-xs text-ink-2">Per mure: la candela va dal 25% al 75% dei bordi, la riga è la mediana. Tocca una candela per i numeri.</p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        {charts.map(({ course, groups }) => (
-          <div key={course} className="min-w-0">
-            <p className="px-1 text-sm font-semibold">{COURSE[course]}</p>
-            <Distribution groups={groups} unit={u} better="max" height={200} label={`VMG dei bordi di ${COURSE[course].toLowerCase()}, mure a dritta e a sinistra`} />
+      <div className="grid grid-cols-2 gap-x-2 gap-y-3">
+        {charts.map(({ course, vmg }) => (
+          <div key={`vmg-${course}`} className="min-w-0">
+            <p className="px-1 text-sm font-semibold">
+              VMG {where(course)} ({u})
+            </p>
+            <Distribution groups={vmg} unit={u} better="max" height={200} label={`VMG dei bordi ${where(course)}, mure a dritta e a sinistra`} />
+          </div>
+        ))}
+        {charts.map(({ course, angle }) => (
+          <div key={`angle-${course}`} className="min-w-0">
+            <p className="px-1 text-sm font-semibold">Angolo {where(course)}</p>
+            {/* No best or worst: the angle alone wins nothing, the VMG does. */}
+            <Distribution groups={angle} unit="°" digits={0} minSpan={10} height={200} label={`Angolo al vento dei bordi ${where(course)}, mure a dritta e a sinistra`} />
           </div>
         ))}
       </div>

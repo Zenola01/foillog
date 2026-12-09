@@ -14,7 +14,7 @@ import { maneuverDetails } from './maneuverDetail'
 // they are.
 
 /** Raised when what SessionPerf holds changes: sessions with an older one get analysed again. */
-const PERF_VERSION = 3
+export const PERF_VERSION = 4
 
 /** Legs beyond these wind angles (deg) are reaches, and neither upwind nor downwind score counts them. */
 const UPWIND_WITHIN = 60

@@ -133,41 +133,70 @@ function Analysis({
   )
 }
 
-/** Each manoeuvre's mean VMG and lowest speed, from starboard against from port. */
-function SideCandles({ details, unit, kind }: { details: ManeuverDetail[]; unit: SpeedUnit; kind: Kind }) {
+/** One candle chart of the manoeuvres: what it measures, and in what. */
+interface Measure {
+  key: string
+  title: string
+  unit: string
+  get: (d: ManeuverDetail) => number | null
+  digits: number
+  minSpan?: number
+  better?: 'max' | 'min'
+}
+
+/**
+ * What the candles of the manoeuvres show: the mean VMG and the lowest speed (in the speed unit), how
+ * fast the rider turned, and how much the board leaned into the turn (only where the device measures it).
+ */
+function measures(unit: SpeedUnit): Measure[] {
   const u = SPEED_SHORT[unit]
-  const groups = (get: (d: ManeuverDetail) => number | null): DistGroup[] =>
-    (['S', 'P'] as const).map((from) => {
+  const speed = (v: number | null) => (v == null ? null : toUnit(v, unit))
+  return [
+    { key: 'vmg', title: `VMG medio (${u})`, unit: u, get: (d) => speed(d.meanVmg), digits: 1, better: 'max' },
+    { key: 'low', title: `Velocità minima (${u})`, unit: u, get: (d) => speed(d.maneuver.minSpeed), digits: 1, better: 'max' },
+    { key: 'rate', title: 'Velocità angolare (°/s)', unit: '°/s', get: (d) => d.turnRate, digits: 0, minSpan: 10 },
+    { key: 'heel', title: 'Sbandamento (°)', unit: '°', get: (d) => d.heelIn, digits: 0, minSpan: 10 },
+  ]
+}
+
+/** Each manoeuvre's mean VMG, lowest speed, turn rate and heel, from starboard against from port. */
+function SideCandles({ details, unit, kind }: { details: ManeuverDetail[]; unit: SpeedUnit; kind: Kind }) {
+  const what = PLURAL[kind].toLowerCase()
+  const charts = measures(unit).flatMap((m) => {
+    const groups: DistGroup[] = (['S', 'P'] as const).map((from) => {
       const of = details.filter((d) => d.maneuver.from === from)
       return {
         key: from,
         // Short enough for two candles side by side on a phone; the title says «da dritta e da sinistra».
         label: from === 'S' ? 'dritta' : 'sinistra',
         note: of.length === 1 ? '1 manovra' : `${of.length} manovre`,
-        values: of.flatMap((d) => {
-          const v = get(d)
-          return v == null ? [] : [toUnit(v, unit)]
-        }),
+        values: of.flatMap((d) => m.get(d) ?? []),
       }
     })
-  const vmg = groups((d) => d.meanVmg)
-  const low = groups((d) => d.maneuver.minSpeed)
-  if (!vmg.some((g) => g.values.length)) return null
+    return groups.some((g) => g.values.length) ? [{ m, groups }] : []
+  })
+  if (!charts.length) return null
   return (
     <div className={`${card} space-y-2 p-3`}>
       <div>
-        <p className="card-title">{PLURAL[kind]} da dritta e da sinistra ({u})</p>
+        <p className="card-title">{PLURAL[kind]} da dritta e da sinistra</p>
         <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle manovre, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <div className="min-w-0">
-          <p className="px-1 text-sm font-semibold">VMG medio</p>
-          <Distribution groups={vmg} unit={u} better="max" height={200} label={`VMG medio delle ${PLURAL[kind].toLowerCase()}, da dritta e da sinistra`} />
-        </div>
-        <div className="min-w-0">
-          <p className="px-1 text-sm font-semibold">Velocità minima</p>
-          <Distribution groups={low} unit={u} better="max" height={200} label={`Velocità minima nelle ${PLURAL[kind].toLowerCase()}, da dritta e da sinistra`} />
-        </div>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-3">
+        {charts.map(({ m, groups }) => (
+          <div key={m.key} className="min-w-0">
+            <p className="px-1 text-sm font-semibold">{m.title}</p>
+            <Distribution
+              groups={groups}
+              unit={m.unit}
+              digits={m.digits}
+              minSpan={m.minSpan}
+              better={m.better}
+              height={200}
+              label={`${m.title} nelle ${what}, da dritta e da sinistra`}
+            />
+          </div>
+        ))}
       </div>
     </div>
   )
@@ -186,38 +215,36 @@ export interface ManeuverRider {
 
 /**
  * Compare page: the tacks or the jibes of each rider as candles, so that whether one keeps more VMG and
- * speed shows in the spread and not only in an average.
+ * speed, turns faster or leans more shows in the spread and not only in an average.
  */
 export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; unit: SpeedUnit }) {
   const [kind, setKind] = useState<Kind>('jibe')
-  const u = SPEED_SHORT[unit]
   const per = useMemo(
     () => riders.map((r) => ({ r, details: r.windDir == null ? [] : maneuverDetails(r.track, r.a.maneuvers, r.windDir) })),
     [riders],
   )
-  const groups = (get: (d: ManeuverDetail) => number | null): DistGroup[] =>
-    per.map(({ r, details }) => {
-      const all = r.a.maneuvers.filter((m) => m.kind === kind)
-      const foiled = all.filter((m) => m.foiled).length
+  if (!riders.some((r) => r.a.maneuvers.length)) return null
+  const what = PLURAL[kind].toLowerCase()
+  const charts = measures(unit).flatMap((m) => {
+    const groups: DistGroup[] = per.map(({ r, details }) => {
+      const all = r.a.maneuvers.filter((x) => x.kind === kind)
+      const foiled = all.filter((x) => x.foiled).length
+      const values = details.flatMap((d) => (d && d.maneuver.kind === kind ? (m.get(d) ?? []) : []))
       return {
         key: r.id,
         label: r.name,
         color: r.color,
-        note: all.length ? `${foiled}/${all.length} in foil` : 'nessuna',
-        values: details.flatMap((d) => {
-          const v = d && d.maneuver.kind === kind ? get(d) : null
-          return v == null ? [] : [toUnit(v, unit)]
-        }),
+        // The heel only from devices that measure it.
+        note: !all.length ? 'nessuna' : !values.length && m.key === 'heel' ? 'non misurato' : `${foiled}/${all.length} in foil`,
+        values,
       }
     })
-  const vmg = groups((d) => d.meanVmg)
-  const low = groups((d) => d.maneuver.minSpeed)
-  if (!riders.some((r) => r.a.maneuvers.length)) return null
-  const what = PLURAL[kind].toLowerCase()
+    return groups.some((g) => g.values.length) ? [{ m, groups }] : []
+  })
   return (
     <div className={`${card} space-y-3 p-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="card-title">Manovre a confronto ({u})</p>
+        <p className="card-title">Manovre a confronto</p>
         <Segmented
           label="Quali manovre"
           value={kind}
@@ -229,17 +256,23 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
         />
       </div>
       <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle {what}, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
-      {vmg.some((g) => g.values.length) ? (
-        <>
-          <div>
-            <p className="px-1 text-sm font-semibold">VMG medio</p>
-            <Distribution groups={vmg} unit={u} better="max" height={210} label={`VMG medio nelle ${what}, rider per rider`} />
-          </div>
-          <div>
-            <p className="px-1 text-sm font-semibold">Velocità minima</p>
-            <Distribution groups={low} unit={u} better="max" height={210} label={`Velocità minima nelle ${what}, rider per rider`} />
-          </div>
-        </>
+      {charts.length ? (
+        <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
+          {charts.map(({ m, groups }) => (
+            <div key={m.key} className="min-w-0">
+              <p className="px-1 text-sm font-semibold">{m.title}</p>
+              <Distribution
+                groups={groups}
+                unit={m.unit}
+                digits={m.digits}
+                minSpan={m.minSpan}
+                better={m.better}
+                height={210}
+                label={`${m.title} nelle ${what}, rider per rider`}
+              />
+            </div>
+          ))}
+        </div>
       ) : (
         <p className="text-sm text-ink-2">Nessuna {KIND_NAME[kind].toLowerCase()} da confrontare.</p>
       )}
@@ -271,7 +304,7 @@ function SideAverages({ maneuvers, details, kind, unit }: { maneuvers: Maneuver[
     { label: `VMG (${u})`, value: (s) => speedsText(s.avg.entryVmg, s.avg.exitVmg, unit) },
     { label: `VMG medio (${u})`, value: (s) => fmtSpeed(s.avg.meanVmg, unit) },
   ]
-  if (details.some((d) => d.heelIn != null)) rows.push({ label: 'Inclinazione', value: (s) => angleText(s.avg.heelIn) })
+  if (details.some((d) => d.heelIn != null)) rows.push({ label: 'Sbandamento', value: (s) => angleText(s.avg.heelIn) })
 
   return (
     <div className={`${card} overflow-x-auto`}>
@@ -531,8 +564,8 @@ function Overlay({
 
           {heelLines.length > 0 && (
             <div className={`${card} space-y-2 p-3`}>
-              <p className="card-title">Inclinazione verso l’interno della curva (°)</p>
-              <TimeChart lines={heelLines} seconds={seconds} unit="°" colors={colors} onPick={onSelect} height={170} label="Inclinazione nel tempo, attorno al passaggio" />
+              <p className="card-title">Sbandamento verso l’interno della curva (°)</p>
+              <TimeChart lines={heelLines} seconds={seconds} unit="°" colors={colors} onPick={onSelect} height={170} label="Sbandamento nel tempo, attorno al passaggio" />
             </div>
           )}
 
@@ -647,7 +680,7 @@ function Readout({
           sub={fig.vmgSpan === 'turn' ? 'solo la curva' : fig.vmgSpan === 'mixed' ? 'a traverso, solo la curva' : 'dall’ingresso all’uscita'}
         />
         <StatTile label="Velocità minima" value={fmtSpeed(fig.minSpeed, unit)} unit={u} />
-        {fig.heelIn != null && <StatTile label="Inclinazione" value={`${fmtNum(fig.heelIn, 0)}°`} sub="massima verso l’interno" />}
+        {fig.heelIn != null && <StatTile label="Sbandamento" value={`${fmtNum(fig.heelIn, 0)}°`} sub="massimo verso l’interno" />}
         <StatTile
           label="Raggio"
           value={fig.radius == null ? '–' : fmtNum(fig.radius, 0)}

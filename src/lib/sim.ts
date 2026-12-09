@@ -15,6 +15,8 @@ export interface SimTurn {
   seconds?: number
   /** Lowest speed through the turn (kn): below the foil threshold it is a touchdown. */
   minKn?: number
+  /** Through the wind or through dead downwind; otherwise the way nearer to the two legs. */
+  via?: 'tack' | 'jibe'
 }
 
 export interface SimOptions {
@@ -98,7 +100,7 @@ export function simulate(o: SimOptions): SimPoint[] {
     const minKn = turn.minKn ?? Math.min(leg.kn, next.kn) * 0.75
     const from = course
     const to = courseOf(next.twa)
-    const delta = turnDelta(o.windFrom, leg.twa, next.twa, from, to)
+    const delta = turnDelta(o.windFrom, leg.twa, next.twa, from, to, turn.via)
     const steps = Math.max(1, Math.round(seconds * hz))
     for (let s = 0; s < steps; s++) {
       const f = s / steps
@@ -115,10 +117,11 @@ export function simulate(o: SimOptions): SimPoint[] {
 }
 
 /** Rotation from one leg to the next: through the wind for a tack, through downwind for a jibe. */
-function turnDelta(windFrom: number, twaA: number, twaB: number, from: number, to: number): number {
+function turnDelta(windFrom: number, twaA: number, twaB: number, from: number, to: number, via?: SimTurn['via']): number {
   const short = angDiff(from, to)
   if (Math.sign(twaA) === Math.sign(twaB)) return short
-  const pass = (Math.abs(twaA) + Math.abs(twaB)) / 2 < 90 ? windFrom : windFrom + 180
+  const tack = via ? via === 'tack' : (Math.abs(twaA) + Math.abs(twaB)) / 2 < 90
+  const pass = tack ? windFrom : windFrom + 180
   const long = short > 0 ? short - 360 : short + 360
   const contains = (d: number) => {
     const u = norm360((pass - from) * Math.sign(d))

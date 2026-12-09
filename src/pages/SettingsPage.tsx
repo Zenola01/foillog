@@ -274,7 +274,8 @@ export default function SettingsPage() {
         <p>
           Mappe © <a href="https://www.openstreetmap.org/copyright" className="underline">OpenStreetMap</a>, tiles{' '}
           <a href="https://openfreemap.org" className="underline">OpenFreeMap</a>. Vento:{' '}
-          <a href="https://open-meteo.com" className="underline">Open-Meteo</a> (CC BY 4.0). Grafici: Apache ECharts. Mappe: MapLibre.
+          <a href="https://open-meteo.com" className="underline">Open-Meteo</a> (CC BY 4.0). Località:{' '}
+          <a href="https://nominatim.org" className="underline">Nominatim</a>. Grafici: Apache ECharts. Mappe: MapLibre.
         </p>
       </section>
     </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { SATELLITE_CREDIT } from '../components/CoastThumb'
+import { LIST_CREDIT } from '../components/CoastThumb'
 import { EChart } from '../components/EChart'
 import { BestPolarsCard } from '../components/Polars'
 import { RequireAuth } from '../components/RequireAuth'
@@ -361,17 +361,20 @@ function SessionList({ rows, settings, showName }: { rows: CloudSession[]; setti
         {rows.slice(0, 50).map((r) => {
           const date = fmtShortDate(Date.parse(r.started_at))
           const own = ownTitle(r.title)
-          const heading = showName ? (r.profile?.display_name ?? 'Rider') : r.spot?.name || own || date
+          const line = (spot: string | null) => {
+            const heading = showName ? (r.profile?.display_name ?? 'Rider') : spot || own || date
+            return { heading, about: [heading !== date && date], note: heading !== own && own }
+          }
           return (
             <li key={r.id} className="press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto]">
               <Link to={`/c/${r.id}`} className="flex items-center gap-3 rounded-2xl">
-                <SessionLine s={r} windSpeed={r.wind_speed} heading={heading} about={[heading !== date && date]} note={heading !== own && own} settings={settings} />
+                <SessionLine s={r} windSpeed={r.wind_speed} spot={r.spot?.name} line={line} settings={settings} />
               </Link>
             </li>
           )
         })}
       </ul>
-      <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>
+      <p className="px-1 text-xs text-muted">{LIST_CREDIT}.</p>
     </>
   )
 }

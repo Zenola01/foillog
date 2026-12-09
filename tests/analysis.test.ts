@@ -251,6 +251,69 @@ describe('falls', () => {
     expect(a.summary.falls).toBe(1)
   })
 
+  it('tells a jibe from a tack by where the course crossed over, when the rider fell on the way out', () => {
+    // From close-hauled through dead downwind to a reach, then in the water before settling: a jibe,
+    // though both sides are closer to the wind than across it.
+    const legs: SimLeg[] = [
+      { twa: 45, seconds: 60, kn: 16 },
+      { twa: -100, seconds: 1, kn: 14 },
+      { twa: -100, seconds: 20, kn: 0.5 },
+      { twa: -100, seconds: 60, kn: 16 },
+    ]
+    const turns = { 0: { via: 'jibe' as const, seconds: 6, minKn: 13 }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 4 } }
+    const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 37, slowSeconds: 0, turns })
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.fell}`)).toEqual(['jibe S>P true'])
+    expect(a.summary.falls).toBe(1)
+  })
+
+  it('does not count a jibe as missed for a fall well after it', () => {
+    // A jibe, some wobbly seconds on the new tack (no straight leg yet), then a fall.
+    const legs: SimLeg[] = [
+      { twa: 45, seconds: 60, kn: 16 },
+      { twa: -100, seconds: 2, kn: 15 },
+      { twa: -70, seconds: 2, kn: 15 },
+      { twa: -100, seconds: 2, kn: 15 },
+      { twa: -70, seconds: 2, kn: 15 },
+      { twa: -70, seconds: 20, kn: 0.5 },
+      { twa: -70, seconds: 60, kn: 16 },
+    ]
+    const wobble = { seconds: 2, minKn: 14 }
+    const turns = { 0: { via: 'jibe' as const, seconds: 6, minKn: 13 }, 1: wobble, 2: wobble, 3: wobble, 4: { minKn: 0.5, seconds: 2 }, 5: { minKn: 0.5, seconds: 4 } }
+    const tr = simTrack({ windFrom: 270, legs, noiseM: 0.5, seed: 41, slowSeconds: 0, turns })
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.foiled}`)).toEqual(['jibe S>P true'])
+    expect(a.stops).toHaveLength(1)
+    expect(a.summary.falls).toBe(1)
+  })
+
+  it('counts a fall on a straight course as a fall, even when the rider sets off on the other tack', () => {
+    // Port broad reach, in the water, the board turned round there, then off on starboard.
+    const legs: SimLeg[] = [
+      { twa: -120, seconds: 60, kn: 18 },
+      { twa: -120, seconds: 3, kn: 2 },
+      { twa: 120, seconds: 60, kn: 18 },
+    ]
+    const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 43, slowSeconds: 0, turns: { 0: { minKn: 0, seconds: 30 }, 1: { minKn: 1, seconds: 4 } } })
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.maneuvers).toHaveLength(0)
+    expect(a.stops).toHaveLength(1)
+    expect(a.summary.falls).toBe(1)
+  })
+
+  it('leaves out a change of tack that starts off the foil', () => {
+    // Down off the foil, a slow jibe while sailing in the water, then up again.
+    const legs: SimLeg[] = [
+      { twa: -120, seconds: 60, kn: 18 },
+      { twa: -120, seconds: 20, kn: 5 },
+      { twa: 120, seconds: 60, kn: 18 },
+    ]
+    const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 47, slowSeconds: 0, turns: { 0: { minKn: 5, seconds: 6 }, 1: { minKn: 4, seconds: 8 } } })
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.maneuvers).toHaveLength(0)
+    expect(a.summary.jibes).toBe(0)
+  })
+
   it('marks a stop that does not change tack', () => {
     // Port downwind, stop, then port upwind: no tack or jibe, but a stop on the map.
     const legs: SimLeg[] = [

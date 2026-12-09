@@ -14,6 +14,7 @@ import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
 import { useFullscreen } from '../lib/fullscreen'
 import { compareBoards, type LiveRider } from '../lib/liveMetrics'
+import { usePlaces } from '../lib/places'
 import { useSettings, type Settings } from '../lib/settings'
 import type { SessionData } from '../lib/store'
 import { isCoarsePointer, useTheme } from '../lib/theme'
@@ -53,6 +54,8 @@ function Day() {
   }, [day])
 
   const groups = useMemo(() => (rows ? groupByPlace(rows) : []), [rows])
+  // Groups with no crew spot are named after the place the first session started from.
+  const places = usePlaces(groups.map((g) => (g[0].spot ? null : g[0].preview[0])))
   const chosen = useMemo(() => (groups[place] ?? []).slice(0, MAX_RIDERS), [groups, place])
   const [from] = dayRange(day)
 
@@ -89,7 +92,7 @@ function Day() {
           label="Luogo"
           value={place}
           onChange={setPlace}
-          options={groups.map((g, k) => ({ value: k, label: `${g[0].spot?.name ?? `Zona ${k + 1}`} (${g.length})` }))}
+          options={groups.map((g, k) => ({ value: k, label: `${g[0].spot?.name ?? places[k] ?? `Zona ${k + 1}`} (${g.length})` }))}
         />
       )}
       {chosen.length > 0 && <DayView key={chosen.map((r) => r.id).join()} rows={chosen} settings={settings} />}

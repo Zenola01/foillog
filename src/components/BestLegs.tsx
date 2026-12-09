@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { bestLegs, MIN_LEG_SECONDS, type BestLegs, type LegAverages } from '../lib/analysis/bestLegs'
+import { bestLegs, legPool, MIN_LEG_SECONDS, type BestLegs, type LegAverages } from '../lib/analysis/bestLegs'
 import { DOWNWIND_MIN, UPWIND_MAX, type Course } from '../lib/analysis/pointsOfSail'
 import { useSettings, type Settings } from '../lib/settings'
 import type { Leg } from '../lib/types'
 import { rankValues, type Rank } from '../lib/stats'
 import { fmtDuration, fmtSpeed, SPEED_SHORT, toUnit } from '../lib/units'
+import { Distribution } from './Distribution'
 import { btnSecondary, card, LineKey, Segmented, StatTile, zones } from './ui'
 
 const SHARES = [
@@ -211,6 +212,7 @@ export function BestLegsCompare({
         Vento dall’alto. Ogni linea va nella direzione dei bordi migliori ed è lunga quanto la loro velocità: in bolina fa più VMG il
         pallino più in alto, in poppa il più in basso.
       </p>
+      <AngleCandles riders={riders} />
       <details className="group rounded-lg border border-line">
         <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Tutti i numeri ({u})</summary>
         <div className="overflow-x-auto">
@@ -253,6 +255,35 @@ export function BestLegsCompare({
           {sharedWind && ' Eravate in acqua insieme: angoli e VMG usano lo stesso vento per tutti.'}
         </p>
       </details>
+    </div>
+  )
+}
+
+/**
+ * The angle to the wind of every leg upwind and downwind, one candle per rider: who sailed higher or
+ * deeper, and how steadily. All the legs, not only the best; no colours, since the angle alone wins nothing.
+ */
+function AngleCandles({ riders }: { riders: { id: string; name: string; color: string; legs: Leg[] }[] }) {
+  const charts = (['up', 'down'] as const).flatMap((course) => {
+    const groups = riders.map((r) => {
+      const pool = legPool(r.legs, course)
+      return { key: r.id, label: r.name, color: r.color, note: pool.length ? `${pool.length} ${legsWord(pool.length)}` : 'nessun bordo', values: pool.map((l) => Math.abs(l.twa!)) }
+    })
+    return groups.some((g) => g.values.length) ? [{ course, groups }] : []
+  })
+  if (!charts.length) return null
+  return (
+    <div className="space-y-1">
+      <p className="text-sm font-semibold">Angolo al vento di tutti i bordi</p>
+      <p className="text-xs text-ink-2">La candela va dal 25% al 75% dei bordi, la riga è la mediana. Tocca una candela per i numeri.</p>
+      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+        {charts.map(({ course, groups }) => (
+          <div key={course} className="min-w-0">
+            <p className="px-1 text-sm text-ink-2">{COURSE[course]}</p>
+            <Distribution groups={groups} unit="°" digits={0} minSpan={10} height={200} label={`Angolo al vento dei bordi di ${COURSE[course].toLowerCase()}, rider per rider`} />
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

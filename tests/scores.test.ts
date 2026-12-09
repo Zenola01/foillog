@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
 import { maneuverDetails } from '../src/lib/analysis/maneuverDetail'
-import { bestCourses, courseAdvice, lacksPerf, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
+import { bestCourses, courseAdvice, lacksPerf, PERF_VERSION, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
 import type { SimLeg } from '../src/lib/sim'
 import type { Leg, SessionPerf, SessionSummary } from '../src/lib/types'
 import { MS_TO_KN } from '../src/lib/units'
@@ -16,7 +16,7 @@ const LIGHT = kn(9)
 /** What a session holds: courses in knots and degrees, turns as the VMG through them in knots. */
 function perfOf(up: [number, number, number] | null, down: [number, number, number] | null, tack: number | null, jibe: number | null): SessionPerf {
   const course = (p: [number, number, number] | null) => p && { vmg: kn(p[0]), sog: kn(p[1]), twa: p[2], seconds: 600 }
-  return { v: 3, up: course(up), down: course(down), tack: tack == null ? null : { n: 10, vmg: kn(tack) }, jibe: jibe == null ? null : { n: 10, vmg: kn(jibe) } }
+  return { v: PERF_VERSION, up: course(up), down: course(down), tack: tack == null ? null : { n: 10, vmg: kn(tack) }, jibe: jibe == null ? null : { n: 10, vmg: kn(jibe) } }
 }
 
 /**
@@ -144,7 +144,7 @@ describe('session scores', () => {
 
   it('needs two minutes on a course and three manoeuvres of a kind', () => {
     const short: SessionPerf = {
-      v: 3,
+      v: PERF_VERSION,
       up: { ...reference.up!, seconds: 119 },
       down: { ...reference.down!, seconds: 120 },
       tack: { n: 2, vmg: kn(7) },
@@ -161,13 +161,13 @@ describe('session scores', () => {
     expect(sessionScores(null, MEDIUM)).toBeNull()
     expect(sessionScores(undefined, MEDIUM)).toBeNull()
     expect(sessionScores(perfOf(null, null, null, null), MEDIUM)).toBeNull()
-    expect(sessionScores({ ...reference, v: 2 }, MEDIUM)).toBeNull()
+    expect(sessionScores({ ...reference, v: PERF_VERSION - 1 }, MEDIUM)).toBeNull()
   })
 
   it('asks for a new analysis of what is missing or in an older form, with a wind direction only', () => {
     const lacks = (windDir: number | null, perf?: SessionPerf | null) => lacksPerf({ windDir, perf } as SessionSummary)
     expect(lacks(90)).toBe(true)
-    expect(lacks(90, { ...reference, v: 2 })).toBe(true)
+    expect(lacks(90, { ...reference, v: PERF_VERSION - 1 })).toBe(true)
     expect(lacks(90, reference)).toBe(false)
     expect(lacks(null)).toBe(false)
     expect(lacks(null, null)).toBe(false)
@@ -231,7 +231,7 @@ describe('what a session is scored on', () => {
       ...Array.from({ length: 4 }, (_, k) => ({ twa: k % 2 ? 140 : -140, seconds: 40, kn: 24 })),
     ]
     const { perf } = analyzeTrack(simTrack({ windFrom: 270, legs, noiseM: 0 }), null, { foilOnKn: 7, windOverride: 270 }).summary
-    expect(perf!.v).toBe(3)
+    expect(perf!.v).toBe(PERF_VERSION)
     expect(perf!.up!.twa).toBeCloseTo(45, 0)
     expect(perf!.up!.sog * MS_TO_KN).toBeCloseTo(18, 0)
     expect(perf!.up!.vmg * MS_TO_KN).toBeCloseTo(18 * Math.SQRT1_2, 0)

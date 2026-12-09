@@ -46,8 +46,9 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
       : estimateWind(tr, rawLegs, turns, { modelDir: opts.modelWind?.dir, instrument })
 
   const W = wind.dir
-  const maneuvers = W != null ? findManeuvers(tr, rawLegs, turns, foil, W) : []
-  const stops = findStops(tr, foil, maneuvers)
+  const found = W != null ? findManeuvers(tr, rawLegs, turns, foil, W) : null
+  const maneuvers = found?.maneuvers ?? []
+  const stops = findStops(tr, foil, maneuvers, found?.falls)
   const sail = W != null ? pointsOfSail(tr, foil, W, rawLegs, maneuvers) : null
   const legs = rawLegs.map((l) => describeLeg(tr, l, foil, W))
 

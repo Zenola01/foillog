@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BestLegsCompare } from '../components/BestLegs'
-import { CoastThumb, SATELLITE_CREDIT } from '../components/CoastThumb'
+import { CoastThumb, LIST_CREDIT } from '../components/CoastThumb'
 import { EChart } from '../components/EChart'
 import { IconX } from '../components/icons'
 import { LiveInfo } from '../components/LiveInfo'
@@ -21,6 +21,7 @@ import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { useLibrary } from '../lib/library'
 import { compareBoards, type LiveRider } from '../lib/liveMetrics'
+import { usePlaces } from '../lib/places'
 import { windText } from '../lib/polars'
 import { ownTitle } from '../lib/sessionLine'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
@@ -118,6 +119,9 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
       }))
     return [...(crew ?? []), ...local]
   }, [sessions, crew, settings, accountName])
+  // Without a crew spot, the place each started from.
+  const places = usePlaces(items.map((it) => (it.spot ? null : it.preview[0])))
+  const placeOf = new Map(items.map((it, k) => [it.id, it.spot ?? places[k]]))
   // The ones already chosen stay in sight whatever the filter.
   const days = useMemo(() => byDay(whose === 'mine' ? items.filter((it) => it.mine || sel.includes(it.id)) : items, (it) => it.start), [items, whose, sel])
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX ? s : [...s, id]))
@@ -175,7 +179,7 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{it.rider}</span>
                       <span className="block truncate text-sm text-ink-2">
-                        {[it.spot || ownTitle(it.title), fmtTime(it.start), it.windSpeed != null && `vento ${windText(it.windSpeed, unit)}`].filter(Boolean).join(' · ')}
+                        {[placeOf.get(it.id) || ownTitle(it.title), fmtTime(it.start), it.windSpeed != null && `vento ${windText(it.windSpeed, unit)}`].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                   </label>
@@ -185,7 +189,7 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
           </ul>
         </section>
       ))}
-      {days.length > 0 && <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>}
+      {days.length > 0 && <p className="px-1 text-xs text-muted">{LIST_CREDIT}.</p>}
       {sel.length > 0 && (
         <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 flex justify-center px-4 md:bottom-6">
           <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-2 pr-2 pl-4 shadow-lg">
@@ -426,7 +430,7 @@ function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; 
               <ManeuversCompare riders={maneuverRiders} unit={unit} />
             </div>
           </div>
-          <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>
+          <p className="px-1 text-xs text-muted">{LIST_CREDIT}.</p>
         </>
       )}
     </div>
@@ -435,9 +439,11 @@ function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; 
 
 /** Sessions from different days: where, when and with what wind each was sailed, to read the numbers by. */
 function SessionCards({ series, unit }: { series: Shown[]; unit: SpeedUnit }) {
+  // Without a crew spot, the place each started from.
+  const places = usePlaces(series.map((s) => (s.spot ? null : s.rec.preview[0])))
   return (
     <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-      {series.map((s) => (
+      {series.map((s, k) => (
         <li key={s.rec.id} className="min-w-0">
           <Link to={s.link} className={`${card} press block p-2`}>
             <CoastThumb points={s.rec.preview} windDir={s.a.summary.windDir} className="h-24 w-full rounded-xl" />
@@ -447,7 +453,7 @@ function SessionCards({ series, unit }: { series: Shown[]; unit: SpeedUnit }) {
             </span>
             <span className="block truncate px-0.5 text-xs text-ink-2">
               {/* The day, unless the name says it already. */}
-              {[s.spot, !s.name.includes(fmtShortDate(s.a.summary.start)) && fmtShortDate(s.a.summary.start), fmtTime(s.a.summary.start)].filter(Boolean).join(' · ')}
+              {[s.spot ?? places[k], !s.name.includes(fmtShortDate(s.a.summary.start)) && fmtShortDate(s.a.summary.start), fmtTime(s.a.summary.start)].filter(Boolean).join(' · ')}
             </span>
             <span className="block truncate px-0.5 text-xs text-ink-2">
               {s.rec.windSpeed != null ? `vento ${windText(s.rec.windSpeed, unit)}` : 'vento non inserito'}

@@ -4,7 +4,8 @@ import { prefersReducedMotion, useInView } from '../lib/motion'
 /** The same satellite pictures as the map's (Esri World Imagery); their credit goes under the list. */
 const tileUrl = (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
 
-export const SATELLITE_CREDIT = 'Immagini satellitari © Esri, Maxar, Earthstar Geographics e la comunità GIS'
+/** Under a list of sessions: the satellite pictures, and the names of the places they started from. */
+export const LIST_CREDIT = 'Immagini satellitari © Esri, Maxar, Earthstar Geographics e la comunità GIS; località © OpenStreetMap'
 
 /** The track's colour on the picture: the same in both themes, since the picture does not change. */
 const LINE = '#ff8f40'

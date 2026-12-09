@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { SATELLITE_CREDIT } from '../components/CoastThumb'
+import { LIST_CREDIT } from '../components/CoastThumb'
 import { FeedCard } from '../components/FeedCard'
 import { FileDrop } from '../components/FileDrop'
 import { IconShare, IconX, Logo } from '../components/icons'
@@ -13,6 +13,7 @@ import { byDay } from '../lib/crewStats'
 import { useLibrary, type ImportJob } from '../lib/library'
 import { lineOf } from '../lib/sessionLine'
 import { useMissingScores, useOthersPerf } from '../lib/missingScores'
+import { usePlace } from '../lib/places'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import type { SessionRecord } from '../lib/store'
 import type { SessionSummary } from '../lib/types'
@@ -150,6 +151,8 @@ export default function HomePage() {
     }
     return null
   }, [view, days])
+  // Without a crew spot, the place it started from.
+  const latestPlace = usePlace(latest && !latest.e.row?.spot ? (latest.e.row ? latest.e.row.preview[0] : latest.e.rec.preview[0]) : null)
   const canShareRec = (s: SessionRecord) => !!user && !s.demo && isMine(s)
   // The session at the head is not repeated in the list, unless it still has to be sent to the crew.
   const listed = days
@@ -212,7 +215,7 @@ export default function HomePage() {
             <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block rounded-3xl">
               <ScoreHero
                 scores={latest.scores}
-                caption={[`Ultima uscita, ${fmtShortDate(latest.e.at)}`, latest.e.row?.spot?.name].filter(Boolean).join(' · ')}
+                caption={[`Ultima uscita, ${fmtShortDate(latest.e.at)}`, latest.e.row?.spot?.name ?? latestPlace].filter(Boolean).join(' · ')}
                 track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
                 windDir={(latest.e.row ?? latest.e.rec).summary.windDir}
               />
@@ -321,7 +324,8 @@ export default function HomePage() {
                     to={`/c/${e.row.id}`}
                     s={e.row}
                     windSpeed={e.row.wind_speed}
-                    line={lineOf(e.row, e.row.spot?.name, e.row.visibility === 'private' && 'solo per te')}
+                    spot={e.row.spot?.name}
+                    about={[e.row.visibility === 'private' && 'solo per te']}
                     settings={settings}
                   />
                 ),
@@ -330,7 +334,7 @@ export default function HomePage() {
           </div>
         </section>
       ))}
-      {listed.length > 0 && <p className="px-1 text-xs text-muted">{SATELLITE_CREDIT}.</p>}
+      {listed.length > 0 && <p className="px-1 text-xs text-muted">{LIST_CREDIT}.</p>}
       {user && more && rows && (
         <button
           type="button"
@@ -381,21 +385,25 @@ function OutingCard({
   to,
   s,
   windSpeed,
-  line,
+  spot,
+  about,
   settings,
   children,
 }: {
   to: string
   s: Pick<SessionRecord, 'title' | 'preview' | 'summary'>
   windSpeed: number | null | undefined
-  line: ReturnType<typeof lineOf>
+  /** The crew's spot; without one, the place the session started from. */
+  spot: string | null | undefined
+  /** What else goes under the wind: whose it is… */
+  about: (string | false | null | undefined)[]
   settings: Settings
   children?: ReactNode
 }) {
   return (
     <li className="press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto]">
       <Link to={to} className="flex items-center gap-3 rounded-2xl">
-        <SessionLine s={s} windSpeed={windSpeed} {...line} settings={settings} />
+        <SessionLine s={s} windSpeed={windSpeed} spot={spot} line={(place) => lineOf(s, place, ...about)} settings={settings} />
       </Link>
       {children}
     </li>
@@ -419,7 +427,7 @@ function LocalCard({
   onShare: () => void
 }) {
   return (
-    <OutingCard to={`/s/${s.id}`} s={s} windSpeed={s.windSpeed} line={lineOf(s, null, showRider && s.rider, s.demo && 'esempio')} {...rest}>
+    <OutingCard to={`/s/${s.id}`} s={s} windSpeed={s.windSpeed} spot={null} about={[showRider && s.rider, s.demo && 'esempio']} {...rest}>
       {canShare && (
         <div className="mt-1 flex items-center gap-2 pl-[6.5rem]">
           <button type="button" className={`${btnGhost} -ml-3`} onClick={onShare} disabled={sharing === 'busy'}>

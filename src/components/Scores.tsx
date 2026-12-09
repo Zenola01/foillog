@@ -1,5 +1,6 @@
 import { sessionScores, type SessionScores } from '../lib/analysis/scores'
 import { useCountUp, useSeen } from '../lib/motion'
+import { usePlace } from '../lib/places'
 import { windText } from '../lib/polars'
 import type { Settings } from '../lib/settings'
 import type { SessionPerf, SessionSummary } from '../lib/types'
@@ -105,22 +106,26 @@ function Climbing({ to, run }: { to: number; run: boolean }) {
 export function SessionLine({
   s,
   windSpeed,
-  heading,
-  about = [],
-  note,
+  spot,
+  line,
   settings,
 }: {
   s: { preview: [number, number][]; summary: SessionSummary }
   windSpeed: number | null | undefined
-  /** The first line, in large print: the spot, or else the name or the time. */
-  heading: string
-  /** The line under the wind: the time, whose it is… */
-  about?: (string | false | null | undefined)[]
-  /** After those: the name the rider gave the session, when the spot heads it. */
-  note?: string | false | null
+  /** The crew's spot. Without one, the place the session started from, once the map has named it. */
+  spot: string | null | undefined
+  /**
+   * The text, from the spot or the place: the first line in large print (the spot, or else the name or
+   * the time), the line under the wind (the time, whose it is…) and after it the name the rider gave the
+   * session, when the spot heads it.
+   */
+  line: (spot: string | null) => { heading: string; about?: (string | false | null | undefined)[]; note?: string | false | null }
   settings: Settings
 }) {
   const [ref, seen] = useSeen<HTMLSpanElement>()
+  // Asked only once the card is on the screen.
+  const place = usePlace(spot ? null : s.preview[0], seen)
+  const { heading, about = [], note } = line(spot || place)
   const sum = s.summary
   const score = sessionScores(sum.perf, windSpeed)?.overall
   const rest = [...about, note].filter(Boolean).join(' · ')

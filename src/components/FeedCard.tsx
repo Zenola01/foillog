@@ -62,7 +62,7 @@ export function FeedCard({ s, userId, settings }: { s: CloudSession; userId: str
         </p>
       </div>
       <Link to={`/c/${s.id}`} className="press mt-2 flex items-center gap-3 rounded-2xl">
-        <SessionLine s={s} windSpeed={s.wind_speed} {...lineOf(s, s.spot?.name)} settings={settings} />
+        <SessionLine s={s} windSpeed={s.wind_speed} spot={s.spot?.name} line={(spot) => lineOf(s, spot)} settings={settings} />
       </Link>
       <div className="mt-2 flex items-center gap-2">
         <KudosButton s={s} userId={userId} />
