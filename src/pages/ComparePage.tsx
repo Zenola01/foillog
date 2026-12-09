@@ -318,7 +318,7 @@ function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; 
   const windByRider = wind == null ? series.flatMap((s) => (s.a.wind.dir == null ? [] : [{ dir: s.a.wind.dir, color: s.color, label: s.name }])) : undefined
   // Best legs: measured against the shared wind when there is one, so angles and VMG compare fairly.
   const legRiders = useMemo(
-    () => series.map((s) => ({ id: s.rec.id, name: s.name, color: s.color, legs: wind != null ? legsInWind(s.a.legs, wind) : s.a.legs })),
+    () => series.map((s) => ({ id: s.rec.id, name: s.name, color: s.color, legs: wind != null ? legsInWind(s.a.legs, wind) : s.a.legs, track: s.data.track })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, colors, wind],
   )

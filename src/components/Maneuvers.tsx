@@ -430,16 +430,22 @@ function Overlay({
     [current, shown, span],
   )
 
-  // Lighter or darker with the speed kept, on the same ramp as the map; the fastest ones on top.
+  // Lighter or darker with the speed kept, on the same ramp as the map; the fastest ones on top. With
+  // one manoeuvre in evidence the others step back in grey, so that it is the only one in colour.
   const foiled = shown.filter((d) => d.maneuver.foiled).map((d) => d.maneuver.minSpeed)
   const lo = foiled.length ? Math.min(...foiled) : 0
   const hi = foiled.length ? Math.max(...foiled) : 0
+  const lone = focus != null
   const drawn = useMemo<Drawn[]>(() => {
     const step = (v: number) => (hi > lo ? Math.min(4, Math.floor(((v - lo) / (hi - lo)) * 5)) : 4)
     return shown
-      .map((d) => ({ d, color: d.maneuver.foiled ? colors.speed[step(d.maneuver.minSpeed)] : colors.critical, dashed: !d.maneuver.foiled }))
+      .map((d) => ({
+        d,
+        color: lone ? colors.muted : d.maneuver.foiled ? colors.speed[step(d.maneuver.minSpeed)] : colors.critical,
+        dashed: !d.maneuver.foiled,
+      }))
       .sort((p, q) => p.d.maneuver.minSpeed - q.d.maneuver.minSpeed)
-  }, [shown, lo, hi, colors])
+  }, [shown, lo, hi, colors, lone])
 
   const seconds = useMemo(() => {
     const reach = shown.map((d) => Math.max(-d.turnStart, d.turnEnd)).sort((p, q) => p - q)
@@ -505,7 +511,7 @@ function Overlay({
           <>
             <PathsPlot drawn={drawn} focus={focus} average={average} focusColor={focusColor} colors={colors} tr={tr} unit={unit} onPick={tap} />
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
-              {foiled.length > 0 && (
+              {foiled.length > 0 && !lone && (
                 <span className="inline-flex items-center gap-1.5">
                   Velocità minima {fmtSpeed(lo, unit, 0)}
                   <span aria-hidden className="inline-flex overflow-hidden rounded-full">
@@ -518,7 +524,7 @@ function Overlay({
               )}
               {touched && (
                 <span className="inline-flex items-center gap-1.5">
-                  <span aria-hidden className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: colors.critical }} /> toccata
+                  <span aria-hidden className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: lone ? colors.muted : colors.critical }} /> toccata
                 </span>
               )}
               <span className="inline-flex items-center gap-1.5">
@@ -865,6 +871,7 @@ function PathsPlot({
               d={pathOf(d)}
               fill="none"
               stroke={color}
+              strokeOpacity={focus && hover?.d !== d ? 0.5 : 1}
               strokeWidth={hover?.d === d ? 2.5 : 1.5}
               strokeDasharray={dashed ? '5 4' : undefined}
               strokeLinejoin="round"

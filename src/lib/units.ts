@@ -21,7 +21,9 @@ const it2 = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFr
 
 export function fmtNum(v: number, digits = 1): string {
   if (!Number.isFinite(v)) return '–'
-  return (digits === 0 ? it0 : digits === 2 ? it2 : it1).format(v)
+  const s = (digits === 0 ? it0 : digits === 2 ? it2 : it1).format(v)
+  // A little below zero rounds to nothing, which has no sign: «0», never «-0».
+  return /^[-−]0([,.]0+)?$/.test(s) ? s.slice(1) : s
 }
 
 export function fmtSpeed(ms: number | null | undefined, unit: SpeedUnit, digits = 1): string {
