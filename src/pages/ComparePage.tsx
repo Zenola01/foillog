@@ -2,19 +2,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BestLegsCompare } from '../components/BestLegs'
 import { CoastThumb, LIST_CREDIT } from '../components/CoastThumb'
-import { EChart } from '../components/EChart'
 import { IconX } from '../components/icons'
 import { LiveInfo } from '../components/LiveInfo'
 import { ManeuversCompare, type ManeuverRider } from '../components/Maneuvers'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
+import { PolarChart, type PolarLine } from '../components/PolarChart'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { btnPrimary, btnSecondary, card, LineKey, Segmented } from '../components/ui'
 import { lacksOwnWind, sessionScores } from '../lib/analysis/scores'
 import { surestWind } from '../lib/analysis/wind'
 import { groupWind, windGuess } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
-import { polarOption } from '../lib/charts'
 import { asRecord, feed, getSession, loadTrack, type CloudSession } from '../lib/cloud'
 import { byDay, dayKey } from '../lib/crewStats'
 import { cloudRider, crewFor, localRider, sameWater, useWindCandidates, type CrewMe } from '../lib/crewWind'
@@ -394,25 +393,24 @@ function Comparison({ items, wind, sameTime, settings, onChange }: ComparisonPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, colors],
   )
-  const polarSessions = series.filter((s) => s.a.polar && s.a.polar.length > 0)
-  const polarOpt = useMemo(
-    () => polarOption(polarSessions.map((s) => ({ name: s.name, color: s.color, bins: s.a.polar! })), unit, colors),
+  const polarLines = useMemo<PolarLine[]>(
+    () => series.flatMap((s) => (s.a.polar?.length ? [{ name: s.name, color: s.color, bins: s.a.polar }] : [])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, colors, unit],
+    [items, colors],
   )
   const cursor = replay.touched || replay.playing ? replay.t : null
   // Boards tapped on the map: their numbers side by side, the better ones in green.
   const compareInfo = useMemo(() => compareBoards(riders, settings), [riders, settings])
 
-  const polars = polarSessions.length > 0 && (
-    <div className={`${card} p-3`}>
-      <p className="card-title">Polari a confronto</p>
-      <p className="text-xs text-ink-2">Velocità in foil ({u}) per angolo dal vento. Vento dall'alto.</p>
-      <EChart option={polarOpt} height={340} label="Diagrammi polari a confronto" />
-      <p className="flex justify-between px-2 text-xs text-ink-2">
-        <span>← mure a sinistra</span>
-        <span>mure a dritta →</span>
-      </p>
+  const polars = polarLines.length > 0 && (
+    <div className={`${card} space-y-2 p-3`}>
+      <div>
+        <p className="card-title">Polari a confronto</p>
+        <p className="text-xs text-ink-2">
+          Velocità in foil ({u}) per angolo dal vento. Tocca il grafico per i numeri{polarLines.length > 1 && ', un nome per metterlo in evidenza'}.
+        </p>
+      </div>
+      <PolarChart ranked lines={polarLines} unit={unit} label="Polari a confronto, velocità per angolo dal vento" />
     </div>
   )
 

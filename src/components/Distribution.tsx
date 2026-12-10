@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useWidth } from '../lib/motion'
 import { niceTicks, rankValues, spread, type Spread } from '../lib/stats'
 import { fmtNum } from '../lib/units'
 
@@ -43,16 +44,8 @@ export function Distribution({
   /** What the chart shows, for screen readers. */
   label: string
 }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(320)
+  const [box, w] = useWidth<HTMLDivElement>()
   const [picked, setPicked] = useState<string | null>(null)
-  useLayoutEffect(() => {
-    const el = box.current!
-    setW(el.clientWidth)
-    const ro = new ResizeObserver(() => setW(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   const fmt = (v: number) => fmtNum(v, digits)
   const stats = useMemo(() => groups.map((g) => ({ g, s: spread(g.values) })), [groups])

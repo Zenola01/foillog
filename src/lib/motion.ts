@@ -65,6 +65,21 @@ export function useCountUp(value: number, run: boolean, ms = 900): number {
   return shown
 }
 
+/** The width of an element, for what is drawn inside it: measured before it is first shown, and again whenever it changes; while it is hidden, the last one. */
+export function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
+  const ref = useRef<T>(null)
+  const [w, setW] = useState(320)
+  useLayoutEffect(() => {
+    const el = ref.current!
+    const measure = () => el.clientWidth && setW(el.clientWidth)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w]
+}
+
 /** Where the marker under the chosen one of several options goes, measured inside `box`. */
 export function useSlidingMarker(box: RefObject<HTMLElement | null>, selector: string, key: unknown): { x: number; w: number } | null {
   const [marker, setMarker] = useState<{ x: number; w: number } | null>(null)

@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   averageSeries,
   averageSpan,
@@ -11,6 +11,7 @@ import {
 } from '../lib/analysis/maneuverDetail'
 import type { WindField } from '../lib/analysis/windShift'
 import { maneuverOption, type ManeuverLine } from '../lib/charts'
+import { useWidth } from '../lib/motion'
 import type { SessionData } from '../lib/store'
 import type { ThemeColors } from '../lib/theme'
 import type { Maneuver, SessionAnalysis, Tack } from '../lib/types'
@@ -759,16 +760,8 @@ function PathsPlot({
   unit: SpeedUnit
   onPick: (k: number) => void
 }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(340)
+  const [box, w] = useWidth<HTMLDivElement>()
   const [hover, setHover] = useState<{ d: ManeuverDetail; x: number; y: number } | null>(null)
-  useLayoutEffect(() => {
-    const el = box.current!
-    setW(el.clientWidth)
-    const ro = new ResizeObserver(() => setW(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   const geo = useMemo(() => {
     // What most paths need: one very long turn must not shrink all the others.

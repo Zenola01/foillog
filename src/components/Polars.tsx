@@ -2,7 +2,6 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { Course } from '../lib/analysis/pointsOfSail'
 import { bestCourses, courseAdvice, type CourseAdvice } from '../lib/analysis/scores'
-import { polarOption } from '../lib/charts'
 import type { PastSession } from '../lib/history'
 import {
   bandName,
@@ -27,7 +26,7 @@ import {
 import type { ThemeColors } from '../lib/theme'
 import type { CoursePerf, PolarBin, SessionPerf, Tack, WindBand } from '../lib/types'
 import { fmtNum, fmtPct, fmtShortDate, fmtSpeed, MS_TO_KN, SPEED_SHORT, toUnit, type SpeedUnit } from '../lib/units'
-import { EChart } from './EChart'
+import { PolarChart, type PolarLine } from './PolarChart'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented, StatTile, zones } from './ui'
 
 const COURSE: Record<Course, string> = { up: 'Bolina', reach: 'Traverso', down: 'Poppa' }
@@ -385,12 +384,9 @@ export function BestPolarsCard({
   const band = picked ?? WIND_BANDS.reduce<PolarBand>((x, b) => (counts[b.id] > counts[x] ? b.id : x), 'medium')
   const best = useMemo(() => bestPolar(sessions, band), [sessions, band])
   const vmg = useMemo(() => bestVmg(sessions, band), [sessions, band])
-  const option = useMemo(
-    () =>
-      best.length
-        ? polarOption([{ name: 'Polare migliore', color: colors.series[0], bins: best.map((b) => ({ ...b, note: fmtShortDate(b.from.start) })) }], unit, colors)
-        : null,
-    [best, unit, colors],
+  const lines = useMemo<PolarLine[]>(
+    () => [{ name: 'Polare migliore', color: colors.series[0], bins: best.map((b) => ({ ...b, note: fmtShortDate(b.from.start) })) }],
+    [best, colors],
   )
   // The sessions the best sectors come from, the one holding most first.
   const holders = useMemo(() => {
@@ -410,20 +406,17 @@ export function BestPolarsCard({
       <div>
         <p className="card-title">Polari migliori</p>
         <p className="text-xs text-ink-2">
-          Per ogni angolo dal vento, la velocità migliore in foil (90° percentile, {u}) tra le uscite con lo stesso vento. Vento dall’alto.
+          Per ogni angolo dal vento, la velocità migliore in foil (90° percentile, {u}) tra le uscite con lo stesso vento. Tocca il grafico per i
+          numeri.
         </p>
       </div>
       <Segmented label="Intensità del vento" value={band} onChange={setPicked} options={WIND_BANDS.map((b) => ({ value: b.id, label: b.short }))} />
       <p className="text-sm">
         {bandName(band)}, {bandRange(band, unit)} {u}: {counts[band] === 0 ? 'nessuna uscita' : counts[band] === 1 ? '1 uscita' : `${counts[band]} uscite`}
       </p>
-      {option ? (
+      {best.length ? (
         <>
-          <EChart option={option} height={320} label={`Polare migliore con ${bandName(band).toLowerCase()}`} />
-          <p className="flex justify-between px-2 text-xs text-ink-2">
-            <span>← mure a sinistra</span>
-            <span>mure a dritta →</span>
-          </p>
+          <PolarChart lines={lines} unit={unit} label={`Polare migliore con ${bandName(band).toLowerCase()}, velocità per angolo dal vento`} />
           <div className={`${zones} [--cols:2] [--zone:var(--surface-2)]`}>
             <StatTile label="VMG max su 10 s, bolina" value={fmtSpeed(vmg.up?.v, unit)} unit={u} sub={vmg.up && date(vmg.up)} />
             <StatTile label="VMG max su 10 s, poppa" value={fmtSpeed(vmg.down?.v, unit)} unit={u} sub={vmg.down && date(vmg.down)} />
@@ -436,7 +429,7 @@ export function BestPolarsCard({
                 {date(h)} ({h.n})
               </span>
             ))}
-            {holders.length > 4 && ` e altre ${holders.length - 4} uscite`}. Tocca un punto per la data.
+            {holders.length > 4 && ` e altre ${holders.length - 4} uscite`}.
           </p>
         </>
       ) : (

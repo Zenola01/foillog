@@ -2,7 +2,6 @@ import { useMemo } from 'react'
 import { bestLegs, legMade, legPool } from '../lib/analysis/bestLegs'
 import { legHeel } from '../lib/analysis/heel'
 import { pointWeights } from '../lib/analysis/series'
-import { polarOption, type PolarLine } from '../lib/charts'
 import { windText } from '../lib/polars'
 import { useSettings, type Settings } from '../lib/settings'
 import type { ThemeColors } from '../lib/theme'
@@ -10,7 +9,7 @@ import type { Leg, SessionAnalysis, Tack, Track, WindBand } from '../lib/types'
 import { fmtDuration, fmtNum, fmtShortDate, fmtSpeed, SPEED_SHORT, toUnit } from '../lib/units'
 import { BestLegsCard } from './BestLegs'
 import { Distribution, type DistGroup } from './Distribution'
-import { EChart } from './EChart'
+import { PolarChart, type PolarLine } from './PolarChart'
 import { bandNote, VsBestSummary, type VsBest, type Whose } from './Polars'
 import { btnSecondary, card, StatTile, zones } from './ui'
 
@@ -50,13 +49,13 @@ export function SailTab({
   legsOnMap?: { shown: boolean; toggle: () => void }
 }) {
   const u = SPEED_SHORT[unit]
-  const option = useMemo(() => {
+  const polar = useMemo(() => {
     if (!a.polar) return null
     const lines: PolarLine[] = [{ name: 'Questa uscita', color: colors.series[0], bins: a.polar }]
     if (vs?.best.length) lines.push({ name: who.title, color: colors.ink2, bins: vs.best.map((b) => ({ ...b, note: fmtShortDate(b.from.start) })), dashed: true })
-    return polarOption(lines, unit, colors)
-  }, [a.polar, vs, who.title, unit, colors])
-  if (!a.sail || !option) {
+    return lines
+  }, [a.polar, vs, who.title, colors])
+  if (!a.sail || !polar) {
     return (
       <div className={`${card} space-y-2 p-4 text-sm`}>
         <p className="text-ink-2">Per bolina, poppa e polare serve la direzione del vento.</p>
@@ -90,7 +89,7 @@ export function SailTab({
       <div className={`${card} space-y-3 p-3`}>
         <div>
           <p className="card-title">Polare</p>
-          <p className="text-xs text-ink-2">Velocità in foil (90° percentile, {u}) per angolo dal vento. Vento dall'alto.</p>
+          <p className="text-xs text-ink-2">Velocità in foil (90° percentile, {u}) per angolo dal vento. Tocca il grafico per i numeri.</p>
         </div>
         {windSpeed != null && band && (
           <p className="text-sm">
@@ -105,13 +104,7 @@ export function SailTab({
             )}
           </p>
         )}
-        <div>
-          <EChart option={option} height={320} label="Diagramma polare della velocità rispetto al vento" />
-          <p className="flex justify-between px-2 text-xs text-ink-2">
-            <span>← mure a sinistra</span>
-            <span>mure a dritta →</span>
-          </p>
-        </div>
+        <PolarChart lines={polar} unit={unit} label="Polare, velocità per angolo dal vento" />
         <VsBestSummary vs={vs} band={band} who={who} unit={unit} perf={a.summary.perf} onEditWind={onEditWind} />
       </div>
     </div>
