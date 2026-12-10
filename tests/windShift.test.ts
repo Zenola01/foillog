@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
-import { crewWind, curveMean, curveRange, curveSpan, windAtTime, windPerPoint } from '../src/lib/analysis/windShift'
-import { crewFor, crewKey, type WindCandidate } from '../src/lib/crewWind'
+import { crewWind, curveMean, curveRange, curveSpan, groupWind, windAtTime, windGuess, windPerPoint, type WindGuess } from '../src/lib/analysis/windShift'
+import { crewFor, crewKey, sameWater, type WindCandidate } from '../src/lib/crewWind'
 import { angDiff } from '../src/lib/geo'
 import type { SimLeg } from '../src/lib/sim'
 import type { OwnWind, Track } from '../src/lib/types'
@@ -127,10 +127,61 @@ describe("the crew's wind", () => {
       { ...cand('example', 'name:Amico'), demo: true },
       cand('gio', 'name:Gio', { start: T0 + 30 * MIN, end: T0 + 80 * MIN }),
     ])
-    expect(c.ids).toEqual(['adri', 'gio'])
     expect(c.names).toEqual(['adri', 'gio'])
     expect(crewKey(c)).toContain('adri')
     expect(crewKey(null)).toBeNull()
+  })
+})
+
+describe('one wind for riders side by side', () => {
+  const guess = (dir: number | null, track: OwnWind | null = null, weight = 0.6): WindGuess => ({ dir, weight, own: track })
+  const wind = (...riders: WindGuess[]) => groupWind(riders, [], T0, T0 + 15 * MIN)
+
+  it('is the one their tracks agree on, whatever each one’s page says', () => {
+    // Set by hand by one of them, a few degrees off.
+    const w = wind(guess(101, own([90, 92, 94, 96]), 1), guess(95, own([92, 94, 96, 98])))!
+    expect(w.curve!.dir).toEqual([91, 93, 95, 97])
+    expect(w.dir).toBeCloseTo(94)
+  })
+
+  it('goes by whoever else was on the water', () => {
+    const w = groupWind([guess(90, own([90, 90])), guess(92, own([92, 92]))], [own([100, 100])], T0, T0 + 5 * MIN)!
+    expect(w.dir).toBeCloseTo(94)
+  })
+
+  it('is between their winds when the tracks say no more', () => {
+    const w = wind(guess(350), guess(10))!
+    expect(Math.abs(angDiff(w.dir, 0))).toBeLessThan(0.5)
+    expect(w.curve).toBeNull()
+    // One track only: hardly turning, then turning for good.
+    expect(wind(guess(90, own([90, 92, 94, 96])), guess(94))).toMatchObject({ dir: expect.closeTo(92), curve: null })
+    expect(wind(guess(90, own([86, 90, 94, 98])), guess(94))!.curve).toBeTruthy()
+  })
+
+  it('is none when they disagree', () => {
+    expect(wind(guess(80, own([80, 80])), guess(200, own([200, 200])))).toBeNull()
+    expect(wind(guess(null), guess(null))).toBeNull()
+  })
+
+  it('measures everybody alike', () => {
+    // Starboard 4° higher than port for one, port 4° higher for the other, who set the wind by hand.
+    const tracks = [session(60, 80, 100, 4), session(60, 80, 100, -4)]
+    const [mine, theirs] = tracks.map((tr) => analyzeTrack(tr, null, OPTS).summary)
+    const w = groupWind([windGuess(null, mine), windGuess(97, theirs)], [], T0, end(tracks[0]))!
+    const [a, b] = tracks.map((tr) => analyzeTrack(tr, null, { ...OPTS, groupWind: w }))
+    expect(a.wind.curve).toEqual(w.curve)
+    expect(b.wind.curve).toEqual(w.curve)
+    expect(b.wind.dir).toBe(a.wind.dir)
+    expect(Math.abs(angDiff(90, windAtTime(w.dir, w.curve, T0 + 30 * MIN)))).toBeLessThan(1.5)
+    for (const [x, starboard, port] of [[a, 48, 52], [b, 52, 48]] as const) {
+      expect(Math.abs(x.sail!.upwind.S!.angle - starboard)).toBeLessThan(1)
+      expect(Math.abs(x.sail!.upwind.P!.angle - port)).toBeLessThan(1)
+    }
+  })
+
+  it('is for the same water', () => {
+    expect(sameWater([[45.6, 10.6, 45.62, 10.65], [45.63, 10.6, 45.65, 10.65]])).toBe(true)
+    expect(sameWater([[45.6, 10.6, 45.62, 10.65], [45.7, 10.6, 45.72, 10.65]])).toBe(false)
   })
 })
 

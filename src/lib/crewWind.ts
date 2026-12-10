@@ -33,9 +33,8 @@ export interface CrewMe {
   summary: Where
 }
 
-/** The other riders' own winds, with their sessions' ids and their names in the same order. */
+/** The other riders' own winds, with their names in the same order. */
 export interface CrewWinds {
-  ids: string[]
   names: string[]
   winds: OwnWind[]
 }
@@ -54,9 +53,12 @@ function boxGap(a: SessionSummary['bbox'], b: SessionSummary['bbox']): number {
   return Math.hypot(dLat, dLon * Math.cos(((a[0] + a[2]) / 2) * RAD)) * 111_320
 }
 
+/** Whether all these sessions were on the same water. */
+export const sameWater = (boxes: SessionSummary['bbox'][]) => boxes.every((b) => boxGap(boxes[0], b) <= SAME_WATER_M)
+
 /** The other riders on the same water as `me` for MIN_TOGETHER_MS or more, with their own winds. */
 export function crewFor(me: CrewMe, all: WindCandidate[]): CrewWinds {
-  const out: CrewWinds = { ids: [], names: [], winds: [] }
+  const out: CrewWinds = { names: [], winds: [] }
   const seen = new Set<string>()
   for (const c of all) {
     const w = c.summary.windOwn
@@ -67,7 +69,6 @@ export function crewFor(me: CrewMe, all: WindCandidate[]): CrewWinds {
     const key = `${w.t[0]}|${w.dir.join(',')}`
     if (seen.has(key)) continue
     seen.add(key)
-    out.ids.push(c.id)
     out.names.push(c.name)
     out.winds.push(w)
   }

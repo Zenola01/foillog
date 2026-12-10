@@ -8,8 +8,8 @@ import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { RequireAuth } from '../components/RequireAuth'
 import { btnGhost, card, LineKey, Segmented } from '../components/ui'
 import { detectFoil } from '../lib/analysis/foil'
-import { sharedWind } from '../lib/analysis/wind'
-import { crewWind, curveMean, windPerPoint } from '../lib/analysis/windShift'
+import { surestWind } from '../lib/analysis/wind'
+import { groupWind, windGuess, windPerPoint } from '../lib/analysis/windShift'
 import { compareSpeedOption } from '../lib/charts'
 import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
@@ -158,21 +158,12 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
     [foils, colors],
   )
   const wind = rows.find((r) => r.model_wind && r.model_wind.label !== 'esempio')?.model_wind
-  // Everyone sailed the same water: one wind from their estimates (the weather model if none has one).
-  const ownWind = (r: CloudSession) => r.wind_override ?? r.summary.windDir
-  const shared = useMemo(() => {
-    const est = rows.map((r) => ({ dir: ownWind(r), weight: r.wind_override != null ? 1 : r.summary.windConfidence }))
-    return est.some((w) => w.dir != null) ? sharedWind(est) : (wind?.dir ?? null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Everyone sailed the same water: one wind from all of theirs (the weather model if none has one).
+  const winds = useMemo(() => {
+    const own = rows.map((r) => windGuess(r.wind_override, r.summary))
+    return wind && own.every((w) => w.dir == null) ? [{ dir: wind.dir, weight: 1 }] : own
   }, [rows, wind])
-  // And how it turned, from each one's own wind: the crew's wind (see crewWind).
-  const curve = useMemo(() => {
-    const own = rows.flatMap((r) => (r.summary.windOwn?.t.length ? [r.summary.windOwn] : []))
-    return shared != null && own.length ? (crewWind(null, own, shared)?.curve ?? null) : null
-  }, [rows, shared])
-  const dayWind = curve && shared != null ? curveMean(curve, t0, t1) : shared
-  const windByRider =
-    dayWind == null ? riders.flatMap((r) => (ownWind(r.row) == null ? [] : [{ dir: ownWind(r.row)!, color: r.color, label: r.name }])) : undefined
+  const dayWind = useMemo(() => groupWind(winds, [], t0, t1), [winds, t0, t1])
   const live = useMemo<LiveRider[]>(
     () =>
       loaded.map((r, k) => ({
@@ -181,11 +172,11 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
         color: r.color,
         track: r.data!.track,
         offset: 0,
-        wind: dayWind != null ? windPerPoint(r.data!.track.t, dayWind, curve) : ownWind(r.row),
+        wind: dayWind ? windPerPoint(r.data!.track.t, dayWind.dir, dayWind.curve) : (r.row.wind_override ?? r.row.summary.windDir),
         foil: foils[k],
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [foils, colors, dayWind, curve],
+    [foils, colors, dayWind],
   )
   const cursor = replay.touched || replay.playing ? replay.t : null
   // Boards tapped on the map: their numbers side by side, the better ones in green.
@@ -236,9 +227,9 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
                 tracks={mapTracks}
                 cursor={cursor}
                 trail={settings.trailMode}
-                windDir={dayWind}
-                windCurve={curve}
-                windByRider={windByRider}
+                windDir={dayWind?.dir ?? null}
+                windCurve={dayWind?.curve}
+                upDir={surestWind(winds)}
                 compareInfo={compareInfo}
                 overlay={loaded.length > 1 ? <LiveInfo riders={live} cursor={cursor} /> : undefined}
                 fullscreen={full}

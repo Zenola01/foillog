@@ -3,6 +3,7 @@ import type {
   AnalysisOptions,
   InstrumentWind,
   Leg,
+  OwnWind,
   PolarPoint,
   RecordKey,
   SessionAnalysis,
@@ -14,7 +15,7 @@ import type {
 } from '../types'
 import { detectFoil } from './foil'
 import { heelAnalysis } from './heel'
-import { findLegs, findManeuvers, findStops, findTurns, tackOf, type RawLeg } from './maneuvers'
+import { findLegs, findManeuvers, findStops, findTurns, tackOf, type RawLeg, type Turn } from './maneuvers'
 import { pointsOfSail, POLAR_VERSION } from './pointsOfSail'
 import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
@@ -24,24 +25,17 @@ import { crewWind, curveMean, curveRange, ownWind, shiftCurve, TURN_MIN, windPer
 
 export const DEFAULT_FOIL_KN = 7
 
-/** Everything shown for a session, recomputed whenever the wind or the foil threshold changes. */
-export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts: AnalysisOptions): SessionAnalysis {
+/** The wind of a session, and the rider's own (see ownWind): what it lends to a crew's. */
+function readWind(
+  tr: Track,
+  instrument: InstrumentWind | null,
+  foil: Uint8Array,
+  rawLegs: RawLeg[],
+  turns: Turn[],
+  opts: AnalysisOptions,
+): { wind: WindEstimate; own: OwnWind | null } {
   const n = tr.t.length
-  const seg = segmentIds(tr.gap)
-  const { foil, flights } = detectFoil(tr, opts.foilOnKn)
-
-  const five = bestNTimeWindows(tr, 10, 5, seg)
-  const records: Record<RecordKey, SpeedRecord | null> = {
-    s2: bestTimeWindow(tr, 2, seg),
-    s10: bestTimeWindow(tr, 10, seg),
-    s5x10: five ? { v: five.v, i0: five.windows[0].i0, i1: five.windows[0].i1 } : null,
-    m100: bestDistanceWindow(tr, 100, seg),
-    m500: bestDistanceWindow(tr, 500, seg),
-    nm: bestDistanceWindow(tr, 1852, seg),
-  }
-
-  const rawLegs = findLegs(tr)
-  const turns = findTurns(tr, rawLegs)
+  if (opts.groupWind) return { wind: { ...opts.groupWind, source: 'track', confidence: 1 }, own: null }
   const estimated: WindEstimate =
     opts.windOverride != null
       ? { dir: opts.windOverride, source: 'manual', confidence: 1 }
@@ -63,16 +57,30 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     if (estimated.source === 'manual') curve = shiftCurve(curve, angDiff(mean, W0))
     else dir = mean
   }
-  const wind: WindEstimate = {
-    ...estimated,
-    dir,
-    curve,
-    crew: crew?.used ?? [],
-    habit: crew?.offset != null ? 2 * crew.offset : null,
+  return { wind: { ...estimated, dir, curve, crew: crew?.used ?? [], habit: crew?.offset != null ? 2 * crew.offset : null }, own }
+}
+
+/** Everything shown for a session, recomputed whenever the wind or the foil threshold changes. */
+export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts: AnalysisOptions): SessionAnalysis {
+  const n = tr.t.length
+  const seg = segmentIds(tr.gap)
+  const { foil, flights } = detectFoil(tr, opts.foilOnKn)
+
+  const five = bestNTimeWindows(tr, 10, 5, seg)
+  const records: Record<RecordKey, SpeedRecord | null> = {
+    s2: bestTimeWindow(tr, 2, seg),
+    s10: bestTimeWindow(tr, 10, seg),
+    s5x10: five ? { v: five.v, i0: five.windows[0].i0, i1: five.windows[0].i1 } : null,
+    m100: bestDistanceWindow(tr, 100, seg),
+    m500: bestDistanceWindow(tr, 500, seg),
+    nm: bestDistanceWindow(tr, 1852, seg),
   }
 
+  const rawLegs = findLegs(tr)
+  const turns = findTurns(tr, rawLegs)
+  const { wind, own } = readWind(tr, instrument, foil, rawLegs, turns, opts)
   const W = wind.dir
-  const windAt = W != null ? windPerPoint(tr.t, W, curve) : null
+  const windAt = W != null ? windPerPoint(tr.t, W, wind.curve) : null
   const found = windAt ? findManeuvers(tr, rawLegs, turns, foil, windAt) : null
   const maneuvers = found?.maneuvers ?? []
   const stops = findStops(tr, foil, maneuvers, found?.falls)

@@ -124,8 +124,8 @@ interface Props {
   windDir?: number | null
   /** How the wind turned (on the replay's clock): the box and the arrows follow it while replaying. */
   windCurve?: WindCurve | null
-  /** Riders whose winds differ (sessions on different days): one arrow each in the box, none on the water. */
-  windByRider?: { dir: number; color: string; label: string }[]
+  /** Riders whose winds disagree (no `windDir` then): where the map is turned to all the same. */
+  upDir?: number | null
   /** Speed range (m/s) mapped onto the colour ramp. */
   speedDomain?: [number, number]
   legend?: { min: string; max: string; unit: string }
@@ -639,7 +639,7 @@ function arrange(map: MapLibreMap, boats: (Boat | null)[], bottom: number) {
 }
 
 function MapViewImpl(props: Props) {
-  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windCurve, windByRider, legend, boardInfo, compareInfo, fullscreen, className } =
+  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windCurve, legend, boardInfo, compareInfo, fullscreen, className } =
     props
   // The wind at the moment replayed, to the degree: the map itself stays turned to the session's.
   const windNow = windDir != null && windCurve && cursor != null ? Math.round(windAtTime(windDir, windCurve, cursor)) : (windDir ?? null)
@@ -655,10 +655,11 @@ function MapViewImpl(props: Props) {
   const { dark, colors } = useTheme()
   const { settings, update } = useSettings()
   const satellite = settings.basemap === 'satellite'
-  // With one wind it can come from the top, in the page as over the whole screen: the map turned to where it blows from.
-  const canTurn = windDir != null
+  // The wind can come from the top, in the page as over the whole screen: the map turned to where it blows from.
+  const upDir = windDir ?? props.upDir ?? null
+  const canTurn = upDir != null
   const windUp = settings.mapUp === 'wind'
-  const bearing = canTurn && windUp ? Math.round(windDir!) % 360 : 0
+  const bearing = upDir != null && windUp ? Math.round(upDir) % 360 : 0
   const bearingRef = useRef(bearing)
   bearingRef.current = bearing
   const toggleUp = useRef(() => {})
@@ -1225,7 +1226,7 @@ function MapViewImpl(props: Props) {
       <div ref={box} className="h-full w-full" />
       {props.overlay && <div ref={watchPanel} className="map-corner map-top pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-3.75rem)] flex-col items-start gap-1.5">{props.overlay}</div>}
       {/* What the colours and the arrows on the water mean, small along the bottom: the map is the picture. */}
-      {(windDir != null || !!windByRider?.length || legend) && (
+      {(windNow != null || legend) && (
         <div className="map-corner pointer-events-none absolute bottom-[calc(0.5rem+var(--map-inset))] left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap items-end gap-1.5 font-display text-[15px] leading-none font-semibold tabular">
           {windNow != null && (
             <div className="flex h-8 items-center gap-1.5 rounded-full bg-surface/90 pr-3 pl-1.5">
@@ -1239,27 +1240,6 @@ function MapViewImpl(props: Props) {
                 <span className="sr-only">Vento da </span>
                 {compass(windNow)} {Math.round(windNow)}°
               </span>
-            </div>
-          )}
-          {windDir == null && !!windByRider?.length && (
-            <div className="rounded-2xl bg-surface/90 px-2.5 py-2">
-              <p className="mb-1.5 text-ink-2">Vento da</p>
-              <ul className="space-y-1.5">
-                {windByRider.map((w) => (
-                  <li key={w.label} className="flex items-center gap-1.5">
-                    <svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true" className="shrink-0">
-                      <g transform={`rotate(${w.dir - bearing})`}>
-                        <path d="M0 -7 L0 5" stroke={w.color} strokeWidth="1.8" strokeLinecap="round" />
-                        <path d="M-3.2 1.8 L0 6 L3.2 1.8" fill="none" stroke={w.color} strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
-                      </g>
-                    </svg>
-                    <span className="max-w-[6rem] truncate">{w.label}</span>
-                    <span>
-                      {compass(w.dir)} {Math.round(w.dir)}°
-                    </span>
-                  </li>
-                ))}
-              </ul>
             </div>
           )}
           {legend && !tailAlone && (

@@ -1,8 +1,8 @@
 import { angDiff, circularMean, norm360 } from '../geo'
-import type { OwnWind, Track, WindCurve } from '../types'
+import type { GroupWind, OwnWind, SessionSummary, Track, WindCurve } from '../types'
 import type { RawLeg, Turn } from './maneuvers'
 import { indexAtTime, pointWeights, weightedPercentile } from './series'
-import { steadyForWind, tackAngles } from './wind'
+import { sharedWind, steadyForWind, tackAngles } from './wind'
 
 // The wind turns during a session, often by 10-20° in an hour. One direction for all of it reads as the
 // rider sailing higher on one tack at the start and on the other at the end. The balance that refines the
@@ -269,4 +269,32 @@ export function crewWind(
   })
   const mine = riders.findIndex((r) => r.k < 0)
   return { curve, offset: mine >= 0 ? level[mine] : null, used }
+}
+
+/** What a session says of the wind: where it blew from, how sure that is and how it turned. */
+export interface WindGuess {
+  dir: number | null
+  /** 0..1; set by hand, the surest. */
+  weight: number
+  own?: OwnWind | null
+}
+
+export const windGuess = (override: number | null | undefined, s: Pick<SessionSummary, 'windDir' | 'windConfidence' | 'windOwn'>): WindGuess => ({
+  dir: override ?? s.windDir,
+  weight: override != null ? 1 : s.windConfidence,
+  own: s.windOwn,
+})
+
+/**
+ * One wind for riders seen side by side from `from` to `to`, so that their numbers compare fairly:
+ * when their winds agree (see sharedWind), the crew's, from their tracks and those of the `others` on
+ * the water; between theirs when no track says more. Null when they disagree: each keeps their own.
+ */
+export function groupWind(riders: WindGuess[], others: OwnWind[], from: number, to: number): GroupWind | null {
+  const dir = sharedWind(riders)
+  if (dir == null) return null
+  const crew = crewWind(null, [...riders.flatMap((r) => (r.own ? [r.own] : [])), ...others], dir)
+  // Read from one track only, it counts as turning only past TURN_MIN, as on that session's page.
+  if (!crew || (crew.used.length < 2 && curveRange(crew.curve, from, to) < TURN_MIN)) return { dir, curve: null }
+  return { dir: curveMean(crew.curve, from, to), curve: crew.curve }
 }

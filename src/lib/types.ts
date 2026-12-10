@@ -152,6 +152,12 @@ export interface OwnWind extends WindCurve {
   sd: number[]
 }
 
+/** One wind for riders seen side by side: its mean (deg it blows FROM) and how it turned, when it did. */
+export interface GroupWind {
+  dir: number
+  curve: WindCurve | null
+}
+
 export interface ModelWind {
   /** Direction the wind blows FROM (deg), averaged over the session. */
   dir: number
@@ -326,4 +332,6 @@ export interface AnalysisOptions {
   modelWind?: ModelWind | null
   /** Other riders on the same water at the same time: their own winds, for one wind for the whole crew. */
   crewWind?: OwnWind[] | null
+  /** Riders seen side by side: the one wind worked out for all of them, used as it is. */
+  groupWind?: GroupWind | null
 }

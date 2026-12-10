@@ -11,11 +11,13 @@ import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { btnPrimary, btnSecondary, card, LineKey, Segmented } from '../components/ui'
 import { sessionScores } from '../lib/analysis/scores'
+import { surestWind } from '../lib/analysis/wind'
+import { groupWind, windGuess } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
 import { polarOption } from '../lib/charts'
 import { asRecord, feed, getSession, loadTrack, type CloudSession } from '../lib/cloud'
 import { byDay, dayKey } from '../lib/crewStats'
-import { cloudRider, crewFor, crewKey, localRider, useWindCandidates, type CrewMe } from '../lib/crewWind'
+import { cloudRider, crewFor, localRider, sameWater, useWindCandidates, type CrewMe } from '../lib/crewWind'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { useLibrary } from '../lib/library'
@@ -28,7 +30,7 @@ import { rankValues, type Rank } from '../lib/stats'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { together, type Span } from '../lib/together'
 import { useTheme } from '../lib/theme'
-import type { SessionAnalysis } from '../lib/types'
+import type { AnalysisOptions, GroupWind, SessionAnalysis } from '../lib/types'
 import { fmtDate, fmtDist, fmtDuration, fmtPct, fmtShortDate, fmtSpeed, fmtTime, SPEED_SHORT, type DistUnit, type SpeedUnit } from '../lib/units'
 
 const MAX = 4
@@ -220,10 +222,6 @@ interface Read {
 
 interface Loaded extends Read {
   a: SessionAnalysis
-  /** Its ids, on this device and in the crew. */
-  selfIds: string[]
-  /** The sessions whose winds went into its own. */
-  crewIds: string[]
 }
 
 type Shown = Loaded & { color: string; name: string }
@@ -245,12 +243,18 @@ function namesOf(items: Loaded[]): string[] {
   })
 }
 
+/** The wind a session is analysed in: the group's, or its own with the crew's. */
+type InWind = Pick<AnalysisOptions, 'groupWind' | 'crewWind'>
+
+const analyze = (x: Read, foilOnKn: number, wind?: InWind) =>
+  analyzeInWorker(x.data.track, x.data.wind, { foilOnKn, windOverride: x.rec.windOverride, modelWind: x.rec.modelWind, ...wind })
+
 function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void }) {
   const { sessions } = useLibrary()
   const { settings } = useSettings()
   const { user, profile } = useAuth()
   const [read, setRead] = useState<Read[] | null>(null)
-  const [loaded, setLoaded] = useState<Loaded[] | null>(null)
+  const [loaded, setLoaded] = useState<{ items: Loaded[]; wind: GroupWind | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const key = ids.join(',')
 
@@ -275,6 +279,10 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
         if (!rec || !data) continue
         out.push({ rec, data, row: null, link: rec.cloudId ? `/c/${rec.cloudId}` : `/s/${rec.id}`, spot: null })
       }
+      // Sailed together, the wind is read from all their tracks: here from those last analysed by an older app.
+      if (together(out.map((x) => x.rec.summary))) {
+        for (const x of out) if (x.rec.summary.windOwn === undefined) x.rec = { ...x.rec, summary: (await analyze(x, settings.foilOnKn)).summary }
+      }
       if (!alive) return
       if (out.length < 2) setError('Non trovo abbastanza uscite da confrontare: alcune potrebbero essere state eliminate.')
       else setRead(out)
@@ -286,7 +294,6 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, sessions == null])
 
-  // Each with the other riders on the same water then, as on its own page: their winds go into its own.
   const candidates = useWindCandidates(read ? read.map((x) => x.rec.summary.start) : null)
   const userId = user?.id
   const accountName = profile?.display_name
@@ -305,37 +312,55 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
       ) ?? null,
     [read, userId, settings, accountName],
   )
-  const crews = useMemo(() => (selves && candidates ? selves.map((me) => crewFor(me, candidates)) : null), [selves, candidates])
-  const crewsKey = crews ? crews.map(crewKey).join('#') : null
+  const winds = useMemo(() => {
+    if (!read || !selves || !candidates) return null
+    // On the water together: one wind for all of them, read from their tracks and those of whoever else was there.
+    const spans = read.map((x) => x.rec.summary)
+    const start = Math.max(...spans.map((s) => s.start))
+    const end = Math.min(...spans.map((s) => s.end))
+    const group =
+      together(spans) && sameWater(spans.map((s) => s.bbox))
+        ? groupWind(
+            read.map((x) => windGuess(x.rec.windOverride, x.rec.summary)),
+            crewFor({ ids: selves.flatMap((me) => me.ids), rider: '', demo: selves[0].demo, summary: { ...spans[0], start, end } }, candidates).winds,
+            start,
+            end,
+          )
+        : null
+    // Otherwise each its own, with the crew's on the water then, as on its own page.
+    return { group, each: selves.map((me): InWind => (group ? { groupWind: group } : { crewWind: crewFor(me, candidates).winds })) }
+  }, [read, selves, candidates])
+  const windsKey = winds ? JSON.stringify(winds.each) : null
   useEffect(() => {
-    if (!read || !selves || !crews || crewsKey == null) return
+    if (!read || !winds) return
     let alive = true
     ;(async () => {
-      const out: Loaded[] = []
-      for (const [k, x] of read.entries()) {
-        const a = await analyzeInWorker(x.data.track, x.data.wind, {
-          foilOnKn: settings.foilOnKn,
-          windOverride: x.rec.windOverride,
-          modelWind: x.rec.modelWind,
-          crewWind: crews[k].winds,
-        })
-        out.push({ ...x, a, selfIds: selves[k].ids, crewIds: (a.wind.crew ?? []).map((j) => crews[k].ids[j]) })
-      }
-      if (alive) setLoaded(out)
+      const items: Loaded[] = []
+      for (const [k, x] of read.entries()) items.push({ ...x, a: await analyze(x, settings.foilOnKn, winds.each[k]) })
+      if (alive) setLoaded({ items, wind: winds.group })
     })().catch((e: Error) => alive && setError(e.message))
     return () => {
       alive = false
     }
-    // The crews are read through their key: the same winds need no new analysis.
+    // The winds are read through their key: the same ones need no new analysis.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, crewsKey, settings.foilOnKn])
+  }, [read, windsKey, settings.foilOnKn])
 
   if (error) return <p className={`${card} p-4 text-sm`}>{error}</p>
   if (!loaded) return <p className="py-16 text-center text-ink-2">Preparo il confronto…</p>
-  return <Comparison items={loaded} sameTime={together(loaded.map((x) => x.a.summary))} settings={settings} onChange={onChange} />
+  return <Comparison {...loaded} sameTime={together(loaded.items.map((x) => x.a.summary))} settings={settings} onChange={onChange} />
 }
 
-function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; sameTime: boolean; settings: Settings; onChange: () => void }) {
+interface ComparisonProps {
+  items: Loaded[]
+  /** The one wind they were all analysed in, when on the water together; null when each has its own. */
+  wind: GroupWind | null
+  sameTime: boolean
+  settings: Settings
+  onChange: () => void
+}
+
+function Comparison({ items, wind, sameTime, settings, onChange }: ComparisonProps) {
   const { colors } = useTheme()
   const { update } = useSettings()
   const unit = settings.speedUnit
@@ -354,11 +379,6 @@ function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, colors],
   )
-  // Riders on the water together read the crew's wind, each other's tracks in it, so live VMG and
-  // angles compare fairly; otherwise each keeps their own, listed in the map's wind box. On different
-  // days each session has its own wind anyway.
-  const shared = sameTime && items.every((x) => items.every((y) => y === x || y.selfIds.some((id) => x.crewIds.includes(id))))
-  const windByRider = shared ? undefined : series.flatMap((s) => (s.a.wind.dir == null ? [] : [{ dir: s.a.wind.dir, color: s.color, label: s.name }]))
   const legRiders = useMemo(
     () => series.map((s) => ({ id: s.rec.id, name: s.name, color: s.color, legs: s.a.legs, track: s.data.track })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -433,9 +453,9 @@ function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; 
                   tracks={mapTracks}
                   cursor={cursor}
                   trail={settings.trailMode}
-                  windDir={shared ? items[0].a.wind.dir : null}
-                  windCurve={shared ? items[0].a.wind.curve : null}
-                  windByRider={windByRider}
+                  windDir={wind?.dir ?? null}
+                  windCurve={wind?.curve}
+                  upDir={surestWind(items.map((x) => windGuess(x.rec.windOverride, x.a.summary)))}
                   compareInfo={compareInfo}
                   overlay={<LiveInfo riders={riders} cursor={cursor} />}
                   fullscreen={full}
@@ -454,7 +474,7 @@ function Comparison({ items, sameTime, settings, onChange }: { items: Loaded[]; 
 
             <div className="mt-4 space-y-4 lg:mt-0">
               <CompareTable series={series} settings={settings} sameTime />
-              <BestLegsCompare riders={legRiders} unit={unit} sharedWind={shared} />
+              <BestLegsCompare riders={legRiders} unit={unit} sharedWind={wind != null} />
               <ManeuversCompare riders={maneuverRiders} unit={unit} />
               {polars}
             </div>

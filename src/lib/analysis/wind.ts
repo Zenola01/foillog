@@ -286,3 +286,9 @@ export function sharedWind(winds: { dir: number | null; weight: number }[], tole
   )
   return known.every((w) => Math.abs(angDiff(w.dir, mean)) <= tolerance) ? mean : null
 }
+
+/** The surest of riders' estimates, whether they agree or not. Null when none is known. */
+export function surestWind(winds: { dir: number | null; weight: number }[]): number | null {
+  const known = winds.filter((w) => w.dir != null).sort((a, b) => b.weight - a.weight)
+  return known[0]?.dir ?? null
+}

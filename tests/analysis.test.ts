@@ -4,7 +4,7 @@ import { bestLegs } from '../src/lib/analysis/bestLegs'
 import { processTrack } from '../src/lib/analysis/clean'
 import { findLegs, findTurns } from '../src/lib/analysis/maneuvers'
 import { lacksPolar, pointsOfSail, POLAR_VERSION } from '../src/lib/analysis/pointsOfSail'
-import { balanceWind, estimateWind, sharedWind } from '../src/lib/analysis/wind'
+import { balanceWind, estimateWind, sharedWind, surestWind } from '../src/lib/analysis/wind'
 import { angDiff, axialDist, bearing, haversine, norm180 } from '../src/lib/geo'
 import { TrackBuilder } from '../src/lib/parsers/trackBuilder'
 import { simulate, type SimLeg } from '../src/lib/sim'
@@ -478,6 +478,11 @@ describe('shared wind', () => {
     expect(sharedWind([{ dir: 80, weight: 1 }, { dir: 200, weight: 1 }])).toBeNull()
     expect(sharedWind([{ dir: null, weight: 1 }])).toBeNull()
     expect(sharedWind([{ dir: 82, weight: 0.6 }, { dir: null, weight: 0 }])).toBeCloseTo(82)
+  })
+
+  it('leaves the surest of them when they disagree', () => {
+    expect(surestWind([{ dir: 80, weight: 0.5 }, { dir: null, weight: 1 }, { dir: 200, weight: 0.9 }])).toBe(200)
+    expect(surestWind([{ dir: null, weight: 1 }])).toBeNull()
   })
 })
 
