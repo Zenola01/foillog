@@ -4,7 +4,7 @@ import { sessionsBetweenCached, type CloudSession } from './cloud'
 import { dayKey, dayRange } from './crewStats'
 import { RAD } from './geo'
 import { useLibrary } from './library'
-import { withOwnWind } from './missingScores'
+import { withOwnWind } from './othersNumbers'
 import { isMyName, useSettings } from './settings'
 import type { SessionRecord } from './store'
 import { MIN_TOGETHER_MS } from './together'
@@ -96,6 +96,15 @@ const crewCandidate = (r: CloudSession, userId: string | undefined): WindCandida
   name: r.profile?.display_name ?? 'Rider',
   summary: r.summary,
 })
+
+/** The winds of whoever sailed with a crew session, asked for out of sight. */
+export async function crewWindsOf(r: CloudSession, foilOnKn: number): Promise<OwnWind[]> {
+  const me: CrewMe = { ids: [r.id], rider: cloudRider(r, r.user_id), summary: r.summary }
+  const [from, to] = dayRange(dayKey(r.summary.start))
+  const met = (await sessionsBetweenCached(from, to, r.user_id)).filter((x) => sailedWith(me, crewCandidate(x, r.user_id)))
+  const rows = await Promise.all(met.map((x) => withOwnWind(x, foilOnKn)))
+  return crewFor(me, rows.map((x) => crewCandidate(x, r.user_id))).winds
+}
 
 /**
  * The sessions that could lend their wind to those of `mes`, the same days: on this device and, signed

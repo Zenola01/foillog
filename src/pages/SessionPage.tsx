@@ -18,7 +18,7 @@ import { VideoTab } from '../components/VideoTab'
 import { WindDial } from '../components/WindDial'
 import { rangeStats } from '../lib/analysis/analyze'
 import { bestLegs } from '../lib/analysis/bestLegs'
-import { averageScores, lacksPerf, scoresInBand, sessionScores } from '../lib/analysis/scores'
+import { averageScores, lacksOwnWind, scoresInBand, sessionScores } from '../lib/analysis/scores'
 import { lacksPolar } from '../lib/analysis/pointsOfSail'
 import { indexAtTime } from '../lib/analysis/series'
 import { curveSpan, TURN_MIN } from '../lib/analysis/windShift'
@@ -191,12 +191,11 @@ function LocalSession({ id }: { id: string }) {
         const changed =
           r.foilOnKn !== settings.foilOnKn ||
           s.windDir !== a.summary.windDir ||
-          s.windOwn === undefined ||
+          lacksOwnWind(s) ||
           s.jibes !== a.summary.jibes ||
           s.tacks !== a.summary.tacks ||
           s.foilTime !== a.summary.foilTime ||
           s.polar === undefined ||
-          lacksPerf(s) ||
           lacksPolar(s)
         if (changed) void updateSession(r.id, { summary: a.summary, foilOnKn: settings.foilOnKn })
       })
@@ -666,7 +665,7 @@ export function SessionView({
               <StatTile
                 label="Bolina"
                 value={`${Math.round(sum.upwindAngle)}°`}
-                sub={`VMG max ${sp(sum.bestVmgUp)} ${u}`}
+                sub={`VMG max su 10 s ${sp(sum.bestVmgUp)} ${u}`}
                 aside={<AngleMark angle={sum.upwindAngle} />}
                 onClick={() => changeTab('andature')}
               />
@@ -675,7 +674,7 @@ export function SessionView({
               <StatTile
                 label="Poppa"
                 value={`${Math.round(sum.downwindAngle)}°`}
-                sub={`VMG max ${sp(sum.bestVmgDown)} ${u}`}
+                sub={`VMG max su 10 s ${sp(sum.bestVmgDown)} ${u}`}
                 aside={<AngleMark angle={sum.downwindAngle} />}
                 onClick={() => changeTab('andature')}
               />

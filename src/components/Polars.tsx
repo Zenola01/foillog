@@ -425,8 +425,8 @@ export function BestPolarsCard({
             <span>mure a dritta →</span>
           </p>
           <div className={`${zones} [--cols:2] [--zone:var(--surface-2)]`}>
-            <StatTile label="Miglior VMG in bolina" value={fmtSpeed(vmg.up?.v, unit)} unit={u} sub={vmg.up ? date(vmg.up) : 'media su 10 s'} />
-            <StatTile label="Miglior VMG in poppa" value={fmtSpeed(vmg.down?.v, unit)} unit={u} sub={vmg.down ? date(vmg.down) : 'media su 10 s'} />
+            <StatTile label="VMG max su 10 s, bolina" value={fmtSpeed(vmg.up?.v, unit)} unit={u} sub={vmg.up && date(vmg.up)} />
+            <StatTile label="VMG max su 10 s, poppa" value={fmtSpeed(vmg.down?.v, unit)} unit={u} sub={vmg.down && date(vmg.down)} />
           </div>
           <p className="text-xs text-ink-2">
             {holders.length === 1 ? 'Tutti gli angoli vengono da un’uscita: ' : 'Gli angoli migliori vengono da: '}

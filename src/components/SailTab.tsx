@@ -72,16 +72,16 @@ export function SailTab({
     <div className="space-y-4">
       <div className={`${zones} [--cols:2]`}>
         <StatTile
-          label="Miglior VMG in bolina"
+          label="VMG max su 10 s, bolina"
           value={fmtSpeed(a.sail.bestVmgUp?.v, unit)}
           unit={u}
-          sub={vs?.vmg.up ? `${who.short}: ${fmtSpeed(vs.vmg.up.v, unit)} ${u}` : 'media su 10 s'}
+          sub={vs?.vmg.up && `${who.short}: ${fmtSpeed(vs.vmg.up.v, unit)} ${u}`}
         />
         <StatTile
-          label="Miglior VMG in poppa"
+          label="VMG max su 10 s, poppa"
           value={fmtSpeed(a.sail.bestVmgDown?.v, unit)}
           unit={u}
-          sub={vs?.vmg.down ? `${who.short}: ${fmtSpeed(vs.vmg.down.v, unit)} ${u}` : 'media su 10 s'}
+          sub={vs?.vmg.down && `${who.short}: ${fmtSpeed(vs.vmg.down.v, unit)} ${u}`}
         />
       </div>
       <BestLegsCard legs={a.stretches} unit={unit} onMap={legsOnMap} />

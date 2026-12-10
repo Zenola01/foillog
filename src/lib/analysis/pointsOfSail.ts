@@ -97,8 +97,8 @@ export function pointsOfSail(
     upwind: { S: side('up', 'S'), P: side('up', 'P') },
     reach: { S: side('reach', 'S'), P: side('reach', 'P') },
     downwind: { S: side('down', 'S'), P: side('down', 'P') },
-    bestVmgUp: bestVmg(tr, vmg, 1, legs),
-    bestVmgDown: bestVmg(tr, vmg, -1, legs),
+    bestVmgUp: bestVmg(tr, vmg, steady, 1, legs),
+    bestVmgDown: bestVmg(tr, vmg, steady, -1, legs),
   }
 
   const bins = new Map<number, [number, number][]>()
@@ -117,14 +117,17 @@ export function pointsOfSail(
   return { twa, vmg, stats, polar, steady }
 }
 
-/** Best 10 s average VMG within a leg, upwind (sign 1) or downwind (sign -1, returned as a positive number). */
-function bestVmg(tr: Track, vmg: Float32Array, sign: 1 | -1, legs: { i0: number; i1: number }[]): SpeedRecord | null {
+/** Best 10 s average VMG of a leg's steady sailing, upwind (sign 1) or downwind (sign -1, returned as a positive number). */
+function bestVmg(tr: Track, vmg: Float32Array, steady: Uint8Array, sign: 1 | -1, legs: { i0: number; i1: number }[]): SpeedRecord | null {
   const { t } = tr
   const n = t.length
   const seg = segmentIds(tr.gap)
   const integ = new Float64Array(n)
+  // How many points so far are not steady sailing: the same at both ends of a stretch that all is.
+  const off = new Int32Array(n)
   for (let i = 1; i < n; i++) {
     integ[i] = integ[i - 1] + (tr.gap[i] ? 0 : ((vmg[i - 1] + vmg[i]) / 2) * ((t[i] - t[i - 1]) / 1000))
+    off[i] = off[i - 1] + (steady[i] ? 0 : 1)
   }
   let best: SpeedRecord | null = null
   for (const l of legs) {
@@ -133,7 +136,7 @@ function bestVmg(tr: Track, vmg: Float32Array, sign: 1 | -1, legs: { i0: number;
       if (j < i) j = i
       while (j <= l.i1 && t[j] - t[i] < 10_000) j++
       if (j > l.i1) break
-      if (seg[i] !== seg[j]) continue
+      if (seg[i] !== seg[j] || !steady[i] || off[i] !== off[j]) continue
       const v = (sign * (integ[j] - integ[i])) / ((t[j] - t[i]) / 1000)
       if (v > 0 && (!best || v > best.v)) best = { v, i0: i, i1: j }
     }

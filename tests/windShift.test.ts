@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
-import { crewWind, curveMean, curveRange, curveSpan, groupWind, windAtTime, windGuess, windPerPoint, type WindGuess } from '../src/lib/analysis/windShift'
+import { crewWind, curveMean, curveSpan, groupWind, keptWind, windAtTime, windGuess, windPerPoint, type WindGuess } from '../src/lib/analysis/windShift'
 import { crewFor, crewKey, sameWater, type WindCandidate } from '../src/lib/crewWind'
 import { angDiff } from '../src/lib/geo'
 import type { SimLeg } from '../src/lib/sim'
@@ -44,7 +44,8 @@ describe('a wind that turns during the session', () => {
     const a = analyzeTrack(tr, null, OPTS)
     expect(a.wind.curve).toBeTruthy()
     for (const m of [15, 30, 45]) expect(Math.abs(angDiff(80 + m / 3, windAtTime(a.wind.dir!, a.wind.curve, T0 + m * MIN)))).toBeLessThan(2.5)
-    expect(curveRange(a.wind.curve!, tr.t[0], end(tr))).toBeGreaterThan(12)
+    const { lo, hi } = curveSpan(a.wind.curve!, tr.t[0], end(tr))
+    expect(angDiff(lo, hi)).toBeGreaterThan(14)
     // Each point is measured against the wind of its moment.
     expect(a.windAt![0]).toBeLessThan(a.windAt![a.windAt!.length - 1] - 10)
     // The headline wind is the session's mean.
@@ -53,10 +54,30 @@ describe('a wind that turns during the session', () => {
 
   it('stays one wind when it did not turn', () => {
     const a = analyzeTrack(session(45, 90, 90), null, OPTS)
+    expect(a.windAt!.every((w) => Math.abs(angDiff(90, w)) < 1)).toBe(true)
+    expect(Math.abs(angDiff(90, a.wind.dir!))).toBeLessThan(0.5)
+  })
+
+  it('is not read from going back and forth on one line', () => {
+    const legs: SimLeg[] = []
+    for (let k = 0; k < 7; k++) legs.push({ twa: 50, seconds: 60, kn: 16 }, { twa: -50, seconds: 60, kn: 16 }, { twa: -140, seconds: 60, kn: 20 }, { twa: 140, seconds: 60, kn: 20 })
+    // Not square to the wind: out it looks like sailing upwind on one tack, back like downwind on the other.
+    for (let k = 0; k < 15; k++) legs.push({ twa: 64, seconds: 60, kn: 22 }, { twa: -116, seconds: 60, kn: 22 })
+    for (const seed of [5, 7]) {
+      const a = analyzeTrack(simTrack({ windFrom: 90, legs, noiseM: 1, seed }), null, OPTS)
+      expect(a.windAt!.every((w) => Math.abs(angDiff(90, w)) < 2.5)).toBe(true)
+      expect(Math.abs(angDiff(90, a.wind.dir!))).toBeLessThan(1)
+      // Nor does the best VMG come from there.
+      expect(((a.summary.bestVmgUp ?? 0) * 3600) / 1852).toBeLessThan(11)
+    }
+  })
+
+  it('is not known with too little to go by', () => {
+    const tr = simTrack({ windFrom: 90, legs: [{ twa: 50, seconds: 60, kn: 16 }, { twa: -100, seconds: 60, kn: 20 }, { twa: 100, seconds: 60, kn: 20 }, { twa: -100, seconds: 60, kn: 20 }] })
+    const a = analyzeTrack(tr, null, { ...OPTS, windOverride: 90 })
+    expect(a.summary.windOwn).toBeNull()
     expect(a.wind.curve).toBeNull()
-    expect(a.summary.windOwn?.t.length).toBeGreaterThan(3)
-    expect(a.windAt!.every((w) => w === a.windAt![0])).toBe(true)
-    expect(Math.abs(angDiff(90, a.wind.dir!))).toBeLessThan(1)
+    expect(a.windAt!.every((w) => w === 90)).toBe(true)
   })
 
   it("tells a rider's better tack from the wind with a crew", () => {
@@ -153,9 +174,8 @@ describe('one wind for riders side by side', () => {
     const w = wind(guess(350), guess(10))!
     expect(Math.abs(angDiff(w.dir, 0))).toBeLessThan(0.5)
     expect(w.curve).toBeNull()
-    // One track only: hardly turning, then turning for good.
-    expect(wind(guess(90, own([90, 92, 94, 96])), guess(94))).toMatchObject({ dir: expect.closeTo(92), curve: null })
-    expect(wind(guess(90, own([86, 90, 94, 98])), guess(94))!.curve).toBeTruthy()
+    // One track only: the wind it was read from, turning as on its own page.
+    expect(wind(guess(90, own([90, 92, 94, 96])), guess(94))!.curve!.dir).toEqual([90, 92, 94, 96])
   })
 
   it('is none when they disagree', () => {
@@ -198,9 +218,16 @@ describe('reading a wind curve', () => {
     expect(windPerPoint([T0, T0 + 15 * MIN], 50, c)[1]).toBeCloseTo(5)
   })
 
+  it('is kept with a session, around the direction set by hand', () => {
+    const at = [T0, T0 + 10 * MIN, T0 + 20 * MIN]
+    const kept = { t: at, dir: [90, 95, 100], sd: [1, 1, 1] }
+    expect(Array.from(keptWind(at, 105, kept)!)).toEqual([100, 105, 110])
+    expect(Array.from(keptWind(at, 105, null)!)).toEqual([105, 105, 105])
+    expect(keptWind(at, null, kept)).toBeNull()
+  })
+
   it('says where it started and ended, how far it went and its mean', () => {
     expect(curveSpan(c, T0, T0 + 20 * MIN)).toEqual({ first: 350, last: 0, lo: 350, hi: 10 })
-    expect(curveRange(c, T0, T0 + 20 * MIN)).toBeCloseTo(20)
     expect(curveMean(c, T0, T0 + 20 * MIN)).toBeCloseTo(2.3, 1)
   })
 })

@@ -1,34 +1,52 @@
-import { angDiff, circularMean, norm360 } from '../geo'
+import { angDiff, circularMean, norm180, norm360, RAD } from '../geo'
 import type { GroupWind, OwnWind, SessionSummary, Track, WindCurve } from '../types'
 import type { RawLeg, Turn } from './maneuvers'
-import { indexAtTime, pointWeights, weightedPercentile } from './series'
-import { sharedWind, steadyForWind, tackAngles } from './wind'
+import { weightedPercentile } from './series'
+import { cutStretches } from './stretches'
+import { sharedWind, steadyForWind } from './wind'
 
-// The wind turns during a session, often by 10-20° in an hour. One direction for all of it reads as the
-// rider sailing higher on one tack at the start and on the other at the end. The balance that refines the
-// session's wind (balanceWind) is worked out again every five minutes, on a quarter of an hour around
-// each moment: a rider's habits do not change from one quarter of an hour to the next, the wind does.
+// Where the wind blew from is the one thing about VMG and angles that the GPS does not measure. It is
+// read from the courses, which about the wind are mirror images: those upwind on the two tacks, and
+// those downwind. And it turns during a session, often by 10-20° in an hour: one direction for all of
+// it reads as the rider sailing higher on one tack at the start and on the other at the end.
 
 /** The wind: one direction (deg it blows from) for the whole session, or one per point when it turned. */
 export type WindField = number | ArrayLike<number>
 
 export const windOf = (wind: WindField, i: number): number => (typeof wind === 'number' ? wind : wind[i])
 
-/** The stretch of the session each estimate is worked out on (ms)… */
-const WINDOW_MS = 15 * 60_000
-/** …one every this often (ms). */
+/** The wind is worked out every this often (ms). */
 export const WIND_STEP_MS = 5 * 60_000
-/** Each of the four (upwind and downwind, on each tack) needs this much steady sailing (s) in a window. */
-const WINDOW_MIN_SECONDS = 45
-/** A window this far (deg) from the session's wind says more about the window than about the wind. */
-const WINDOW_MAX_OFF = 35
-/** How uncertain a median angle is (deg² per second of sailing behind it), as measured on real tracks. */
-const ANGLE_NOISE = 1200
-/** The estimates are smoothed over about this long (ms). */
-const SMOOTH_MS = 5 * 60_000
-/** How far (deg) the wind is expected to stray from the session's: a window with little sailing stays near it. */
-const PRIOR_SD = 6
-/** On their own, a session's wind counts as turning when it moved this much (deg); less is noise. */
+/** Sailing that tells the wind: upwind and downwind, between these angles off it (deg). */
+const UPWIND = [15, 70]
+const DOWNWIND = [120, 165]
+/**
+ * The two tacks mirror each other where the rider sails for VMG, less so on a wide leg. A piece counts
+ * by its VMG, as a share of one that nine pieces in ten stay under, to this power.
+ */
+const VMG_POWER = 4
+/** How far a piece's course is from what wind and tack say (deg² per second of sailing behind it), on real tracks. */
+const ANGLE_NOISE = 2000
+/** Where each starts from before the track is looked at (deg): the wind from a guess, the angles upwind and off dead downwind from these. */
+const ANGLE_UP = 50
+const ANGLE_DOWN = 45
+/** How far (deg) a session's may be from there. */
+const SESSION_SD = 8
+/** How far (deg) each strays from the session's, and how soon (ms) it comes back: the wind slowly, the angles as the rider likes. */
+const WIND_STRAY = { sd: 8, ms: 40 * 60_000 }
+const ANGLE_STRAY = { sd: 15, ms: 15 * 60_000 }
+/** How much wider upwind, and less deep downwind, a rider may sail on one tack (deg). */
+const WORSE_TACK_SD = 4
+/**
+ * A course sailed on one tack only says nothing: back and forth on a line at a slant to the wind looks
+ * just like upwind on one tack and downwind on the other, in another wind. So a tack counts at most
+ * this many times what the other counts, around then (ms).
+ */
+const ONE_TACK_MAX = 2
+const AROUND_MS = 15 * 60_000
+/** With the wind never surer than this (deg), the track says too little of it. */
+const MAX_SD = 5
+/** During a session a wind that moved this much (deg) is said to have turned. */
 export const TURN_MIN = 8
 /** How much riders' habits move their own winds (deg): how much a crew's wind trusts each one. */
 const HABIT_SD = 2
@@ -37,98 +55,135 @@ const CREW_AGREE = 30
 
 const round1 = (x: number) => Math.round(x * 10) / 10
 
-interface Settled {
-  dir: number
-  /** Starboard minus port upwind, less the same downwind, halved (deg): the rider's better tack. */
-  habit: number | null
-  /** How uncertain `dir` is (deg²). */
-  v: number
-}
+type Matrix = Float64Array[]
+const matrix = (n: number, at: (i: number, j: number) => number = () => 0): Matrix =>
+  Array.from({ length: n }, (_, i) => Float64Array.from({ length: n }, (_, j) => at(i, j)))
 
-/**
- * The wind balanced on points i0..i1 (see balanceWind). With all four (upwind and downwind, on each
- * tack) the rider's better tack cancels out; with upwind or downwind only it does not, and the
- * session's `habit` is taken off. Null without enough sailing, or with `allFour` and not all four.
- */
-function settle(
-  tr: Track,
-  steady: Uint8Array,
-  w: Float32Array,
-  start: number,
-  i0: number,
-  i1: number,
-  habit: number | null,
-  allFour: boolean,
-): Settled | null {
-  let W = start
-  let out: Settled | null = null
-  for (let round = 0; round < 10; round++) {
-    const { med, secs } = tackAngles(tr, steady, w, W, 70, 120, i0, i1)
-    const [a, b, c, d] = med
-    const up = secs[0] >= WINDOW_MIN_SECONDS && secs[1] >= WINDOW_MIN_SECONDS
-    const down = secs[2] >= WINDOW_MIN_SECONDS && secs[3] >= WINDOW_MIN_SECONDS
-    let off: number
-    if (up && down) {
-      off = (a - b + c - d) / 4
-      out = { dir: W, habit: (a - b - (c - d)) / 2, v: (ANGLE_NOISE / 16) * secs.reduce((s, x) => s + 1 / x, 0) }
-    } else if (!allFour && up && habit != null) {
-      off = (a - b - habit) / 2
-      out = { dir: W, habit: null, v: (ANGLE_NOISE / 4) * (1 / secs[0] + 1 / secs[1]) + 1 }
-    } else if (!allFour && down && habit != null) {
-      off = (c - d + habit) / 2
-      out = { dir: W, habit: null, v: (ANGLE_NOISE / 4) * (1 / secs[2] + 1 / secs[3]) + 1 }
-    } else return null
-    W = norm360(W - off)
-    if (Math.abs(angDiff(start, W)) > WINDOW_MAX_OFF) return null
-    if (Math.abs(off) < 0.05) break
-  }
-  return out && { ...out, dir: W }
-}
-
-/**
- * The rider's wind every five minutes, from the track alone: balanced on the quarter of an hour around
- * each moment, then smoothed. `dir` is the session's wind, which each estimate starts from and which a
- * window with little sailing stays close to. Null when no window has enough sailing.
- */
-export function ownWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[], dir: number): OwnWind | null {
-  const { t } = tr
-  const n = t.length
-  if (n < 2) return null
-  const steady = steadyForWind(tr, foil, legs, turns)
-  const w = pointWeights(tr)
-  const windows: [number, number, number][] = []
-  for (let s = t[0] - WINDOW_MS / 2; s + WINDOW_MS / 2 <= t[n - 1]; s += WIND_STEP_MS) {
-    const i0 = s <= t[0] ? 0 : indexAtTime(t, s) + 1
-    const i1 = indexAtTime(t, s + WINDOW_MS)
-    windows.push([s + WINDOW_MS / 2, i0, i1])
-  }
-  // The rider's better tack, from the windows with all four: where upwind or downwind is missing it
-  // would read as wind.
-  const habits = windows.flatMap(([, i0, i1]) => {
-    const e = settle(tr, steady, w, dir, i0, i1, null, true)
-    return e?.habit != null ? [[e.habit, 1 / e.v] as [number, number]] : []
-  })
-  const habit = habits.length >= 2 ? weightedPercentile(habits, 0.5) : (settle(tr, steady, w, dir, 0, n - 1, null, true)?.habit ?? null)
-  const raw = windows.flatMap(([at, i0, i1]) => {
-    const e = settle(tr, steady, w, dir, i0, i1, habit, false)
-    return e ? [{ t: at, off: angDiff(dir, e.dir), v: e.v }] : []
-  })
-  if (!raw.length) return null
-  // Each estimate averaged with its neighbours, the more certain ones counting more.
-  const smooth = raw.map((k) => {
-    let sw = 1 / PRIOR_SD ** 2
-    let se = 0
-    for (const r of raw) {
-      const kw = Math.exp(-0.5 * ((k.t - r.t) / SMOOTH_MS) ** 2) / r.v
-      sw += kw
-      se += kw * r.off
+/** Turns a symmetric positive-definite matrix into its inverse, in place. */
+function invert(m: Matrix): Matrix {
+  const n = m.length
+  for (let k = 0; k < n; k++) {
+    const row = m[k]
+    const p = 1 / row[k]
+    row[k] = 1
+    for (let j = 0; j < n; j++) row[j] *= p
+    for (let i = 0; i < n; i++) {
+      const f = m[i][k]
+      if (i === k || f === 0) continue
+      m[i][k] = 0
+      for (let j = 0; j < n; j++) m[i][j] -= f * row[j]
     }
-    return { off: se / sw, sd: Math.sqrt(1 / sw) }
+  }
+  return m
+}
+
+/**
+ * The rider's wind every five minutes, from the track alone, starting from a guess at the session's
+ * wind (`guess`, deg). The course of a piece of steady sailing is the wind then, less the angle the
+ * rider sails at then, on the side of their tack: by least squares, the winds and the angles that fit
+ * all the pieces best. The angles may change more than the wind does, or a while of reaching back and
+ * forth would pass for a shift. And a rider may sail one tack worse than the other, wider upwind and
+ * less deep downwind, where a wind off to one side makes the tack wider upwind but deeper downwind.
+ * Null when the track says too little.
+ */
+export function ownWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[], guess: number): OwnWind | null {
+  const { t, dist } = tr
+  const start = t[0]
+  const knots = Math.max(2, Math.ceil((t[t.length - 1] - start) / WIND_STEP_MS) + 1)
+  const pieces = cutStretches(tr, legs, steadyForWind(tr, foil, legs, turns)).map(({ i0, i1, course }) => {
+    const at = ((t[i0] + t[i1]) / 2 - start) / WIND_STEP_MS
+    const k = Math.min(Math.floor(at), knots - 2)
+    const seconds = (t[i1] - t[i0]) / 1000
+    return { course, seconds, speed: (dist[i1] - dist[i0]) / seconds, k, f: at - k }
   })
+
+  // To work out: at each knot the wind (off the guess), the angle upwind and the one off dead downwind,
+  // in this order; and how much wider starboard is than port.
+  const UP = knots
+  const DOWN = 2 * knots
+  const WIDER = 3 * knots
+  const size = WIDER + 1
+  const fading = (ms: number) => (i: number, j: number) => Math.exp((-Math.abs(i - j) * WIND_STEP_MS) / ms)
+  const near = ({ sd, ms }: { sd: number; ms: number }) => {
+    const stray = fading(ms)
+    return invert(matrix(knots, (i, j) => SESSION_SD ** 2 + sd ** 2 * stray(i, j)))
+  }
+  const windPrior = near(WIND_STRAY)
+  const anglePrior = near(ANGLE_STRAY)
+  const around = matrix(knots, fading(AROUND_MS))
+  const prior = matrix(size, (i, j) => {
+    if (i === WIDER || j === WIDER) return i === j ? 1 / WORSE_TACK_SD ** 2 : 0
+    if (Math.floor(i / knots) !== Math.floor(j / knots)) return 0
+    return (i < UP ? windPrior : anglePrior)[i % knots][j % knots]
+  })
+  const usual = Array.from({ length: size }, (_, i) => (i === WIDER || i < UP ? 0 : i < DOWN ? ANGLE_UP : ANGLE_DOWN))
+  const times = (m: Matrix, x: ArrayLike<number>) => m.map((row) => row.reduce((sum, a, j) => sum + a * x[j], 0))
+  const priorSum = times(prior, usual)
+
+  let wind = new Array<number>(knots).fill(0)
+  let spread = prior
+  // Which pieces are upwind or downwind, and on which tack, depends on the wind: over and over, until it settles.
+  for (let round = 0; round < 20; round++) {
+    const sides = pieces.map((p) => {
+      const twa = norm180(guess + wind[p.k] + p.f * (wind[p.k + 1] - wind[p.k]) - p.course)
+      const a = Math.abs(twa)
+      const angle = a > UPWIND[0] && a < UPWIND[1] ? UP : a > DOWNWIND[0] && a < DOWNWIND[1] ? DOWN : null
+      return { angle, side: twa > 0 ? 1 : -1, vmg: p.speed * Math.abs(Math.cos(twa * RAD)), weight: 0 }
+    })
+    for (const angle of [UP, DOWN]) {
+      const there = pieces.map((p, n) => ({ ...p, ...sides[n], n })).filter((p) => p.angle === angle)
+      const good = weightedPercentile(there.map((p): [number, number] => [p.vmg, p.seconds]), 0.9)
+      for (const p of there) sides[p.n].weight = (p.seconds * Math.min(1, p.vmg / good) ** VMG_POWER) / ANGLE_NOISE
+      // How much each tack counts around each knot.
+      const [port, starboard] = [-1, 1].map((side) => {
+        const at = new Float64Array(knots)
+        for (const p of there) {
+          if (p.side !== side) continue
+          at[p.k] += sides[p.n].weight * (1 - p.f)
+          at[p.k + 1] += sides[p.n].weight * p.f
+        }
+        return times(around, at)
+      })
+      for (const p of there) {
+        const here = (x: number[]) => x[p.k] + p.f * (x[p.k + 1] - x[p.k])
+        const [mine, other] = p.side < 0 ? [port, starboard] : [starboard, port]
+        sides[p.n].weight *= Math.min(1, (ONE_TACK_MAX * here(other)) / here(mine))
+      }
+    }
+    const sum = prior.map((row) => row.slice())
+    const rhs = [...priorSum]
+    pieces.forEach(({ course, k, f }, n) => {
+      const { angle, side, weight } = sides[n]
+      if (angle == null || !weight) return
+      const down = angle === DOWN
+      // The course off the guess (turned about, downwind), and what it is made of.
+      const y = angDiff(guess, down ? course + 180 : course)
+      const x = down ? side : -side
+      const parts: [number, number][] = [
+        [k, 1 - f],
+        [k + 1, f],
+        [angle + k, x * (1 - f)],
+        [angle + k + 1, x * f],
+        [WIDER, down ? 0.5 : -0.5],
+      ]
+      for (const [i, a] of parts) {
+        rhs[i] += weight * a * y
+        for (const [j, b] of parts) sum[i][j] += weight * a * b
+      }
+    })
+    spread = invert(sum)
+    const fit = times(spread, rhs)
+    const moved = Math.max(...wind.map((x, k) => Math.abs(fit[k] - x)))
+    // Going back and forth between two answers: halfway.
+    wind = wind.map((x, k) => (round < 6 ? fit[k] : (x + fit[k]) / 2))
+    if (moved < 0.05) break
+  }
+  const sd = wind.map((_, k) => Math.sqrt(spread[k][k]))
+  if (Math.min(...sd) > MAX_SD) return null
   return {
-    t: raw.map((k) => Math.round(k.t)),
-    dir: smooth.map((k) => round1(norm360(dir + k.off))),
-    sd: smooth.map((k) => round1(k.sd)),
+    t: wind.map((_, k) => Math.round(start + k * WIND_STEP_MS)),
+    dir: wind.map((x) => round1(norm360(guess + x))),
+    sd: sd.map(round1),
   }
 }
 
@@ -178,12 +233,6 @@ export function curveSpan(curve: WindCurve, from: number, to: number): { first: 
   return { first, last, lo: norm360(first + lo), hi: norm360(first + hi) }
 }
 
-/** How far the wind moved along a curve between two times (deg, from its lowest to its highest). */
-export function curveRange(curve: WindCurve, from: number, to: number): number {
-  const s = curveSpan(curve, from, to)
-  return Math.abs(angDiff(s.lo, s.hi))
-}
-
 /** The mean of a curve between two times (deg). */
 export function curveMean(curve: WindCurve, from: number, to: number): number {
   const base = windAtTime(0, curve, from)
@@ -191,6 +240,12 @@ export function curveMean(curve: WindCurve, from: number, to: number): number {
   let sum = 0
   for (let k = 0; k <= steps; k++) sum += angDiff(base, windAtTime(0, curve, from + ((to - from) * k) / steps))
   return norm360(base + sum / (steps + 1))
+}
+
+/** A session's wind at each of the times `t` of its track, as its summary keeps it: turning as its own does, around `dir`. */
+export function keptWind(t: ArrayLike<number>, dir: number | null, own: OwnWind | null | undefined): Float32Array | null {
+  if (dir == null) return null
+  return windPerPoint(t, dir, own && t.length ? shiftCurve(own, angDiff(curveMean(own, t[0], t[t.length - 1]), dir)) : null)
 }
 
 export const shiftCurve = (curve: WindCurve, by: number): WindCurve => ({ t: curve.t, dir: curve.dir.map((d) => round1(norm360(d + by))) })
@@ -294,7 +349,5 @@ export function groupWind(riders: WindGuess[], others: OwnWind[], from: number, 
   const dir = sharedWind(riders)
   if (dir == null) return null
   const crew = crewWind(null, [...riders.flatMap((r) => (r.own ? [r.own] : [])), ...others], dir)
-  // Read from one track only, it counts as turning only past TURN_MIN, as on that session's page.
-  if (!crew || (crew.used.length < 2 && curveRange(crew.curve, from, to) < TURN_MIN)) return { dir, curve: null }
-  return { dir: curveMean(crew.curve, from, to), curve: crew.curve }
+  return crew ? { dir: curveMean(crew.curve, from, to), curve: crew.curve } : { dir, curve: null }
 }

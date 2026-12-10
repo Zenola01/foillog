@@ -4,7 +4,8 @@ import { bestLegs } from '../src/lib/analysis/bestLegs'
 import { processTrack } from '../src/lib/analysis/clean'
 import { findLegs, findTurns } from '../src/lib/analysis/maneuvers'
 import { lacksPolar, pointsOfSail, POLAR_VERSION } from '../src/lib/analysis/pointsOfSail'
-import { balanceWind, estimateWind, sharedWind, surestWind } from '../src/lib/analysis/wind'
+import { estimateWind, sharedWind, surestWind } from '../src/lib/analysis/wind'
+import { curveMean, ownWind } from '../src/lib/analysis/windShift'
 import { angDiff, axialDist, bearing, haversine, norm180 } from '../src/lib/geo'
 import { TrackBuilder } from '../src/lib/parsers/trackBuilder'
 import { simulate, type SimLeg } from '../src/lib/sim'
@@ -112,19 +113,33 @@ describe('wind and manoeuvres', () => {
     expect(a.maneuvers.length).toBe(6)
   })
 
-  it('refines the wind on the legs, and keeps a tack the rider sails better', () => {
+  it('reads the wind from the legs, and keeps a tack the rider sails better', () => {
     // Better on starboard: 5° higher upwind and 5° deeper downwind than on port.
     const legs: SimLeg[] = []
-    for (let k = 0; k < 4; k++) legs.push(k % 2 ? { twa: -60, seconds: 50, kn: 16 } : { twa: 50, seconds: 50, kn: 16 })
-    for (let k = 0; k < 4; k++) legs.push(k % 2 ? { twa: 145, seconds: 45, kn: 20 } : { twa: -135, seconds: 45, kn: 20 })
+    for (let k = 0; k < 12; k++) legs.push(k % 2 ? { twa: -60, seconds: 50, kn: 16 } : { twa: 50, seconds: 50, kn: 16 })
+    for (let k = 0; k < 12; k++) legs.push(k % 2 ? { twa: 145, seconds: 45, kn: 20 } : { twa: -135, seconds: 45, kn: 20 })
     const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 13 })
     const foil = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 }).foil
     const raw = findLegs(tr)
     const turns = findTurns(tr, raw)
-    for (const guess of [262, 270, 277]) expect(Math.abs(angDiff(balanceWind(tr, foil, raw, turns, guess), 270))).toBeLessThan(1.5)
-    // The better tack is still there with the refined wind.
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: balanceWind(tr, foil, raw, turns, 277) })
-    expect(a.sail!.upwind.P!.angle! - a.sail!.upwind.S!.angle!).toBeGreaterThan(7)
+    const read = (guess: number) => curveMean(ownWind(tr, foil, raw, turns, guess)!, tr.t[0], tr.t[tr.t.length - 1])
+    for (const guess of [262, 270, 277]) expect(Math.abs(angDiff(read(guess), 270))).toBeLessThan(1.5)
+    // The better tack is still there with that wind.
+    const a = analyzeTrack(tr, null, { foilOnKn: 7, modelWind: { dir: 280, speed: 7, gust: 9, hourly: [], label: 'test' } })
+    expect(Math.abs(angDiff(a.wind.dir!, 270))).toBeLessThan(1.5)
+    expect(a.sail!.upwind.P!.angle! - a.sail!.upwind.S!.angle!).toBeGreaterThan(6)
+  })
+
+  it('takes the best VMG from steady sailing only', () => {
+    const tr = simTrack({ windFrom: 0, legs: [{ twa: 50, seconds: 60, kn: 14 }, { twa: 50, seconds: 30, kn: 20 }, { twa: 50, seconds: 60, kn: 14 }], noiseM: 0, slowSeconds: 0 })
+    const legs = [{ i0: 0, i1: tr.t.length - 1 }]
+    const foil = new Uint8Array(tr.t.length).fill(1)
+    const best = (f: Uint8Array, turns: { i0: number; i1: number }[] = []) => kn(pointsOfSail(tr, f, 0, legs, turns).stats.bestVmgUp?.v)
+    const vmg = (speed: number) => speed * Math.cos((50 * Math.PI) / 180)
+    expect(best(foil)).toBeCloseTo(vmg(20), 0)
+    // The fast part through a manoeuvre, or off the foil.
+    expect(best(foil, [{ i0: 64, i1: 100 }])).toBeCloseTo(vmg(14), 0)
+    expect(best(foil.map((_, i) => (i > 58 && i < 106 ? 0 : 1)))).toBeCloseTo(vmg(14), 0)
   })
 
   it('handles back-and-forth reaching with jibes only', () => {

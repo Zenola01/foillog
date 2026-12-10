@@ -21,8 +21,8 @@ import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
 import { bestDistanceWindow, bestNTimeWindows, bestTimeWindow } from './speed'
 import { cutStretches } from './stretches'
-import { balanceWind, estimateWind } from './wind'
-import { crewWind, curveMean, curveRange, ownWind, shiftCurve, TURN_MIN, windPerPoint } from './windShift'
+import { estimateWind } from './wind'
+import { crewWind, curveMean, ownWind, shiftCurve, windPerPoint } from './windShift'
 
 export const DEFAULT_FOIL_KN = 7
 
@@ -41,21 +41,20 @@ function readWind(
     opts.windOverride != null
       ? { dir: opts.windOverride, source: 'manual', confidence: 1 }
       : estimateWind(tr, rawLegs, turns, { modelDir: opts.modelWind?.dir, instrument })
-  // Worked out from the track (or a weather model): set to the direction the legs agree on.
-  const guessed = estimated.source === 'track' || estimated.source === 'mixed' || estimated.source === 'model'
-  const W0 = estimated.dir != null && guessed ? balanceWind(tr, foil, rawLegs, turns, estimated.dir) : estimated.dir
-  // How the wind turned, from this track alone and with the crew's. An instrument measures it instead.
-  const tracked = W0 != null && estimated.source !== 'instrument'
-  const own = tracked ? ownWind(tr, foil, rawLegs, turns, W0) : null
-  const crew = tracked && opts.crewWind?.length ? crewWind(own, opts.crewWind, W0) : null
-  // With the crew, everybody sails in the crew's wind; alone, it counts as turning only past TURN_MIN.
-  let curve: WindCurve | null = crew?.curve ?? null
-  if (!curve && own && curveRange(own, tr.t[0], tr.t[n - 1]) >= TURN_MIN) curve = { t: own.t, dir: own.dir }
-  let dir = W0
-  if (curve && W0 != null) {
-    const mean = curveMean(curve, tr.t[0], tr.t[n - 1])
+  const guess = estimated.dir
+  if (guess == null || estimated.source === 'instrument') return { wind: estimated, own: null }
+  // The turns, or a weather model, get the direction only to several degrees: it is worked out on the
+  // legs, all along the session, from this track alone and with the crew's.
+  const from = tr.t[0]
+  const to = tr.t[n - 1]
+  const own = ownWind(tr, foil, rawLegs, turns, guess)
+  const crew = opts.crewWind?.length ? crewWind(own, opts.crewWind, own ? curveMean(own, from, to) : guess) : null
+  let curve: WindCurve | null = crew?.curve ?? (own && { t: own.t, dir: own.dir })
+  let dir = guess
+  if (curve) {
+    const mean = curveMean(curve, from, to)
     // A wind set by hand keeps its direction; the tracks give how it turned around it.
-    if (estimated.source === 'manual') curve = shiftCurve(curve, angDiff(mean, W0))
+    if (estimated.source === 'manual') curve = shiftCurve(curve, angDiff(mean, guess))
     else dir = mean
   }
   return { wind: { ...estimated, dir, curve, crew: crew?.used ?? [], habit: crew?.offset != null ? 2 * crew.offset : null }, own }

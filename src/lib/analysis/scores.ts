@@ -15,10 +15,10 @@ import type { WindField } from './windShift'
 // they are.
 
 /**
- * Raised when what SessionPerf holds changes: sessions with an older one get analysed again. 6: the
- * wind of each moment, when it turned during the session.
+ * Raised when what SessionPerf holds changes: sessions with an older one get analysed again. 7: the
+ * wind of each moment, read from all the sailing.
  */
-export const PERF_VERSION = 6
+export const PERF_VERSION = 7
 
 /** Legs beyond these wind angles (deg) are reaches, and neither upwind nor downwind score counts them. */
 const UPWIND_WITHIN = 60
@@ -92,6 +92,9 @@ export function sessionPerf(legs: Leg[], maneuvers: Maneuver[], tr: Track, wind:
 
 /** Whether a stored summary still has to get what the scores need, or holds it in an older form. */
 export const lacksPerf = (s: SessionSummary) => s.windDir != null && s.perf?.v !== PERF_VERSION
+
+/** Whether a stored summary still has to get its own wind (see ownWind), or holds one read the older way. */
+export const lacksOwnWind = (s: SessionSummary) => s.windOwn === undefined || lacksPerf(s)
 
 /** On each course, the average of the session with the best average VMG among `sessions` sailed in `band`. */
 export function bestCourses(

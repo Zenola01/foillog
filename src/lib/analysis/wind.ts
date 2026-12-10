@@ -1,7 +1,7 @@
 import { angDiff, axialDist, circularMean, norm180, norm360, RAD } from '../geo'
 import type { InstrumentWind, Track, WindEstimate } from '../types'
 import type { RawLeg, Turn } from './maneuvers'
-import { indexAtTime, pointWeights, weightedPercentile } from './series'
+import { indexAtTime } from './series'
 
 // Wind direction from the track alone has a 180° ambiguity: tacks and jibes both happen on the
 // wind axis (head to wind and dead downwind), so the turns reveal the axis but not which end the
@@ -197,79 +197,20 @@ export function estimateWind(
   return { dir: score >= 0 ? e : ends[1], source: 'track', confidence: 0.35 }
 }
 
-/** Each of the four (upwind and downwind, on each tack) needs this much steady sailing (s) to be compared. */
-const BALANCE_MIN_SECONDS = 60
 /** Kept out on either side of a turn (ms): heading up out of a tack still looks like a steady leg. */
-const BALANCE_AWAY_MS = 4000
-/** A correction bigger than this (deg) is not a better estimate but a sign that something else is off. */
-const BALANCE_MAX = 15
-/** Worked out with narrower and wider upwind and downwind bands, the two must agree this well (deg). */
-const BALANCE_AGREE = 3
+const AWAY_FROM_TURNS_MS = 4000
 
-/** Steady sailing on the foil, clear of the turns: what the wind is balanced on. */
+/** Steady sailing on the foil, clear of the turns: what the wind is read from (see ownWind). */
 export function steadyForWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[]): Uint8Array {
   const { t } = tr
   const n = t.length
   const steady = new Uint8Array(n)
   for (const l of legs) for (let i = l.i0; i <= l.i1; i++) if (foil[i]) steady[i] = 1
   for (const tu of turns) {
-    for (let i = tu.i0; i >= 0 && t[tu.i0] - t[i] <= BALANCE_AWAY_MS; i--) steady[i] = 0
-    for (let i = tu.i0; i < n && t[i] - t[tu.i1] <= BALANCE_AWAY_MS; i++) steady[i] = 0
+    for (let i = tu.i0; i >= 0 && t[tu.i0] - t[i] <= AWAY_FROM_TURNS_MS; i--) steady[i] = 0
+    for (let i = tu.i0; i < n && t[i] - t[tu.i1] <= AWAY_FROM_TURNS_MS; i++) steady[i] = 0
   }
   return steady
-}
-
-/**
- * Upwind on starboard, upwind on port, downwind on starboard, downwind on port, with the wind from `W`:
- * the median angle off the wind of each (deg; NaN with none) and the seconds of steady sailing behind
- * it. Upwind is below `up`, downwind beyond `down` (deg off the wind); only points i0..i1.
- */
-export function tackAngles(tr: Track, steady: Uint8Array, w: Float32Array, W: number, up: number, down: number, i0 = 0, i1 = tr.t.length - 1) {
-  const { crs } = tr
-  const groups: [number, number][][] = [[], [], [], []]
-  const secs = [0, 0, 0, 0]
-  for (let i = i0; i <= i1; i++) {
-    if (!steady[i] || !(w[i] > 0)) continue
-    const twa = norm180(W - crs[i])
-    const a = Math.abs(twa)
-    const g = a > 15 && a < up ? 0 : a > down && a < 165 ? 2 : -1
-    if (g < 0) continue
-    const k = g + (twa > 0 ? 0 : 1)
-    groups[k].push([a, w[i]])
-    secs[k] += w[i]
-  }
-  return { med: groups.map((g) => (g.length ? weightedPercentile(g, 0.5) : NaN)), secs }
-}
-
-/**
- * The wind direction refined on the legs. Off by δ, the angle to the wind reads δ wider on starboard
- * and δ closer on port, upwind and downwind alike; a rider better on one tack points higher upwind on
- * it but also sails deeper downwind, which moves the two differences in opposite directions. So a
- * quarter of the sum of the two differences (starboard minus port, upwind and downwind) is how far off
- * the direction is. The turns alone get it only to several degrees: each one is judged on the courses
- * before and after it, which are rarely mirror images.
- */
-export function balanceWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[], dir: number): number {
-  const w = pointWeights(tr)
-  const steady = steadyForWind(tr, foil, legs, turns)
-  // Upwind below `up`, downwind beyond `down` (deg off the wind).
-  const balance = (up: number, down: number): number | null => {
-    let W = dir
-    for (let round = 0; round < 8; round++) {
-      const { med, secs } = tackAngles(tr, steady, w, W, up, down)
-      if (secs.some((x) => x < BALANCE_MIN_SECONDS)) return round === 0 ? null : W
-      const [upS, upP, downS, downP] = med
-      const off = (upS - upP + downS - downP) / 4
-      W = norm360(W - off)
-      if (Math.abs(angDiff(dir, W)) > BALANCE_MAX) return null
-      if (Math.abs(off) < 0.1) break
-    }
-    return W
-  }
-  // Much reaching moves the answer with where reaching is cut off: then the legs settle nothing.
-  const narrow = balance(70, 120)
-  const wide = balance(80, 100)
-  return narrow != null && wide != null && Math.abs(angDiff(narrow, wide)) <= BALANCE_AGREE ? narrow : dir
 }
 
 /**

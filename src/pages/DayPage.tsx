@@ -9,13 +9,13 @@ import { RequireAuth } from '../components/RequireAuth'
 import { btnGhost, card, LineKey, Segmented } from '../components/ui'
 import { detectFoil } from '../lib/analysis/foil'
 import { surestWind } from '../lib/analysis/wind'
-import { groupWind, windGuess, windPerPoint } from '../lib/analysis/windShift'
+import { groupWind, keptWind, windGuess, windPerPoint } from '../lib/analysis/windShift'
 import { compareSpeedOption } from '../lib/charts'
 import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
 import { useFullscreen } from '../lib/fullscreen'
 import { compareBoards, type LiveRider } from '../lib/liveMetrics'
-import { withOwnWind } from '../lib/missingScores'
+import { withOwnWind } from '../lib/othersNumbers'
 import { usePlaces } from '../lib/places'
 import { useSettings, type Settings } from '../lib/settings'
 import type { SessionData } from '../lib/store'
@@ -181,11 +181,13 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
         color: r.color,
         track: r.data!.track,
         offset: 0,
-        wind: dayWind ? windPerPoint(r.data!.track.t, dayWind.dir, dayWind.curve) : (r.row.wind_override ?? r.row.summary.windDir),
+        wind: dayWind
+          ? windPerPoint(r.data!.track.t, dayWind.dir, dayWind.curve)
+          : keptWind(r.data!.track.t, r.row.wind_override ?? r.row.summary.windDir, withWinds.find((x) => x.id === r.row.id)?.summary.windOwn),
         foil: foils[k],
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [foils, colors, dayWind],
+    [foils, colors, dayWind, withWinds],
   )
   const cursor = replay.touched || replay.playing ? replay.t : null
   // Boards tapped on the map: their numbers side by side, the better ones in green.

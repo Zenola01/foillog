@@ -10,7 +10,7 @@ import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { btnPrimary, btnSecondary, card, LineKey, Segmented } from '../components/ui'
-import { sessionScores } from '../lib/analysis/scores'
+import { lacksOwnWind, sessionScores } from '../lib/analysis/scores'
 import { surestWind } from '../lib/analysis/wind'
 import { groupWind, windGuess } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
@@ -281,7 +281,7 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
       }
       // Sailed together, the wind is read from all their tracks: here from those last analysed by an older app.
       if (together(out.map((x) => x.rec.summary))) {
-        for (const x of out) if (x.rec.summary.windOwn === undefined) x.rec = { ...x.rec, summary: (await analyze(x, settings.foilOnKn)).summary }
+        for (const x of out) if (lacksOwnWind(x.rec.summary)) x.rec = { ...x.rec, summary: (await analyze(x, settings.foilOnKn)).summary }
       }
       if (!alive) return
       if (out.length < 2) setError('Non trovo abbastanza uscite da confrontare: alcune potrebbero essere state eliminate.')
@@ -572,8 +572,8 @@ function CompareTable({ series, settings, sameTime }: { series: Shown[]; setting
     { label: 'Strambate in foil', get: (x) => ratio(x.a.summary.jibesFoiled, x.a.summary.jibes), fmt: (v) => fmtPct(v), better: 'max' },
     { label: 'Virate in foil', get: (x) => ratio(x.a.summary.tacksFoiled, x.a.summary.tacks), fmt: (v) => fmtPct(v), better: 'max' },
     { label: 'Angolo di bolina', get: (x) => x.a.summary.upwindAngle, fmt: (v) => (v == null ? '–' : `${Math.round(v)}°`), better: 'min' },
-    { label: 'Miglior VMG bolina', get: (x) => x.a.summary.bestVmgUp, fmt: sp, better: 'max' },
-    { label: 'Miglior VMG poppa', get: (x) => x.a.summary.bestVmgDown, fmt: sp, better: 'max' },
+    { label: 'VMG max su 10 s, bolina', get: (x) => x.a.summary.bestVmgUp, fmt: sp, better: 'max' },
+    { label: 'VMG max su 10 s, poppa', get: (x) => x.a.summary.bestVmgDown, fmt: sp, better: 'max' },
     // Every take-off but the first is one after touching down or falling: fewer is better.
     { label: 'Decolli', get: (x) => x.a.summary.takeoffs, fmt: (v) => (v == null ? '–' : String(v)), better: 'min' },
   ]
