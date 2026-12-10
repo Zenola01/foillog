@@ -1,6 +1,7 @@
 import { norm180, RAD } from '../geo'
 import type { PolarBin, SailStats, SessionSummary, SideStats, SpeedRecord, Tack, Track } from '../types'
 import { movingAverage, pointWeights, segmentIds, weightedPercentile } from './series'
+import { windOf, type WindField } from './windShift'
 
 const POLAR_BIN = 5
 const POLAR_MIN_SECONDS = 5
@@ -49,7 +50,7 @@ export interface SailResult {
 export function pointsOfSail(
   tr: Track,
   foil: Uint8Array,
-  windDir: number,
+  wind: WindField,
   legs: { i0: number; i1: number }[],
   maneuvers: { i0: number; i1: number }[] = [],
 ): SailResult {
@@ -58,7 +59,7 @@ export function pointsOfSail(
   const twa = new Float32Array(n)
   const vmg = new Float32Array(n)
   for (let i = 0; i < n; i++) {
-    twa[i] = norm180(windDir - crs[i])
+    twa[i] = norm180(windOf(wind, i) - crs[i])
     vmg[i] = spd[i] * Math.cos(twa[i] * RAD)
   }
   const w = pointWeights(tr)

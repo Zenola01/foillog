@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { WindField } from '../lib/analysis/windShift'
 import { useSettings, type VideoMetric, type VideoStyle } from '../lib/settings'
 import { isCoarsePointer } from '../lib/theme'
 import type { Track } from '../lib/types'
@@ -48,12 +49,13 @@ async function saveVideo(f: File) {
 /** A video filmed during the session, with the session's numbers over it. It stays on this device. */
 export function VideoTab({
   tr,
-  windDir,
+  wind,
   visible,
   onTime,
 }: {
   tr: Track
-  windDir: number | null
+  /** The wind at each point (or one for the whole session); null when unknown. */
+  wind: WindField | null
   /** The tab is kept mounted while hidden, so the chosen video is not lost. */
   visible: boolean
   /** The moment of the track being shown, for the map. */
@@ -110,7 +112,7 @@ export function VideoTab({
       file={file}
       info={info}
       tr={tr}
-      windDir={windDir}
+      wind={wind}
       visible={visible}
       onTime={onTime}
       session={session}
@@ -176,7 +178,7 @@ function Player({
   file,
   info,
   tr,
-  windDir,
+  wind,
   visible,
   onTime,
   session,
@@ -185,7 +187,7 @@ function Player({
   file: File
   info: VideoInfo
   tr: Track
-  windDir: number | null
+  wind: WindField | null
   visible: boolean
   onTime: (ms: number) => void
   session: [number, number]
@@ -194,7 +196,7 @@ function Player({
   const { settings, update } = useSettings()
   const { speedUnit: unit, distUnit, videoMetrics: metrics, videoStyle: style } = settings
   const [styling, setStyling] = useState(false)
-  const source = useMemo<OverlaySource>(() => ({ track: tr, windDir }), [tr, windDir])
+  const source = useMemo<OverlaySource>(() => ({ track: tr, wind }), [tr, wind])
   const offered = useMemo(() => VIDEO_METRICS.filter((m) => m.available(source)), [source])
   // What was chosen on another session may not exist on this one (no heart rate, say).
   const shown = useMemo(() => metrics.filter((k) => offered.some((m) => m.key === k)), [metrics, offered])

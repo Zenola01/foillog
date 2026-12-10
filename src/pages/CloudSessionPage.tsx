@@ -24,6 +24,7 @@ import {
   type Spot,
 } from '../lib/cloud'
 import { dayKey } from '../lib/crewStats'
+import { cloudRider, crewFor, crewKey, useWindCandidates } from '../lib/crewWind'
 import { analyzeInWorker } from '../lib/engine'
 import { haversine } from '../lib/geo'
 import { pastOfRow, useHistory } from '../lib/history'
@@ -55,6 +56,8 @@ function CloudSessionLoader({ id }: { id: string }) {
   const [row, setRow] = useState<CloudSession | null | undefined>(undefined)
   const [data, setData] = useState<SessionData | null>(null)
   const [a, setA] = useState<SessionAnalysis | null>(null)
+  // Whose tracks went into the wind of the analysis shown.
+  const [crewNames, setCrewNames] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const reload = useCallback(
@@ -91,16 +94,25 @@ function CloudSessionLoader({ id }: { id: string }) {
   const others = useMemo(() => (row && history ? history.filter((h) => h.id !== row.id).map(pastOfRow) : null), [row, history])
   const windOverride = row?.wind_override ?? null
   const modelDir = row?.model_wind?.dir ?? null
+  // The other riders on the same water then: their winds go into this session's.
+  const candidates = useWindCandidates(row ? [row.summary.start] : null)
+  const crew = useMemo(
+    () => (row && candidates ? crewFor({ ids: [row.id], rider: cloudRider(row, user?.id), summary: row.summary }, candidates) : null),
+    [row, candidates, user?.id],
+  )
+  const crewK = crewKey(crew)
   useEffect(() => {
-    if (!row || !data) return
+    // The crew's sessions are waited for: the numbers then come once, with their wind.
+    if (!row || !data || !crew || crewK == null) return
     let alive = true
-    analyzeInWorker(data.track, data.wind, { foilOnKn: settings.foilOnKn, windOverride: row.wind_override, modelWind: row.model_wind })
+    analyzeInWorker(data.track, data.wind, { foilOnKn: settings.foilOnKn, windOverride: row.wind_override, modelWind: row.model_wind, crewWind: crew.winds })
       .then((res) => {
         if (!alive) return
         setA(res)
+        setCrewNames((res.wind.crew ?? []).map((k) => crew.names[k]))
         const s = row.summary
         // The owner's copy keeps the stored numbers in step with the analysis (wind, threshold).
-        if (owner && (s.windDir !== res.summary.windDir || s.jibes !== res.summary.jibes || s.foilTime !== res.summary.foilTime || s.polar === undefined || lacksPerf(s) || lacksPolar(s))) {
+        if (owner && (s.windDir !== res.summary.windDir || s.windOwn === undefined || s.jibes !== res.summary.jibes || s.foilTime !== res.summary.foilTime || s.polar === undefined || lacksPerf(s) || lacksPolar(s))) {
           void updateSession(row.id, { summary: res.summary }).catch(() => {})
         }
       })
@@ -109,7 +121,7 @@ function CloudSessionLoader({ id }: { id: string }) {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, windOverride, modelDir, settings.foilOnKn, owner])
+  }, [data, windOverride, modelDir, settings.foilOnKn, owner, crewK])
 
   if (error) {
     return (
@@ -160,6 +172,7 @@ function CloudSessionLoader({ id }: { id: string }) {
       riderEditable={false}
       others={others}
       riderIsMe={owner}
+      crewNames={crewNames}
       compareId={`c:${row.id}`}
       meta={meta}
       onUpdate={async (patch) => {

@@ -125,11 +125,31 @@ export interface Stop {
 export type WindSource = 'manual' | 'instrument' | 'track' | 'model' | 'mixed'
 
 export interface WindEstimate {
-  /** Direction the true wind blows FROM (deg), or null when unknown. */
+  /** Direction the true wind blows FROM (deg), or null when unknown: through a turning wind, its mean. */
   dir: number | null
   source: WindSource | null
   /** 0..1. Below 0.6 the app asks the rider to confirm. */
   confidence: number
+  /** How the wind turned through the session, when it did (or when worked out with the crew). */
+  curve?: WindCurve | null
+  /** Which of the crew's winds (AnalysisOptions.crewWind, by position) went into `curve`. */
+  crew?: number[]
+  /**
+   * With the crew's wind: how much higher the rider sails on starboard than on port (deg), upwind and
+   * downwind alike; negative when port is the higher. A single track cannot tell this from the wind.
+   */
+  habit?: number | null
+}
+
+/** A wind direction through time: knots (ms, deg it blows FROM) joined by straight lines, held at the ends. */
+export interface WindCurve {
+  t: number[]
+  dir: number[]
+}
+
+/** A rider's wind from their own track alone, with how uncertain each knot is (deg): what a crew's wind is made of. */
+export interface OwnWind extends WindCurve {
+  sd: number[]
 }
 
 export interface ModelWind {
@@ -246,6 +266,8 @@ export interface SessionSummary {
   windDir: number | null
   windSource: WindSource | null
   windConfidence: number
+  /** The wind from this track alone, every five minutes: other riders on the same water use it for their crew's wind. */
+  windOwn?: OwnWind | null
   modelWindSpeed: number | null
   modelGust: number | null
   upwindAngle: number | null
@@ -284,6 +306,8 @@ export interface SessionAnalysis {
   maneuvers: Maneuver[]
   stops: Stop[]
   wind: WindEstimate
+  /** The wind at each point (deg it blows FROM), when it is known: the same everywhere unless it turned. */
+  windAt: Float32Array | null
   /** Signed TWA per point, when the wind is known. */
   twa: Float32Array | null
   /** VMG per point (m/s), when the wind is known. */
@@ -297,7 +321,9 @@ export interface SessionAnalysis {
 export interface AnalysisOptions {
   /** Speed above which the rider counts as foiling (knots). */
   foilOnKn: number
-  /** Wind direction set by hand; overrides any estimate. */
+  /** Wind direction set by hand; overrides any estimate (a turning wind keeps its shape around it). */
   windOverride?: number | null
   modelWind?: ModelWind | null
+  /** Other riders on the same water at the same time: their own winds, for one wind for the whole crew. */
+  crewWind?: OwnWind[] | null
 }

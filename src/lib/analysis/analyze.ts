@@ -1,4 +1,4 @@
-import { norm180, RAD } from '../geo'
+import { angDiff, norm180, RAD } from '../geo'
 import type {
   AnalysisOptions,
   InstrumentWind,
@@ -9,6 +9,7 @@ import type {
   SessionSummary,
   SpeedRecord,
   Track,
+  WindCurve,
   WindEstimate,
 } from '../types'
 import { detectFoil } from './foil'
@@ -19,6 +20,7 @@ import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
 import { bestDistanceWindow, bestNTimeWindows, bestTimeWindow } from './speed'
 import { balanceWind, estimateWind } from './wind'
+import { crewWind, curveMean, curveRange, ownWind, shiftCurve, TURN_MIN, windPerPoint } from './windShift'
 
 export const DEFAULT_FOIL_KN = 7
 
@@ -46,15 +48,36 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
       : estimateWind(tr, rawLegs, turns, { modelDir: opts.modelWind?.dir, instrument })
   // Worked out from the track (or a weather model): set to the direction the legs agree on.
   const guessed = estimated.source === 'track' || estimated.source === 'mixed' || estimated.source === 'model'
-  const wind: WindEstimate =
-    estimated.dir != null && guessed ? { ...estimated, dir: balanceWind(tr, foil, rawLegs, turns, estimated.dir) } : estimated
+  const W0 = estimated.dir != null && guessed ? balanceWind(tr, foil, rawLegs, turns, estimated.dir) : estimated.dir
+  // How the wind turned, from this track alone and with the crew's. An instrument measures it instead.
+  const tracked = W0 != null && estimated.source !== 'instrument'
+  const own = tracked ? ownWind(tr, foil, rawLegs, turns, W0) : null
+  const crew = tracked && opts.crewWind?.length ? crewWind(own, opts.crewWind, W0) : null
+  // With the crew, everybody sails in the crew's wind; alone, it counts as turning only past TURN_MIN.
+  let curve: WindCurve | null = crew?.curve ?? null
+  if (!curve && own && curveRange(own, tr.t[0], tr.t[n - 1]) >= TURN_MIN) curve = { t: own.t, dir: own.dir }
+  let dir = W0
+  if (curve && W0 != null) {
+    const mean = curveMean(curve, tr.t[0], tr.t[n - 1])
+    // A wind set by hand keeps its direction; the tracks give how it turned around it.
+    if (estimated.source === 'manual') curve = shiftCurve(curve, angDiff(mean, W0))
+    else dir = mean
+  }
+  const wind: WindEstimate = {
+    ...estimated,
+    dir,
+    curve,
+    crew: crew?.used ?? [],
+    habit: crew?.offset != null ? 2 * crew.offset : null,
+  }
 
   const W = wind.dir
-  const found = W != null ? findManeuvers(tr, rawLegs, turns, foil, W) : null
+  const windAt = W != null ? windPerPoint(tr.t, W, curve) : null
+  const found = windAt ? findManeuvers(tr, rawLegs, turns, foil, windAt) : null
   const maneuvers = found?.maneuvers ?? []
   const stops = findStops(tr, foil, maneuvers, found?.falls)
-  const sail = W != null ? pointsOfSail(tr, foil, W, rawLegs, maneuvers) : null
-  const legs = rawLegs.map((l) => describeLeg(tr, l, foil, W))
+  const sail = windAt ? pointsOfSail(tr, foil, windAt, rawLegs, maneuvers) : null
+  const legs = rawLegs.map((l) => describeLeg(tr, l, foil, windAt))
 
   // Totals.
   let moving = 0
@@ -122,6 +145,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     windDir: W,
     windSource: wind.source,
     windConfidence: wind.confidence,
+    windOwn: own,
     modelWindSpeed: opts.modelWind?.speed ?? null,
     modelGust: opts.modelWind?.gust ?? null,
     upwindAngle: st ? angle(st.upwind.S, st.upwind.P) : null,
@@ -132,7 +156,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     maxHr: hrN ? hrMax : null,
     polar: sail ? sail.polar.map((b): PolarPoint => [b.twa, Math.round(b.speed * 100) / 100, Math.round(b.seconds)]) : null,
     polarV: POLAR_VERSION,
-    perf: W != null ? sessionPerf(legs, maneuvers, tr, W) : null,
+    perf: windAt ? sessionPerf(legs, maneuvers, tr, windAt) : null,
     center: [sLat / n, sLon / n],
     bbox: [minLat, minLon, maxLat, maxLon],
     points: n,
@@ -148,6 +172,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     maneuvers,
     stops,
     wind,
+    windAt,
     twa: sail?.twa ?? null,
     vmg: sail?.vmg ?? null,
     sail: st ?? null,
@@ -156,7 +181,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
   }
 }
 
-function describeLeg(tr: Track, l: RawLeg, foil: Uint8Array, W: number | null): Leg {
+function describeLeg(tr: Track, l: RawLeg, foil: Uint8Array, wind: Float32Array | null): Leg {
   const duration = (tr.t[l.i1] - tr.t[l.i0]) / 1000
   const distance = tr.dist[l.i1] - tr.dist[l.i0]
   let maxSpeed = 0
@@ -166,6 +191,8 @@ function describeLeg(tr: Track, l: RawLeg, foil: Uint8Array, W: number | null): 
     if (foil[i]) onFoil++
   }
   const avgSpeed = duration > 0 ? distance / duration : 0
+  // The wind halfway along the leg: it turns far slower than a leg lasts.
+  const W = wind ? wind[(l.i0 + l.i1) >> 1] : null
   const twa = W != null ? norm180(W - l.course) : null
   return {
     i0: l.i0,

@@ -4,6 +4,7 @@ import type { CoursePerf, Leg, Maneuver, SessionPerf, SessionSummary, Track, Tur
 import { MS_TO_KN } from '../units'
 import { bestLegs } from './bestLegs'
 import { maneuverDetails } from './maneuverDetail'
+import type { WindField } from './windShift'
 
 // Scores from 1 to 100 for each part of a session, against what the wind allowed. As in a race, VMG
 // counts above all. Upwind and downwind look at the average of all the legs really sailed that way:
@@ -13,8 +14,11 @@ import { maneuverDetails } from './maneuverDetail'
 // of a top value; the score is the square root of that share, so that points get dearer the higher
 // they are.
 
-/** Raised when what SessionPerf holds changes: sessions with an older one get analysed again. */
-export const PERF_VERSION = 5
+/**
+ * Raised when what SessionPerf holds changes: sessions with an older one get analysed again. 6: the
+ * wind of each moment, when it turned during the session.
+ */
+export const PERF_VERSION = 6
 
 /** Legs beyond these wind angles (deg) are reaches, and neither upwind nor downwind score counts them. */
 const UPWIND_WITHIN = 60
@@ -74,9 +78,9 @@ function turnPerf(maneuvers: Maneuver[], vmgs: (number | null)[], kind: Maneuver
   return n ? { n, vmg: stored(sum / n) } : null
 }
 
-/** `windDir`: the direction the wind blows from, which the VMG through the turns is measured against. */
-export function sessionPerf(legs: Leg[], maneuvers: Maneuver[], tr: Track, windDir: number): SessionPerf {
-  const vmgs = maneuverDetails(tr, maneuvers, windDir).map((d) => d?.meanVmg ?? null)
+/** `wind`: the direction the wind blows from (one, or one per point), which the VMG through the turns is measured against. */
+export function sessionPerf(legs: Leg[], maneuvers: Maneuver[], tr: Track, wind: WindField): SessionPerf {
+  const vmgs = maneuverDetails(tr, maneuvers, wind).map((d) => d?.meanVmg ?? null)
   return {
     v: PERF_VERSION,
     up: coursePerf(legs, 'up'),

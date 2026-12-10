@@ -1,6 +1,4 @@
-import { norm180, RAD } from '../geo'
 import type { Leg, Tack } from '../types'
-import { tackOf } from './maneuvers'
 import { courseOf, type Course } from './pointsOfSail'
 
 // "Top 20% of the upwind legs": the legs sailed upwind (or downwind), ranked by the VMG each one
@@ -75,12 +73,4 @@ export function bestLegs(legs: Leg[], course: Course, share: number): BestLegs |
       P: averages(chosen.filter((l) => l.tack === 'P'), course),
     },
   }
-}
-
-/** The legs measured against another wind direction: riders compared on one shared wind. */
-export function legsInWind(legs: Leg[], windDir: number): Leg[] {
-  return legs.map((l) => {
-    const twa = norm180(windDir - l.course)
-    return { ...l, twa, vmg: l.avgSpeed * Math.cos(twa * RAD), tack: tackOf(windDir, l.course) }
-  })
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { sessionsBetween, type CloudSession } from '../lib/cloud'
+import { sessionsBetweenCached, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange } from '../lib/crewStats'
 import { useLibrary } from '../lib/library'
 import { sharedTime, together, type Span } from '../lib/together'
@@ -28,7 +28,7 @@ export function TogetherBanner({ id, start, end }: { id: string; start: number; 
     }
     let alive = true
     const [from, to] = dayRange(dayKey(start))
-    sessionsBetween(from, to)
+    sessionsBetweenCached(from, to, userId)
       .then((rows) => alive && setCrew(rows))
       .catch(() => {})
     return () => {

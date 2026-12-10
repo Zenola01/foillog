@@ -21,10 +21,12 @@ import { bestLegs } from '../lib/analysis/bestLegs'
 import { averageScores, lacksPerf, scoresInBand, sessionScores } from '../lib/analysis/scores'
 import { lacksPolar } from '../lib/analysis/pointsOfSail'
 import { indexAtTime } from '../lib/analysis/series'
+import { curveSpan, TURN_MIN } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
+import { crewFor, crewKey, localRider, useWindCandidates } from '../lib/crewWind'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
-import { norm360 } from '../lib/geo'
+import { angDiff, norm360 } from '../lib/geo'
 import { pastOfRecord, pastOfRow, useHistory, type PastSession } from '../lib/history'
 import { useLibrary } from '../lib/library'
 import { boardRows, type LiveRider } from '../lib/liveMetrics'
@@ -33,7 +35,7 @@ import { bandName, bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { useTheme, type ThemeColors } from '../lib/theme'
-import type { SessionAnalysis, SideStats, WindSource } from '../lib/types'
+import type { SessionAnalysis, SideStats, WindEstimate, WindSource } from '../lib/types'
 import {
   compass,
   fmtDate,
@@ -63,6 +65,53 @@ const WIND_SOURCE: Record<WindSource, string> = {
   mixed: 'stimato da traccia e meteo',
 }
 
+/** A tack sailed higher than the other by this much (deg) or more, beside the crew's wind, is told. */
+const HABIT_SHOWN = 2
+
+const deg = (x: number) => `${Math.round(norm360(x)) % 360}°`
+/** «Adri», «Adri e Marco», «Adri, Marco e Gio». */
+const listNames = (names: string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`)
+
+/**
+ * Under the wind: how it turned during the session, whose tracks it was read from too, and the rider's
+ * habit beside the crew's wind (a tack sailed higher than the other is the rider's, not the wind's).
+ */
+function WindNotes({ wind, t0, t1, crewNames, rider }: { wind: WindEstimate; t0: number; t1: number; crewNames: string[]; rider: string | null }) {
+  if (wind.dir == null) return null
+  const lines: string[] = []
+  if (wind.curve) {
+    const s = curveSpan(wind.curve, t0, t1)
+    const range = Math.abs(angDiff(s.lo, s.hi))
+    // Most of the range between the start and the end: it turned; otherwise it went back and forth.
+    if (range >= TURN_MIN) {
+      lines.push(
+        Math.abs(angDiff(s.first, s.last)) >= 0.7 * range
+          ? `Girato da ${deg(s.first)} a ${deg(s.last)} durante l'uscita.`
+          : `Oscillato tra ${deg(s.lo)} e ${deg(s.hi)} durante l'uscita.`,
+      )
+    }
+  }
+  // Set by hand, the wind is the rider's: the crew's tracks only say how it turned.
+  if (wind.source !== 'manual' && crewNames.length) {
+    lines.push(`Anche ${crewNames.length > 1 ? 'dalle tracce' : 'dalla traccia'} di ${listNames(crewNames)}, in acqua nello stesso momento.`)
+    const h = wind.habit
+    if (h != null && Math.abs(h) >= HABIT_SHOWN) {
+      const [side, other] = h > 0 ? ['dritta', 'sinistra'] : ['sinistra', 'dritta']
+      const by = `${Math.round(Math.abs(h))}°`
+      lines.push(
+        rider == null
+          ? `Rispetto alla crew, con mure a ${side} orzi ${by} di più che a ${other}, in bolina e in poppa.`
+          : `Rispetto alla crew, con mure a ${side} ${rider} orza ${by} di più che a ${other}, in bolina e in poppa.`,
+      )
+    }
+  }
+  return lines.map((l) => (
+    <p key={l} className="text-sm text-ink-2">
+      {l}
+    </p>
+  ))
+}
+
 export default function SessionPage() {
   const { id = '' } = useParams()
   // A fresh page for each session: an analysis still running for the previous one must never be
@@ -81,6 +130,18 @@ function LocalSession({ id }: { id: string }) {
   // Your sessions are compared with your others, here and in the crew; a friend's with theirs here.
   const mine = !!rec && !rec.demo && isMyName(rec.rider, settings, profile?.display_name)
   const withCloud = mine && !!user
+  // The other riders on the same water then: their winds go into this session's.
+  const candidates = useWindCandidates(rec ? [rec.summary.start] : null)
+  const crew = useMemo(
+    () => (rec && candidates ? crewFor({ ids: [rec.id], rider: localRider(rec, mine), demo: rec.demo, summary: rec.summary }, candidates) : null),
+    [rec, candidates, mine],
+  )
+  const crewK = crewKey(crew)
+  // Read by the analysis below, which runs again only when the crew's winds change (crewK).
+  const crewRef = useRef(crew)
+  useEffect(() => {
+    crewRef.current = crew
+  })
   const cloudRows = useHistory(withCloud ? user!.id : null)
   const others = useMemo<PastSession[] | null>(() => {
     if (!rec || !sessions || !cloudRows) return null
@@ -89,6 +150,8 @@ function LocalSession({ id }: { id: string }) {
   }, [rec, sessions, cloudRows, withCloud])
   const [data, setData] = useState<SessionData | null>(null)
   const [analysis, setAnalysis] = useState<SessionAnalysis | null>(null)
+  // Whose tracks went into the wind of the analysis shown.
+  const [crewNames, setCrewNames] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -106,7 +169,7 @@ function LocalSession({ id }: { id: string }) {
     }
   }, [id])
 
-  // Re-run the analysis when the wind or the foil threshold changes; keep the stored summary in step.
+  // Re-run the analysis when the wind, the crew's or the foil threshold changes; keep the stored summary in step.
   const recRef = useRef(rec)
   recRef.current = rec
   const haveRec = rec != null
@@ -114,16 +177,20 @@ function LocalSession({ id }: { id: string }) {
   const modelDir = rec?.modelWind?.dir ?? null
   useEffect(() => {
     const r = recRef.current
-    if (!data || !r) return
+    const c = crewRef.current
+    // The crew's sessions are waited for: the numbers then come once, with their wind.
+    if (!data || !r || !c || crewK == null) return
     let alive = true
-    analyzeInWorker(data.track, data.wind, { foilOnKn: settings.foilOnKn, windOverride: r.windOverride, modelWind: r.modelWind })
+    analyzeInWorker(data.track, data.wind, { foilOnKn: settings.foilOnKn, windOverride: r.windOverride, modelWind: r.modelWind, crewWind: c.winds })
       .then((a) => {
         if (!alive) return
         setAnalysis(a)
+        setCrewNames((a.wind.crew ?? []).map((k) => c.names[k]))
         const s = r.summary
         const changed =
           r.foilOnKn !== settings.foilOnKn ||
           s.windDir !== a.summary.windDir ||
+          s.windOwn === undefined ||
           s.jibes !== a.summary.jibes ||
           s.tacks !== a.summary.tacks ||
           s.foilTime !== a.summary.foilTime ||
@@ -136,7 +203,7 @@ function LocalSession({ id }: { id: string }) {
     return () => {
       alive = false
     }
-  }, [data, haveRec, windOverride, modelDir, settings.foilOnKn, updateSession])
+  }, [data, haveRec, windOverride, modelDir, settings.foilOnKn, updateSession, crewK])
 
   if (error) {
     return (
@@ -172,6 +239,7 @@ function LocalSession({ id }: { id: string }) {
       colors={colors}
       others={others}
       riderIsMe={mine}
+      crewNames={crewNames}
       onUpdate={(patch) => updateSession(rec.id, patch)}
       onDelete={async () => {
         if (!(await confirm('Eliminare questa uscita da questo dispositivo?', { confirmLabel: 'Elimina', danger: true }))) return
@@ -197,6 +265,7 @@ export function SessionView({
   below,
   others,
   riderIsMe = true,
+  crewNames = [],
 }: {
   rec: SessionRecord
   data: SessionData
@@ -207,6 +276,8 @@ export function SessionView({
   others: PastSession[] | null
   /** Your own session: compared with your best, and sailed with your gear. */
   riderIsMe?: boolean
+  /** The other riders whose tracks went into the wind. */
+  crewNames?: string[]
   onUpdate: (patch: Partial<SessionRecord>) => Promise<void>
   onDelete: () => void
   /** A crewmate's session: nothing to edit. */
@@ -261,8 +332,8 @@ export function SessionView({
   const [dataOpen, setDataOpen] = useState(false)
   const dataId = useId()
   const rider = useMemo<LiveRider>(
-    () => ({ id: rec.id, name: rec.rider, color: colors.ink, track: tr, offset: 0, windDir: a.wind.dir, foil: a.foil }),
-    [rec.id, rec.rider, colors.ink, tr, a.wind.dir, a.foil],
+    () => ({ id: rec.id, name: rec.rider, color: colors.ink, track: tr, offset: 0, wind: a.windAt, foil: a.foil }),
+    [rec.id, rec.rider, colors.ink, tr, a.windAt, a.foil],
   )
   const boardInfo = useMemo(() => boardRows(rider, settings), [rider, settings])
 
@@ -375,6 +446,7 @@ export function SessionView({
               }}
               pin={pin}
               windDir={wind.dir}
+              windCurve={wind.curve}
               speedDomain={domain}
               trail={settings.trailMode}
               legend={{ min: sp(domain[0]), max: sp(domain[1]), unit: u }}
@@ -497,6 +569,7 @@ export function SessionView({
                   ) : (
                     <p className="font-display text-[19px] leading-tight font-semibold">sconosciuto</p>
                   )}
+                  <WindNotes wind={wind} t0={t0} t1={t1} crewNames={crewNames} rider={riderIsMe ? null : rec.rider} />
                   {rec.modelWind && rec.modelWind.label !== 'esempio' && (
                     <p className="text-sm text-ink-2">
                       Modello meteo: {sp(rec.modelWind.speed)} {u}, raffiche {sp(rec.modelWind.gust)} {u}, da {compass(rec.modelWind.dir)}
@@ -683,7 +756,7 @@ export function SessionView({
           )}
           {videoOpened.current && (
             <div className={tab === 'video' ? '' : 'hidden'}>
-              <VideoTab tr={tr} windDir={wind.dir} visible={tab === 'video'} onTime={replay.setT} />
+              <VideoTab tr={tr} wind={a.windAt} visible={tab === 'video'} onTime={replay.setT} />
             </div>
           )}
 

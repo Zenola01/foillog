@@ -3,6 +3,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import type { Feature, FeatureCollection } from 'geojson'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { indexAtTime } from '../lib/analysis/series'
+import { windAtTime } from '../lib/analysis/windShift'
 import { alpha, mix } from '../lib/charts'
 import { EARTH_RADIUS, RAD } from '../lib/geo'
 import { placeLabels, spotBox, type Box } from '../lib/labelPlace'
@@ -10,7 +11,7 @@ import type { BoardRow, Tone } from '../lib/liveMetrics'
 import { gapChange, leadOnScreen, raceOrder, type Pt, type RacePoint } from '../lib/race'
 import { useSettings, type Settings } from '../lib/settings'
 import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
-import type { Maneuver, Track } from '../lib/types'
+import type { Maneuver, Track, WindCurve } from '../lib/types'
 import { compass, fmtNum } from '../lib/units'
 import { Segmented } from './ui'
 
@@ -121,6 +122,8 @@ interface Props {
   pin?: { i: number; text: string } | null
   /** Direction the wind blows from: shown in a corner box and as faint arrows on the water. */
   windDir?: number | null
+  /** How the wind turned (on the replay's clock): the box and the arrows follow it while replaying. */
+  windCurve?: WindCurve | null
   /** Riders whose winds differ (sessions on different days): one arrow each in the box, none on the water. */
   windByRider?: { dir: number; color: string; label: string }[]
   /** Speed range (m/s) mapped onto the colour ramp. */
@@ -636,8 +639,10 @@ function arrange(map: MapLibreMap, boats: (Boat | null)[], bottom: number) {
 }
 
 function MapViewImpl(props: Props) {
-  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windByRider, legend, boardInfo, compareInfo, fullscreen, className } =
+  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windCurve, windByRider, legend, boardInfo, compareInfo, fullscreen, className } =
     props
+  // The wind at the moment replayed, to the degree: the map itself stays turned to the session's.
+  const windNow = windDir != null && windCurve && cursor != null ? Math.round(windAtTime(windDir, windCurve, cursor)) : (windDir ?? null)
   const trail = props.trail ?? 'full'
   const tailMs = (props.tailSeconds ?? 60) * 1000
   const multi = tracks.length > 1
@@ -883,7 +888,7 @@ function MapViewImpl(props: Props) {
     const img = windArrowImage(satellite ? '#ffffff' : colors.ink2)
     if (map.hasImage('fl-wind-arrow')) map.updateImage('fl-wind-arrow', img)
     else map.addImage('fl-wind-arrow', img, { pixelRatio: 2 })
-    const data = windDir != null ? windGrid(bounds) : empty
+    const data = windNow != null ? windGrid(bounds) : empty
     const src = map.getSource('fl-wind') as GeoJSONSource | undefined
     if (src) src.setData(data)
     else {
@@ -906,8 +911,8 @@ function MapViewImpl(props: Props) {
         before,
       )
     }
-    if (windDir != null) map.setLayoutProperty('fl-wind', 'icon-rotate', windDir)
-  }, [styleGen, windDir, bounds, colors, satellite])
+    if (windNow != null) map.setLayoutProperty('fl-wind', 'icon-rotate', windNow)
+  }, [styleGen, windNow, bounds, colors, satellite])
 
   // Track lines.
   useEffect(() => {
@@ -1140,22 +1145,22 @@ function MapViewImpl(props: Props) {
     // and how far behind the others are, beside the dashed line from each of their bows to it, with an
     // arrow when the gap grows (ground lost) or shrinks (ground made).
     race.current = null
-    if (tappable && windDir != null && shown.length >= 2) {
+    if (tappable && windNow != null && shown.length >= 2) {
       const at = (k: number, back = 0) => positionAt(tracks[k].track, cursor! - (tracks[k].offset ?? 0) - back)
       const pts: RacePoint[] = shown.map(({ k }) => {
         const [lon, lat] = at(k)!
         const [lonBefore, latBefore] = at(k, RACE_LOOKBACK_MS) ?? [lon, lat]
         return { lon, lat, lonBefore, latBefore }
       })
-      const order = raceOrder(pts, windDir)!
+      const order = raceOrder(pts, windNow)!
       const change = gapChange(
         pts,
         shown.map(({ k }, j) => at(k, TREND_MS) ?? [pts[j].lon, pts[j].lat]),
         order,
-        windDir,
+        windNow,
       )
       const others = shown.flatMap(({ k }, j) => (j === order.leader ? [] : [{ k, j }]))
-      race.current = { wind: windDir, leader: shown[order.leader].k, others: others.map(({ k }) => ({ k, color: tracks[k].color ?? colors.ink })) }
+      race.current = { wind: windNow, leader: shown[order.leader].k, others: others.map(({ k }) => ({ k, color: tracks[k].color ?? colors.ink })) }
       for (const { k, j } of others) {
         const boat = cursorMarkers.current[k]!
         if (!boat.gap) {
@@ -1183,7 +1188,7 @@ function MapViewImpl(props: Props) {
       })
     }
     if (multi || boardInfo) arrange(map, cursorMarkers.current, inset.current)
-  }, [cursor, tracks, colors, styleGen, multi, trail, tailMs, boardInfo, compareInfo, tapped, windDir])
+  }, [cursor, tracks, colors, styleGen, multi, trail, tailMs, boardInfo, compareInfo, tapped, windNow])
 
   // Labelled pin (top speed).
   useEffect(() => {
@@ -1222,17 +1227,17 @@ function MapViewImpl(props: Props) {
       {/* What the colours and the arrows on the water mean, small along the bottom: the map is the picture. */}
       {(windDir != null || !!windByRider?.length || legend) && (
         <div className="map-corner pointer-events-none absolute bottom-[calc(0.5rem+var(--map-inset))] left-2 flex max-w-[calc(100%-2.75rem)] flex-wrap items-end gap-1.5 font-display text-[15px] leading-none font-semibold tabular">
-          {windDir != null && (
+          {windNow != null && (
             <div className="flex h-8 items-center gap-1.5 rounded-full bg-surface/90 pr-3 pl-1.5">
               <svg width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true">
-                <g transform={`rotate(${windDir - bearing})`}>
+                <g transform={`rotate(${windNow - bearing})`}>
                   <path d="M0 -8.5 L0 7" stroke="var(--ink)" strokeWidth="1.8" strokeLinecap="round" />
                   <path d="M-3.8 3 L0 7.5 L3.8 3" fill="none" stroke="var(--ink)" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
                 </g>
               </svg>
               <span>
                 <span className="sr-only">Vento da </span>
-                {compass(windDir)} {Math.round(windDir)}°
+                {compass(windNow)} {Math.round(windNow)}°
               </span>
             </div>
           )}

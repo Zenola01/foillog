@@ -1,6 +1,7 @@
 import { angDiff, bearing, EARTH_RADIUS, norm180, RAD } from '../geo'
 import type { Maneuver, Track } from '../types'
 import { courseOf } from './pointsOfSail'
+import { windOf, type WindField } from './windShift'
 
 // What happens inside each manoeuvre: its path seen with the wind from the top, and how fast the
 // rider turns. Worked out on demand for the manoeuvres tab.
@@ -130,10 +131,11 @@ function swept(angle: ArrayLike<number>, from: number, to: number, dir: number):
 
 /**
  * The details of every manoeuvre, in the same order; null for a fall, whose path says nothing about
- * how to turn. `windDir` is the direction the wind blows from.
+ * how to turn. `wind` is the direction the wind blows from, one for the session or one per point:
+ * each manoeuvre is measured against the wind at its apex.
  */
-export function maneuverDetails(tr: Track, maneuvers: Maneuver[], windDir: number): (ManeuverDetail | null)[] {
-  return maneuvers.map((m, k) => (m.fell ? null : detail(tr, maneuvers, k, windDir)))
+export function maneuverDetails(tr: Track, maneuvers: Maneuver[], wind: WindField): (ManeuverDetail | null)[] {
+  return maneuvers.map((m, k) => (m.fell ? null : detail(tr, maneuvers, k, windOf(wind, m.at))))
 }
 
 function detail(tr: Track, maneuvers: Maneuver[], k: number, windDir: number): ManeuverDetail {

@@ -1,4 +1,5 @@
 import { indexAtTime, MIN_HR } from './analysis/series'
+import { windOf, type WindField } from './analysis/windShift'
 import { angDiff, norm180, norm360, RAD } from './geo'
 import type { Track } from './types'
 
@@ -23,8 +24,8 @@ const HEEL_HALF_MS = 500
 /** What the numbers are read from. */
 export interface OverlaySource {
   track: Track
-  /** Direction the wind blows from (deg), when known. */
-  windDir: number | null
+  /** Direction the wind blows from (deg): one, or one per point of the track when it turned; null when unknown. */
+  wind: WindField | null
 }
 
 export interface OverlayValues {
@@ -75,7 +76,7 @@ function heelAround(tr: Track, i: number, ms: number): number | null {
 }
 
 /** The numbers at a moment of the track, between its points; null where the track has no data. */
-export function valuesAt({ track: tr, windDir }: OverlaySource, ms: number): OverlayValues | null {
+export function valuesAt({ track: tr, wind }: OverlaySource, ms: number): OverlayValues | null {
   const { t, spd, crs, gap, dist } = tr
   const n = t.length
   if (!(ms >= t[0] && ms <= t[n - 1])) return null
@@ -85,7 +86,7 @@ export function valuesAt({ track: tr, windDir }: OverlaySource, ms: number): Ove
   const f = j > i ? (ms - t[i]) / (t[j] - t[i]) : 0
   const sog = spd[i] + f * (spd[j] - spd[i])
   const course = crs[i] + f * angDiff(crs[i], crs[j])
-  const twa = windDir == null || sog < MIN_SAILING_SPEED ? null : norm180(windDir - course)
+  const twa = wind == null || sog < MIN_SAILING_SPEED ? null : norm180(windOf(wind, i) - course)
   return {
     sog,
     twa,

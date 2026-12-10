@@ -1,4 +1,5 @@
 import { hasHeartRate, MIN_HR } from './analysis/series'
+import { windOf, type WindField } from './analysis/windShift'
 import { norm180, RAD } from './geo'
 import type { LiveMetric, Settings } from './settings'
 import type { Track } from './types'
@@ -22,8 +23,8 @@ export interface LiveRider {
   track: Track
   /** Added to the track's own time to put it on the shared clock. */
   offset: number
-  /** Direction the wind blows from (deg), when known. */
-  windDir: number | null
+  /** Direction the wind blows from (deg): one, or one per point of the track when it turned; null when unknown. */
+  wind: WindField | null
   foil?: Uint8Array | null
 }
 
@@ -43,7 +44,7 @@ export interface MetricDef {
   rank?: (r: LiveRider, i: number, s: Settings) => { v: number; side?: 'up' | 'down' }
 }
 
-const twaAt = (r: LiveRider, i: number) => norm180(r.windDir! - r.track.crs[i])
+const twaAt = (r: LiveRider, i: number) => norm180(windOf(r.wind!, i) - r.track.crs[i])
 /** Towards the wind (positive) or away from it (negative). */
 const vmgAt = (r: LiveRider, i: number) => r.track.spd[i] * Math.cos(twaAt(r, i) * RAD)
 const whole = (v: number, suffix = '') => (Number.isFinite(v) ? `${Math.round(v)}${suffix}` : '–')
@@ -64,7 +65,7 @@ export const METRICS: MetricDef[] = [
     key: 'vmg',
     label: 'VMG',
     head: (s) => `VMG ${SPEED_SHORT[s.speedUnit]}`,
-    available: (r) => r.windDir != null,
+    available: (r) => r.wind != null,
     value: (r, i, s) => {
       const v = vmgAt(r, i)
       return `${fmtSpeed(Math.abs(v), s.speedUnit)} ${v >= 0 ? '↑' : '↓'}`
@@ -78,7 +79,7 @@ export const METRICS: MetricDef[] = [
     key: 'twa',
     label: 'Angolo al vento',
     head: () => 'Angolo',
-    available: (r) => r.windDir != null,
+    available: (r) => r.wind != null,
     value: (r, i) => {
       const a = twaAt(r, i)
       return `${Math.round(Math.abs(a))}° ${a >= 0 ? 'dx' : 'sx'}`

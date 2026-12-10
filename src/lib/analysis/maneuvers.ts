@@ -1,6 +1,7 @@
 import { angDiff, circularMean, norm180, norm360 } from '../geo'
 import type { Maneuver, Stop, Tack, Track } from '../types'
 import { meanBetween, movingAverage, segmentIds } from './series'
+import { windOf, type WindField } from './windShift'
 
 const LEG_MIN_SPEED = 2.0 // m/s, about 4 kn
 const LEG_HALF_WINDOW = 3000
@@ -153,8 +154,11 @@ export interface FoundManeuvers {
   falls: Stop[]
 }
 
-/** A manoeuvre is a change of tack between two legs; it is a tack if the bow passed through the wind. */
-export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Uint8Array, windDir: number): FoundManeuvers {
+/**
+ * A manoeuvre is a change of tack between two legs; it is a tack if the bow passed through the wind.
+ * `wind`: one direction, or one per point when it turned (each manoeuvre is judged on the wind then).
+ */
+export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Uint8Array, wind: WindField): FoundManeuvers {
   const { t, spd } = tr
   const s3 = movingAverage(tr, spd, 1500)
   const byLeg = new Map(turns.map((x) => [x.leg, x]))
@@ -164,7 +168,7 @@ export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Ui
   const seen: [number, number][] = []
   const add = (i0: number, i1: number, kind: Maneuver['kind'], from: Tack, to: Tack) => {
     seen.push([i0, i1])
-    const m = measure(tr, s3, foil, windDir, i0, i1, kind, from, to)
+    const m = measure(tr, s3, foil, wind, i0, i1, kind, from, to)
     if (m && 'kind' in m) out.push(m)
     else if (m) falls.push(m)
   }
@@ -173,6 +177,7 @@ export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Ui
     const b = legs[k + 1]
     // Gaps are allowed here: a watch under water during a fall loses the GPS.
     if (t[b.i0] - t[a.i1] > MANEUVER_MAX_MS) continue
+    const windDir = windOf(wind, a.i1)
     const from = tackOf(windDir, a.course)
     const to = tackOf(windDir, b.course)
     if (!from || !to || from === to) continue
@@ -191,13 +196,13 @@ export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Ui
   // Second pass, point by point: changes of tack with no straight leg on one side (two jibes a few
   // seconds apart, the first turn of the session) never show up between legs.
   const overlaps = (c: { i0: number; i1: number }) => seen.some(([i0, i1]) => i0 - 3 <= c.i1 && c.i0 <= i1 + 3)
-  for (const c of tackChanges(tr, s3, windDir)) {
+  for (const c of tackChanges(tr, s3, wind)) {
     if (overlaps(c)) continue
     add(c.i0, c.i1, c.through, c.from, c.to)
   }
   // Third pass: through the wind or dead downwind, in the water, and off again on the old tack. No
   // change of tack, so the passes above miss it, but it is a tack or a jibe that failed.
-  for (const c of failedPassages(tr, s3, foil, windDir)) {
+  for (const c of failedPassages(tr, s3, foil, wind)) {
     if (overlaps(c)) continue
     add(c.i0, c.i1, c.through, c.from, c.to)
   }
@@ -262,11 +267,11 @@ function stoppedAt(tr: Track, s3: Float32Array, i0: number, i1: number): number 
  * Where the course crossed from one tack to the other, before `end` and while moving: through the wind
  * (a tack) or through dead downwind (a jibe). Null if it only turned round in the water.
  */
-function crossing(tr: Track, s3: Float32Array, windDir: number, i0: number, end: number): { at: number; kind: Maneuver['kind'] } | null {
+function crossing(tr: Track, s3: Float32Array, wind: WindField, i0: number, end: number): { at: number; kind: Maneuver['kind'] } | null {
   let prev = NaN
   for (let i = i0; i < end; i++) {
     if (s3[i] < STOP_SPEED) continue
-    const twa = norm180(windDir - tr.crs[i])
+    const twa = norm180(windOf(wind, i) - tr.crs[i])
     if (!Number.isNaN(prev) && twa !== 0 && Math.sign(twa) !== Math.sign(prev)) {
       return { at: i, kind: Math.abs(twa) + Math.abs(prev) < 180 ? 'tack' : 'jibe' }
     }
@@ -308,11 +313,11 @@ interface Passage {
  * The first passage through the wind or dead downwind between i0 and `end` that the rider turned into
  * on the foil and went through at speed. After a crash the board turns round too, but at a crawl.
  */
-function passage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number, i0: number, end: number): Passage | null {
+function passage(tr: Track, s3: Float32Array, foil: Uint8Array, wind: WindField, i0: number, end: number): Passage | null {
   const { t, spd, gap } = tr
   let from = i0
   for (;;) {
-    const c = crossing(tr, s3, windDir, from, end)
+    const c = crossing(tr, s3, wind, from, end)
     if (!c) return null
     from = c.at
     if (spd[c.at] < SAILING_SPEED) continue
@@ -329,7 +334,7 @@ function passage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number,
     let hi = c.at - 1
     while (hi > 0 && t[c.at] - t[hi - 1] <= 4000 && s3[hi] < TURN_SPEED_SHARE * entry) hi--
     if (hi < 0 || s3[hi] < TURN_SPEED_SHARE * entry || !foil[hi]) continue
-    return { ...c, start: turnStart(tr, windDir, c.at, c.kind), entry }
+    return { ...c, start: turnStart(tr, windOf(wind, c.at), c.at, c.kind), entry }
   }
 }
 
@@ -338,9 +343,9 @@ function passage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number,
  * HOLD_MS); otherwise where they came off the foil and, if they then stopped before getting back on
  * it, where they went in the water.
  */
-function afterPassage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number, p: Passage): { off: number; stop: number | null } | null {
+function afterPassage(tr: Track, s3: Float32Array, foil: Uint8Array, wind: WindField, p: Passage): { off: number; stop: number | null } | null {
   const { t, crs, gap } = tr
-  const side = Math.sign(norm180(windDir - crs[p.at]))
+  const side = Math.sign(norm180(windOf(wind, p.at) - crs[p.at]))
   let off = -1
   let fast = -1
   for (let i = p.at; i < t.length; i++) {
@@ -358,7 +363,7 @@ function afterPassage(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: nu
       continue
     }
     // Clearly back on the old tack and sailing: the next manoeuvre, not the end of this one.
-    const twa = norm180(windDir - crs[i])
+    const twa = norm180(windOf(wind, i) - crs[i])
     const clear = Math.abs(twa) >= CLEAR_MIN && Math.abs(twa) <= CLEAR_MAX
     if (t[i] - t[p.at] >= 3000 && clear && Math.sign(twa) === -side && s3[i] >= SAILING_SPEED) break
     if (!foil[i]) off = i
@@ -379,12 +384,12 @@ function backUp(tr: Track, s3: Float32Array, i: number): number {
 }
 
 /** The manoeuvre a fall cut short: towards dead downwind a jibe, towards the wind a tack; null if neither. */
-function attempt(tr: Track, windDir: number, i0: number, end: number): Maneuver['kind'] | null {
-  const start = Math.abs(norm180(windDir - tr.crs[i0]))
+function attempt(tr: Track, wind: WindField, i0: number, end: number): Maneuver['kind'] | null {
+  const start = Math.abs(norm180(windOf(wind, i0) - tr.crs[i0]))
   let up = start
   let down = 180 - start
   for (let i = i0; i < end; i++) {
-    const x = Math.abs(norm180(windDir - tr.crs[i]))
+    const x = Math.abs(norm180(windOf(wind, i) - tr.crs[i]))
     up = Math.min(up, x)
     down = Math.min(down, 180 - x)
   }
@@ -402,7 +407,7 @@ function measure(
   tr: Track,
   s3: Float32Array,
   foil: Uint8Array,
-  windDir: number,
+  wind: WindField,
   i0: number,
   i1: number,
   kind: Maneuver['kind'],
@@ -420,7 +425,7 @@ function measure(
   // Not a foiling manoeuvre. A fall in it still counts, as a fall.
   if (!foil[i0]) return wentIn(i0, i1) ? fall() : null
   // Which manoeuvre it was: where the course crossed over, turned into on the foil.
-  const p = passage(tr, s3, foil, windDir, i0, stoppedAt(tr, s3, i0, i1))
+  const p = passage(tr, s3, foil, wind, i0, stoppedAt(tr, s3, i0, i1))
   let fell: boolean
   let touched = false
   if (p) {
@@ -428,7 +433,7 @@ function measure(
     // A long run-up (a touchdown, some wobbling on the old tack) is not part of the manoeuvre: it
     // starts a couple of seconds before the turn.
     if (t[p.start] - t[i0] > 4000) while (i0 < p.start && t[p.start] - t[i0 + 1] >= 2000) i0++
-    const out = afterPassage(tr, s3, foil, windDir, p)
+    const out = afterPassage(tr, s3, foil, wind, p)
     fell = out?.stop != null
     if (out?.stop != null) {
       // In the water before getting going again: the manoeuvre failed, and the fall is part of it.
@@ -446,11 +451,11 @@ function measure(
     fell = wentIn(i0, i1)
     if (fell) {
       // Turned round in the water: the manoeuvre it was going to be, if the rider had started turning.
-      const tried = attempt(tr, windDir, i0, crash)
+      const tried = attempt(tr, wind, i0, crash)
       if (!tried) return fall()
       kind = tried
     } else {
-      const crossed = crossing(tr, s3, windDir, i0, i1 + 1)
+      const crossed = crossing(tr, s3, wind, i0, i1 + 1)
       if (crossed) {
         kind = crossed.kind
         let cut = crossed.at
@@ -465,8 +470,8 @@ function measure(
   let foiled = !touched
   let at = Math.round((i0 + i1) / 2)
   let bestApex = Infinity
-  const target = kind === 'tack' ? windDir : windDir + 180
   for (let i = i0; i <= i1; i++) {
+    const target = kind === 'tack' ? windOf(wind, i) : windOf(wind, i) + 180
     if (spd[i] < minSpeed) {
       minSpeed = spd[i]
       minAt = i
@@ -498,18 +503,18 @@ function measure(
  * Passages through the wind or dead downwind, turned into on the foil from a clear tack, that ended in
  * the water before the rider got going again (in a window from the turn to sailing again).
  */
-function failedPassages(tr: Track, s3: Float32Array, foil: Uint8Array, windDir: number): TackChange[] {
+function failedPassages(tr: Track, s3: Float32Array, foil: Uint8Array, wind: WindField): TackChange[] {
   const { t, crs } = tr
   const n = t.length
   const out: TackChange[] = []
   let from = 0
   for (;;) {
-    const p = passage(tr, s3, foil, windDir, from, n)
+    const p = passage(tr, s3, foil, wind, from, n)
     if (!p) break
     from = p.at
-    const before = norm180(windDir - crs[p.start])
+    const before = norm180(windOf(wind, p.start) - crs[p.start])
     if (Math.abs(before) < CLEAR_MIN || Math.abs(before) > CLEAR_MAX) continue
-    const stop = afterPassage(tr, s3, foil, windDir, p)?.stop
+    const stop = afterPassage(tr, s3, foil, wind, p)?.stop
     if (stop == null) continue
     const end = backUp(tr, s3, stop)
     const side: Tack = before > 0 ? 'S' : 'P'
@@ -540,13 +545,13 @@ interface TackChange {
  * other tack, at sailing speed, for 5 s. The window is then widened to the whole turn, as long as the course keeps
  * turning the same way.
  */
-function tackChanges(tr: Track, s3: Float32Array, windDir: number): TackChange[] {
+function tackChanges(tr: Track, s3: Float32Array, wind: WindField): TackChange[] {
   const { t, crs } = tr
   const n = t.length
   const twa = new Float32Array(n)
   const side = new Int8Array(n)
   for (let i = 0; i < n; i++) {
-    twa[i] = norm180(windDir - crs[i])
+    twa[i] = norm180(windOf(wind, i) - crs[i])
     const x = Math.abs(twa[i])
     if (s3[i] >= SAILING_SPEED && x >= CLEAR_MIN && x <= CLEAR_MAX) side[i] = twa[i] > 0 ? 1 : -1
   }

@@ -27,7 +27,7 @@ function track(points: [number, number, number][], gapAt: number[] = []): Track 
   }
 }
 
-const valuesAt = (track: Track, windDir: number | null, ms: number) => readValues({ track, windDir }, ms)
+const valuesAt = (track: Track, wind: number | null, ms: number) => readValues({ track, wind }, ms)
 
 describe('numbers at a moment of the video', () => {
   it('reads between the points of the track', () => {
@@ -72,7 +72,7 @@ describe('numbers at a moment of the video', () => {
 
   it('changes five times a second', () => {
     const tr = track([[0, 8, 0], [1, 10, 0]])
-    const source = { track: tr, windDir: 90 }
+    const source = { track: tr, wind: 90 }
     expect(overlayValuesAt(source, T0 + 410)!.sog).toBeCloseTo(8.8)
     expect(overlayValuesAt(source, T0 + 590)!.sog).toBeCloseTo(8.8)
     expect(overlayValuesAt(source, T0 + 610)!.sog).toBeCloseTo(9.2)
@@ -138,7 +138,7 @@ describe('the numbers on the video', () => {
   })
 
   it('offers only what the session has', () => {
-    const offered = (track: Track, windDir: number | null) => VIDEO_METRICS.filter((m) => m.available({ track, windDir })).map((m) => m.key)
+    const offered = (track: Track, wind: number | null) => VIDEO_METRICS.filter((m) => m.available({ track, wind })).map((m) => m.key)
     const tr = track([[0, 8, 0], [1, 8, 0]])
     expect(offered(tr, null)).toEqual(['spd', 'crs', 'dist'])
     expect(offered(tr, 90)).toEqual(['spd', 'vmg', 'twa', 'crs', 'dist'])

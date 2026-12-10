@@ -22,7 +22,7 @@ function rider(id: string, kn: number, angle: number, extra: Partial<Track> = {}
     pitch: null,
     ...extra,
   } as Track
-  return { id, name: id, color: '#000', track, offset: 0, windDir: 0 }
+  return { id, name: id, color: '#000', track, offset: 0, wind: 0 }
 }
 
 const settings = (liveMetrics: LiveMetric[]) => ({ speedUnit: 'kn', distUnit: 'km', liveMetrics }) as Settings

@@ -9,6 +9,7 @@ import { RequireAuth } from '../components/RequireAuth'
 import { btnGhost, card, LineKey, Segmented } from '../components/ui'
 import { detectFoil } from '../lib/analysis/foil'
 import { sharedWind } from '../lib/analysis/wind'
+import { crewWind, curveMean, windPerPoint } from '../lib/analysis/windShift'
 import { compareSpeedOption } from '../lib/charts'
 import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
@@ -164,8 +165,14 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
     return est.some((w) => w.dir != null) ? sharedWind(est) : (wind?.dir ?? null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, wind])
+  // And how it turned, from each one's own wind: the crew's wind (see crewWind).
+  const curve = useMemo(() => {
+    const own = rows.flatMap((r) => (r.summary.windOwn?.t.length ? [r.summary.windOwn] : []))
+    return shared != null && own.length ? (crewWind(null, own, shared)?.curve ?? null) : null
+  }, [rows, shared])
+  const dayWind = curve && shared != null ? curveMean(curve, t0, t1) : shared
   const windByRider =
-    shared == null ? riders.flatMap((r) => (ownWind(r.row) == null ? [] : [{ dir: ownWind(r.row)!, color: r.color, label: r.name }])) : undefined
+    dayWind == null ? riders.flatMap((r) => (ownWind(r.row) == null ? [] : [{ dir: ownWind(r.row)!, color: r.color, label: r.name }])) : undefined
   const live = useMemo<LiveRider[]>(
     () =>
       loaded.map((r, k) => ({
@@ -174,11 +181,11 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
         color: r.color,
         track: r.data!.track,
         offset: 0,
-        windDir: shared ?? ownWind(r.row),
+        wind: dayWind != null ? windPerPoint(r.data!.track.t, dayWind, curve) : ownWind(r.row),
         foil: foils[k],
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [foils, colors, shared],
+    [foils, colors, dayWind, curve],
   )
   const cursor = replay.touched || replay.playing ? replay.t : null
   // Boards tapped on the map: their numbers side by side, the better ones in green.
@@ -229,7 +236,8 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
                 tracks={mapTracks}
                 cursor={cursor}
                 trail={settings.trailMode}
-                windDir={shared}
+                windDir={dayWind}
+                windCurve={curve}
                 windByRider={windByRider}
                 compareInfo={compareInfo}
                 overlay={loaded.length > 1 ? <LiveInfo riders={live} cursor={cursor} /> : undefined}

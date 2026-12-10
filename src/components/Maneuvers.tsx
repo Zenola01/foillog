@@ -9,6 +9,7 @@ import {
   type ManeuverDetail,
   type RateSource,
 } from '../lib/analysis/maneuverDetail'
+import type { WindField } from '../lib/analysis/windShift'
 import { maneuverOption, type ManeuverLine } from '../lib/charts'
 import type { SessionData } from '../lib/store'
 import type { ThemeColors } from '../lib/theme'
@@ -77,9 +78,9 @@ export function ManeuversTab({
   /** Shows a manoeuvre on the map, none for the average; the page does not move, so one can tap one line after another. */
   onSelect: (k: number | null) => void
 }) {
-  if (a.wind.dir == null) return <p className={`${card} p-4 text-sm text-ink-2`}>Imposta il vento per riconoscere strambate e virate.</p>
+  if (a.wind.dir == null || !a.windAt) return <p className={`${card} p-4 text-sm text-ink-2`}>Imposta il vento per riconoscere strambate e virate.</p>
   if (!a.maneuvers.some((m) => m.kind === kind)) return <p className={`${card} p-4 text-sm text-ink-2`}>{NONE[kind]}</p>
-  return <Analysis kind={kind} a={a} tr={tr} windDir={a.wind.dir} unit={unit} colors={colors} selected={selected} onSelect={onSelect} />
+  return <Analysis kind={kind} a={a} tr={tr} wind={a.windAt} unit={unit} colors={colors} selected={selected} onSelect={onSelect} />
 }
 
 const NONE: Record<Kind, string> = { tack: 'Nessuna virata riconosciuta in questa uscita.', jibe: 'Nessuna strambata riconosciuta in questa uscita.' }
@@ -88,7 +89,7 @@ function Analysis({
   kind,
   a,
   tr,
-  windDir,
+  wind,
   unit,
   colors,
   selected,
@@ -97,7 +98,8 @@ function Analysis({
   kind: Kind
   a: SessionAnalysis
   tr: Track
-  windDir: number
+  /** The wind at each point. */
+  wind: WindField
   unit: SpeedUnit
   colors: ThemeColors
   selected: number | null
@@ -105,7 +107,7 @@ function Analysis({
 }) {
   const u = SPEED_SHORT[unit]
   const ms = a.maneuvers
-  const details = useMemo(() => maneuverDetails(tr, ms, windDir), [tr, ms, windDir])
+  const details = useMemo(() => maneuverDetails(tr, ms, wind), [tr, ms, wind])
   const mine = ms.filter((m) => m.kind === kind)
   const done = details.filter((d): d is ManeuverDetail => d != null && d.maneuver.kind === kind)
   const foiled = mine.filter((m) => m.foiled).length
@@ -208,8 +210,8 @@ export interface ManeuverRider {
   color: string
   a: SessionAnalysis
   track: Track
-  /** The wind the manoeuvres are measured against: shared when sailing together, each one's own otherwise. */
-  windDir: number | null
+  /** The wind the manoeuvres are measured against (one per point when it turned): the crew's when sailing together. */
+  wind: WindField | null
 }
 
 /**
@@ -220,7 +222,7 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
   const [kind, setKind] = useState<Kind>('jibe')
   const [side, setSide] = useState<Tack>('S')
   const per = useMemo(
-    () => riders.map((r) => ({ r, details: r.windDir == null ? [] : maneuverDetails(r.track, r.a.maneuvers, r.windDir) })),
+    () => riders.map((r) => ({ r, details: r.wind == null ? [] : maneuverDetails(r.track, r.a.maneuvers, r.wind) })),
     [riders],
   )
   if (!riders.some((r) => r.a.maneuvers.length)) return null

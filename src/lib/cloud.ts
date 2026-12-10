@@ -184,6 +184,22 @@ export async function sessionsBetween(from: Date, to: Date): Promise<CloudSessio
   ) as unknown as CloudSession[]
 }
 
+/** Answers kept for a minute: the banner, the crew's wind and the compare all ask for the same day. */
+const dayCache = new Map<string, { at: number; rows: Promise<CloudSession[]> }>()
+const DAY_CACHE_MS = 60_000
+
+/** sessionsBetween, asked once a minute at most for the same account and the same times. */
+export function sessionsBetweenCached(from: Date, to: Date, userId: string): Promise<CloudSession[]> {
+  const key = `${userId}|${from.getTime()}|${to.getTime()}`
+  const hit = dayCache.get(key)
+  if (hit && Date.now() - hit.at < DAY_CACHE_MS) return hit.rows
+  const rows = sessionsBetween(from, to)
+  dayCache.set(key, { at: Date.now(), rows })
+  // A failure is asked again next time.
+  rows.catch(() => dayCache.get(key)?.rows === rows && dayCache.delete(key))
+  return rows
+}
+
 export async function sessionsOf(userId: string): Promise<CloudSession[]> {
   return check(await supabase.from('sessions').select(SESSION_FIELDS).eq('user_id', userId).order('started_at', { ascending: false })) as unknown as CloudSession[]
 }

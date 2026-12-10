@@ -20,8 +20,8 @@ const LABEL_COLOR = 'rgba(255, 255, 255, 0.78)'
 /** The numbers a video can show, in the order they are drawn. */
 export const VIDEO_METRICS: { key: VideoMetric; label: string; available: (s: OverlaySource) => boolean }[] = [
   { key: 'spd', label: 'Velocità', available: () => true },
-  { key: 'vmg', label: 'VMG', available: (s) => s.windDir != null },
-  { key: 'twa', label: 'Angolo al vento', available: (s) => s.windDir != null },
+  { key: 'vmg', label: 'VMG', available: (s) => s.wind != null },
+  { key: 'twa', label: 'Angolo al vento', available: (s) => s.wind != null },
   { key: 'hr', label: 'Battito', available: (s) => hasHeartRate(s.track) },
   { key: 'crs', label: 'Rotta', available: () => true },
   { key: 'dist', label: 'Distanza', available: () => true },

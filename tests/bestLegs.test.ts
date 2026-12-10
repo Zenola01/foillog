@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestLegs, legsInWind } from '../src/lib/analysis/bestLegs'
+import { bestLegs } from '../src/lib/analysis/bestLegs'
 import { tackOf } from '../src/lib/analysis/maneuvers'
 import { norm180, RAD } from '../src/lib/geo'
 import type { Leg } from '../src/lib/types'
@@ -62,12 +62,5 @@ describe('best legs', () => {
     const r = bestLegs(legs, 'reach', 0.5)!
     expect(r.of).toBe(4)
     expect(r.chosen.map((l) => l.avgSpeed)).toEqual([14, 12])
-  })
-
-  it('measures the legs against a shared wind', () => {
-    const [l] = legsInWind([leg(50, 10)], 20)
-    expect(l.twa).toBeCloseTo(-30)
-    expect(l.vmg).toBeCloseTo(10 * Math.cos(30 * RAD))
-    expect(l.tack).toBe('P')
   })
 })

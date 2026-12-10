@@ -206,6 +206,41 @@ const BALANCE_MAX = 15
 /** Worked out with narrower and wider upwind and downwind bands, the two must agree this well (deg). */
 const BALANCE_AGREE = 3
 
+/** Steady sailing on the foil, clear of the turns: what the wind is balanced on. */
+export function steadyForWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[]): Uint8Array {
+  const { t } = tr
+  const n = t.length
+  const steady = new Uint8Array(n)
+  for (const l of legs) for (let i = l.i0; i <= l.i1; i++) if (foil[i]) steady[i] = 1
+  for (const tu of turns) {
+    for (let i = tu.i0; i >= 0 && t[tu.i0] - t[i] <= BALANCE_AWAY_MS; i--) steady[i] = 0
+    for (let i = tu.i0; i < n && t[i] - t[tu.i1] <= BALANCE_AWAY_MS; i++) steady[i] = 0
+  }
+  return steady
+}
+
+/**
+ * Upwind on starboard, upwind on port, downwind on starboard, downwind on port, with the wind from `W`:
+ * the median angle off the wind of each (deg; NaN with none) and the seconds of steady sailing behind
+ * it. Upwind is below `up`, downwind beyond `down` (deg off the wind); only points i0..i1.
+ */
+export function tackAngles(tr: Track, steady: Uint8Array, w: Float32Array, W: number, up: number, down: number, i0 = 0, i1 = tr.t.length - 1) {
+  const { crs } = tr
+  const groups: [number, number][][] = [[], [], [], []]
+  const secs = [0, 0, 0, 0]
+  for (let i = i0; i <= i1; i++) {
+    if (!steady[i] || !(w[i] > 0)) continue
+    const twa = norm180(W - crs[i])
+    const a = Math.abs(twa)
+    const g = a > 15 && a < up ? 0 : a > down && a < 165 ? 2 : -1
+    if (g < 0) continue
+    const k = g + (twa > 0 ? 0 : 1)
+    groups[k].push([a, w[i]])
+    secs[k] += w[i]
+  }
+  return { med: groups.map((g) => (g.length ? weightedPercentile(g, 0.5) : NaN)), secs }
+}
+
 /**
  * The wind direction refined on the legs. Off by δ, the angle to the wind reads δ wider on starboard
  * and δ closer on port, upwind and downwind alike; a rider better on one tack points higher upwind on
@@ -215,34 +250,15 @@ const BALANCE_AGREE = 3
  * before and after it, which are rarely mirror images.
  */
 export function balanceWind(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[], dir: number): number {
-  const { t, crs } = tr
-  const n = t.length
   const w = pointWeights(tr)
-  const steady = new Uint8Array(n)
-  for (const l of legs) for (let i = l.i0; i <= l.i1; i++) if (foil[i]) steady[i] = 1
-  for (const tu of turns) {
-    for (let i = tu.i0; i >= 0 && t[tu.i0] - t[i] <= BALANCE_AWAY_MS; i--) steady[i] = 0
-    for (let i = tu.i0; i < n && t[i] - t[tu.i1] <= BALANCE_AWAY_MS; i++) steady[i] = 0
-  }
+  const steady = steadyForWind(tr, foil, legs, turns)
   // Upwind below `up`, downwind beyond `down` (deg off the wind).
   const balance = (up: number, down: number): number | null => {
     let W = dir
     for (let round = 0; round < 8; round++) {
-      // Upwind on starboard, upwind on port, downwind on starboard, downwind on port.
-      const groups: [number, number][][] = [[], [], [], []]
-      const secs = [0, 0, 0, 0]
-      for (let i = 0; i < n; i++) {
-        if (!steady[i] || !(w[i] > 0)) continue
-        const twa = norm180(W - crs[i])
-        const a = Math.abs(twa)
-        const g = a > 15 && a < up ? 0 : a > down && a < 165 ? 2 : -1
-        if (g < 0) continue
-        const k = g + (twa > 0 ? 0 : 1)
-        groups[k].push([a, w[i]])
-        secs[k] += w[i]
-      }
+      const { med, secs } = tackAngles(tr, steady, w, W, up, down)
       if (secs.some((x) => x < BALANCE_MIN_SECONDS)) return round === 0 ? null : W
-      const [upS, upP, downS, downP] = groups.map((g) => weightedPercentile(g, 0.5))
+      const [upS, upP, downS, downP] = med
       const off = (upS - upP + downS - downP) / 4
       W = norm360(W - off)
       if (Math.abs(angDiff(dir, W)) > BALANCE_MAX) return null
