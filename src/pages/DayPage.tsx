@@ -15,6 +15,7 @@ import { loadTrack, sessionsBetween, type CloudSession } from '../lib/cloud'
 import { dayKey, dayRange, groupByPlace, shiftDay } from '../lib/crewStats'
 import { useFullscreen } from '../lib/fullscreen'
 import { compareBoards, type LiveRider } from '../lib/liveMetrics'
+import { withOwnWind } from '../lib/missingScores'
 import { usePlaces } from '../lib/places'
 import { useSettings, type Settings } from '../lib/settings'
 import type { SessionData } from '../lib/store'
@@ -159,10 +160,18 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
   )
   const wind = rows.find((r) => r.model_wind && r.model_wind.label !== 'esempio')?.model_wind
   // Everyone sailed the same water: one wind from all of theirs (the weather model if none has one).
+  const [withWinds, setWithWinds] = useState(rows)
+  useEffect(() => {
+    let alive = true
+    void Promise.all(rows.map((r) => withOwnWind(r, settings.foilOnKn))).then((all) => alive && setWithWinds(all))
+    return () => {
+      alive = false
+    }
+  }, [rows, settings.foilOnKn])
   const winds = useMemo(() => {
-    const own = rows.map((r) => windGuess(r.wind_override, r.summary))
+    const own = withWinds.map((r) => windGuess(r.wind_override, r.summary))
     return wind && own.every((w) => w.dir == null) ? [{ dir: wind.dir, weight: 1 }] : own
-  }, [rows, wind])
+  }, [withWinds, wind])
   const dayWind = useMemo(() => groupWind(winds, [], t0, t1), [winds, t0, t1])
   const live = useMemo<LiveRider[]>(
     () =>

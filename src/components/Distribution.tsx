@@ -5,7 +5,7 @@ import { fmtNum } from '../lib/units'
 export interface DistGroup {
   key: string
   label: string
-  /** Under the label, e.g. «7 bordi». */
+  /** Under the label, e.g. «5 min». */
   note?: string
   /** The rider's colour when riders are compared; the track's colour otherwise. */
   color?: string
@@ -170,7 +170,11 @@ function fit(text: string, width: number, font: string, px: number) {
 /** Where each value goes across its group, the same every time: spread evenly, not at random. */
 const jitter = (k: number) => ((k * 0.618034) % 1) * 2 - 1
 
+/** From this many values on, smaller and fainter dots: the candle must show through them. */
+const MANY = 30
+
 function Candle({ s, values, cx, half, y, color }: { s: Spread; values: number[]; cx: number; half: number; y: (v: number) => number; color: string }) {
+  const many = values.length > MANY
   return (
     <g>
       <line x1={cx} x2={cx} y1={y(s.max)} y2={y(s.min)} stroke="var(--ink-2)" strokeWidth={1.5} strokeLinecap="round" />
@@ -178,7 +182,7 @@ function Candle({ s, values, cx, half, y, color }: { s: Spread; values: number[]
         <rect x={cx - half} y={y(s.q3)} width={half * 2} height={Math.max(2, y(s.q1) - y(s.q3))} rx={4} fill={color} fillOpacity={0.3} stroke={color} strokeWidth={1.5} />
       )}
       {values.map((v, k) => (
-        <circle key={k} cx={cx + jitter(k) * half * 0.55} cy={y(v)} r={2.2} fill={color} fillOpacity={0.85} />
+        <circle key={k} cx={cx + jitter(k) * half * 0.55} cy={y(v)} r={many ? 1.5 : 2.2} fill={color} fillOpacity={many ? 0.55 : 0.85} />
       ))}
       <line x1={cx - half - 3} x2={cx + half + 3} y1={y(s.median)} y2={y(s.median)} stroke="var(--ink)" strokeWidth={2.5} strokeLinecap="round" />
     </g>

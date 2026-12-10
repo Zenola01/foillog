@@ -20,6 +20,7 @@ import { pointsOfSail, POLAR_VERSION } from './pointsOfSail'
 import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
 import { bestDistanceWindow, bestNTimeWindows, bestTimeWindow } from './speed'
+import { cutStretches } from './stretches'
 import { balanceWind, estimateWind } from './wind'
 import { crewWind, curveMean, curveRange, ownWind, shiftCurve, TURN_MIN, windPerPoint } from './windShift'
 
@@ -86,6 +87,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
   const stops = findStops(tr, foil, maneuvers, found?.falls)
   const sail = windAt ? pointsOfSail(tr, foil, windAt, rawLegs, maneuvers) : null
   const legs = rawLegs.map((l) => describeLeg(tr, l, foil, windAt))
+  const stretches = sail ? cutStretches(tr, rawLegs, sail.steady).map((l) => describeLeg(tr, l, foil, windAt)) : []
 
   // Totals.
   let moving = 0
@@ -177,6 +179,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     records,
     s5x10Windows: five?.windows ?? [],
     legs,
+    stretches,
     maneuvers,
     stops,
     wind,

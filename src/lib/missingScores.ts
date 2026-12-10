@@ -7,7 +7,7 @@ import { analyzeInWorker } from './engine'
 import { useLibrary } from './library'
 import { useSettings } from './settings'
 import { getSessionData, type SessionRecord } from './store'
-import type { SessionPerf, SessionSummary } from './types'
+import type { OwnWind, SessionPerf, SessionSummary } from './types'
 
 /** Each session gets one try per start of the app: one that fails waits for the next start. */
 const tried = new Set<string>()
@@ -56,31 +56,37 @@ export function useMissingScores(rows: CloudSession[] | null, local: SessionReco
 let othersDb: UseStore | null = null
 const othersStore = () => (othersDb ??= createStore('foillog-others-perf', 'perf'))
 
+/** What an older app left out of a session's summary. */
+interface OthersNumbers {
+  perf: SessionPerf | null
+  windOwn: OwnWind | null
+}
+
 /** Since the app started, so that coming back to the list asks for nothing twice. */
-const asked = new Map<string, Promise<SessionPerf | null>>()
+const asked = new Map<string, Promise<OthersNumbers>>()
 
 /** Worked out from the track the first time, then kept on this device. */
-function othersPerf(r: CloudSession, foilOnKn: number): Promise<SessionPerf | null> {
-  // Correcting the wind changes the scores, so what they came from is part of the key.
-  const key = perfKey(r.id, r.wind_override, r.model_wind?.dir)
+function othersNumbers(r: CloudSession, foilOnKn: number): Promise<OthersNumbers> {
+  // Correcting the wind changes them, so what they came from is part of the key.
+  const key = perfKey(r.id, r.wind_override, r.model_wind?.dir, 'own')
   const known = asked.get(key)
   if (known) return known
   const work = (async () => {
     try {
-      const saved = await get<SessionPerf | null>(key, othersStore())
-      if (saved !== undefined) return saved
+      const saved = await get<OthersNumbers>(key, othersStore())
+      if (saved) return saved
     } catch {
       // Nothing kept on this device: work it out each time.
     }
     const d = await loadTrack(r)
     const { summary } = await analyzeInWorker(d.track, d.wind, { foilOnKn, windOverride: r.wind_override, modelWind: r.model_wind })
-    const perf = summary.perf ?? null
+    const numbers: OthersNumbers = { perf: summary.perf ?? null, windOwn: summary.windOwn ?? null }
     try {
-      await set(key, perf, othersStore())
+      await set(key, numbers, othersStore())
     } catch {
       // Not kept; fine.
     }
-    return perf
+    return numbers
   })()
   asked.set(key, work)
   work.catch(() => asked.delete(key))
@@ -100,7 +106,7 @@ export function useOthersPerf(rows: CloudSession[] | null, me: string | undefine
       for (const r of rows ?? []) {
         if (r.user_id === me || !lacksPerf(r.summary)) continue
         try {
-          const perf = await othersPerf(r, foilOnKn)
+          const { perf } = await othersNumbers(r, foilOnKn)
           if (!alive) return
           setPerfs((m) => new Map(m).set(r.id, perf))
         } catch {
@@ -113,4 +119,18 @@ export function useOthersPerf(rows: CloudSession[] | null, me: string | undefine
     }
   }, [rows, me, foilOnKn])
   return perfs
+}
+
+/**
+ * A crew session with its own wind (see ownWind), which another session's crew wind is made from: from
+ * its track when its owner's app has not kept it yet. As it came when the track cannot be read now.
+ */
+export async function withOwnWind(r: CloudSession, foilOnKn: number): Promise<CloudSession> {
+  if (r.summary.windOwn !== undefined) return r
+  try {
+    const { windOwn } = await othersNumbers(r, foilOnKn)
+    return { ...r, summary: { ...r.summary, windOwn } }
+  } catch {
+    return r
+  }
 }

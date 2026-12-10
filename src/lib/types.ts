@@ -309,6 +309,8 @@ export interface SessionAnalysis {
   /** The five windows behind the 5×10 s record. */
   s5x10Windows: SpeedRecord[]
   legs: Leg[]
+  /** The steady sailing of the legs, 10-20 s at a time (see cutStretches): what the best upwind and downwind come from. Empty without the wind. */
+  stretches: Leg[]
   maneuvers: Maneuver[]
   stops: Stop[]
   wind: WindEstimate

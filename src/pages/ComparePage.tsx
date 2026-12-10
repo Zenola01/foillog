@@ -294,7 +294,6 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, sessions == null])
 
-  const candidates = useWindCandidates(read ? read.map((x) => x.rec.summary.start) : null)
   const userId = user?.id
   const accountName = profile?.display_name
   const selves = useMemo(
@@ -312,6 +311,7 @@ function CompareView({ ids, onChange }: { ids: string[]; onChange: () => void })
       ) ?? null,
     [read, userId, settings, accountName],
   )
+  const candidates = useWindCandidates(selves)
   const winds = useMemo(() => {
     if (!read || !selves || !candidates) return null
     // On the water together: one wind for all of them, read from their tracks and those of whoever else was there.
@@ -380,7 +380,7 @@ function Comparison({ items, wind, sameTime, settings, onChange }: ComparisonPro
     [items, colors],
   )
   const legRiders = useMemo(
-    () => series.map((s) => ({ id: s.rec.id, name: s.name, color: s.color, legs: s.a.legs, track: s.data.track })),
+    () => series.map((s) => ({ id: s.rec.id, name: s.name, color: s.color, legs: s.a.stretches, track: s.data.track })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, colors],
   )

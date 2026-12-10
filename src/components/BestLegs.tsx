@@ -1,12 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { bestLegs, legPool, MIN_LEG_SECONDS, type BestLegs, type LegAverages } from '../lib/analysis/bestLegs'
+import { bestLegs, legPool, type BestLegs, type LegAverages } from '../lib/analysis/bestLegs'
 import { legHeel } from '../lib/analysis/heel'
 import { DOWNWIND_MIN, UPWIND_MAX, type Course } from '../lib/analysis/pointsOfSail'
 import { pointWeights } from '../lib/analysis/series'
+import { STRETCH_SECONDS } from '../lib/analysis/stretches'
 import { useSettings, type Settings } from '../lib/settings'
 import type { Leg, Track } from '../lib/types'
 import { rankValues, type Rank } from '../lib/stats'
-import { fmtDuration, fmtSpeed, SPEED_SHORT, toUnit } from '../lib/units'
+import { fmtClockDuration, fmtDuration, fmtSpeed, SPEED_SHORT, toUnit } from '../lib/units'
 import { Distribution } from './Distribution'
 import { btnSecondary, card, LineKey, Segmented, StatTile, zones } from './ui'
 
@@ -18,34 +19,31 @@ const SHARES = [
 ]
 
 const COURSE: Record<Course, string> = { up: 'Bolina', reach: 'Traverso', down: 'Poppa' }
-/** Bolina and poppa first: they are what the best legs are about; the reaching comes after. */
+/** Bolina and poppa first: they are what the best moments are about; the reaching comes after. */
 const ORDER: Course[] = ['up', 'down', 'reach']
 const deg = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v)}°`)
-const legsWord = (n: number) => (n === 1 ? 'bordo' : 'bordi')
 
-/** Which legs the averages use: all of them, or the best share. The choice is kept in the settings. */
+/** How much of the sailing the averages use: all of it, or the best share. The choice is kept in the settings. */
 export function TopShareToggle() {
   const { settings, update } = useSettings()
-  return <Segmented label="Quali bordi" value={settings.topShare} onChange={(topShare) => update({ topShare })} options={SHARES} />
+  return <Segmented label="Quali momenti" value={settings.topShare} onChange={(topShare) => update({ topShare })} options={SHARES} />
 }
 
 const rule =
-  `Bolina: bordi a meno di ${UPWIND_MAX}° dal vento; traverso tra ${UPWIND_MAX}° e ${DOWNWIND_MIN}°; poppa oltre ${DOWNWIND_MIN}°. ` +
-  `Contano i bordi di almeno ${MIN_LEG_SECONDS} s, per più di metà in foil: bolina e poppa ordinati per VMG, il traverso per velocità.`
+  `Bolina: a meno di ${UPWIND_MAX}° dal vento; traverso tra ${UPWIND_MAX}° e ${DOWNWIND_MIN}°; poppa oltre ${DOWNWIND_MIN}°. ` +
+  `Conta il tempo in foil lontano dalle manovre, ${STRETCH_SECONDS} secondi alla volta: bolina e poppa ordinati per VMG, il traverso per velocità.`
 
 /**
- * Session page: averages of the best upwind and downwind legs, with all the legs for reference; the legs
- * picked out on the map only when asked for (`onMap`).
+ * Session page: averages of the best moments upwind and downwind, with all of them for reference; picked
+ * out on the map only when asked for (`onMap`). `legs`: the session's stretches.
  */
 export function BestLegsCard({
   legs,
   unit,
-  onSetWind,
   onMap,
 }: {
   legs: Leg[]
   unit: Settings['speedUnit']
-  onSetWind?: () => void
   onMap?: { shown: boolean; toggle: () => void }
 }) {
   const { settings } = useSettings()
@@ -53,18 +51,6 @@ export function BestLegsCard({
   const u = SPEED_SHORT[unit]
   const sp = (v: number | null | undefined) => fmtSpeed(v, unit)
 
-  if (!legs.some((l) => l.twa != null)) {
-    return (
-      <div className={`${card} space-y-2 p-4 text-sm`}>
-        <p className="text-ink-2">Per i bordi migliori di bolina e poppa serve la direzione del vento.</p>
-        {onSetWind && (
-          <button type="button" className={btnSecondary} onClick={onSetWind}>
-            Imposta il vento
-          </button>
-        )}
-      </div>
-    )
-  }
   const groups = ORDER.map((course) => ({ course, best: bestLegs(legs, course, share), all: bestLegs(legs, course, 1) }))
   const ref = (all: BestLegs | null, text: (a: BestLegs) => string) => (share < 1 && all ? `tutti: ${text(all)}` : undefined)
   // «dritta» and «sinistra» under the name of the course: short enough for the VMG to fit on a phone.
@@ -76,7 +62,7 @@ export function BestLegsCard({
       <td className="px-2 py-2 text-right tabular">{deg(s?.angle)}</td>
       <td className="px-2 py-2 text-right tabular">{sp(s?.speed)}</td>
       <td className="px-2 py-2 text-right tabular">{vmg ? sp(s?.vmg) : '–'}</td>
-      <td className="px-3 py-2 text-right tabular">{s ? s.legs : '–'}</td>
+      <td className="px-3 py-2 text-right tabular">{s ? fmtClockDuration(s.seconds) : '–'}</td>
     </tr>
   )
 
@@ -84,8 +70,8 @@ export function BestLegsCard({
     <div className={`${card} space-y-3 p-3.5`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-display text-[19px] leading-tight font-semibold">Bordi migliori</p>
-          <p className="text-xs text-ink-2">La media dei bordi migliori: gli angoli e le velocità a cui puntare.</p>
+          <p className="font-display text-[19px] leading-tight font-semibold">Momenti migliori</p>
+          <p className="text-xs text-ink-2">La loro media: gli angoli e le velocità a cui puntare.</p>
         </div>
         <TopShareToggle />
       </div>
@@ -94,8 +80,8 @@ export function BestLegsCard({
         <section key={course} className="space-y-1.5" aria-label={COURSE[course]}>
           <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
             <span className="font-semibold">{COURSE[course]}</span>
-            <span className="text-xs text-ink-2">
-              {best ? `${best.legs} ${legsWord(best.legs)} su ${best.of}, ${fmtDuration(best.seconds)}` : `nessun ${legsWord(1)} in foil`}
+            <span className="text-xs text-ink-2 tabular">
+              {best && all ? `${share < 1 ? `${fmtClockDuration(best.seconds)} su ` : ''}${fmtClockDuration(all.seconds)}` : 'nessun dato'}
             </span>
           </p>
           {best && course !== 'reach' && (
@@ -105,11 +91,10 @@ export function BestLegsCard({
               <StatTile label="Angolo" value={deg(best.angle)} sub={ref(all, (a) => deg(a.angle))} />
             </div>
           )}
-          {best && all && course === 'reach' && (
-            <div className={`${zones} [--cols:3] [--zone:var(--surface-2)]`}>
+          {best && course === 'reach' && (
+            <div className={`${zones} [--cols:2] [--zone:var(--surface-2)]`}>
               <StatTile label="Velocità" value={sp(best.speed)} unit={u} sub={ref(all, (a) => sp(a.speed))} />
               <StatTile label="Angolo" value={deg(best.angle)} sub={ref(all, (a) => deg(a.angle))} />
-              <StatTile label="Tempo a traverso" value={fmtDuration(all.seconds)} sub={`${all.legs} ${legsWord(all.legs)} in tutto`} />
             </div>
           )}
         </section>
@@ -131,7 +116,7 @@ export function BestLegsCard({
                 <th className="px-2 py-2 text-right font-medium">Angolo</th>
                 <th className="px-2 py-2 text-right font-medium">Velocità</th>
                 <th className="px-2 py-2 text-right font-medium">VMG</th>
-                <th className="px-3 py-2 text-right font-medium">Bordi</th>
+                <th className="px-3 py-2 text-right font-medium">Tempo</th>
               </tr>
             </thead>
             <tbody>
@@ -167,16 +152,16 @@ interface Row {
 /** Green for the best, red for the worst, as on the map. */
 const toneClass = (r: Rank | undefined) => (r === 'best' ? 'font-semibold text-good-text' : r === 'worst' ? 'font-semibold text-critical-text' : '')
 
-/** Compare page: each rider's best legs drawn against the wind, then all the numbers side by side. */
+/** Compare page: each rider's best moments drawn against the wind, then all the numbers side by side. */
 export function BestLegsCompare({
   riders,
   unit,
   sharedWind,
 }: {
-  /** `track`, when given, brings the heel of each leg where the device measures it. */
+  /** `legs`: the session's stretches. `track`, when given, brings their heel where the device measures it. */
   riders: { id: string; name: string; color: string; legs: Leg[]; track?: Track }[]
   unit: Settings['speedUnit']
-  /** True when the legs were measured against one wind for everybody. */
+  /** True when one wind for everybody was used. */
   sharedWind: boolean
 }) {
   const { settings } = useSettings()
@@ -212,7 +197,7 @@ export function BestLegsCompare({
         ))}
       </div>
       <p className="text-xs text-ink-2">
-        Vento dall’alto. Ogni linea va nella direzione dei bordi migliori ed è lunga quanto la loro velocità: in bolina fa più VMG il
+        Vento dall’alto. Ogni linea va nella direzione dei momenti migliori ed è lunga quanto la loro velocità: in bolina fa più VMG il
         pallino più in alto, in poppa il più in basso.
       </p>
       <LegCandles riders={riders} />
@@ -253,7 +238,7 @@ export function BestLegsCompare({
           </table>
         </div>
         <p className="px-3 pt-1 pb-3 text-xs text-ink-2">
-          {share < 1 ? `Media del top ${Math.round(share * 100)}% dei bordi di ognuno. ` : 'Media di tutti i bordi. '}
+          {share < 1 ? `Media del top ${Math.round(share * 100)}% di ognuno. ` : 'Media di tutti i momenti. '}
           {rule}
           {sharedWind && ' Eravate in acqua insieme: angoli e VMG usano lo stesso vento per tutti.'}
         </p>
@@ -265,13 +250,13 @@ export function BestLegsCompare({
 type Measure = { key: 'angle' | 'heel'; title: string; of: (rider: number, leg: Leg) => number | null }
 
 /**
- * Every leg upwind and downwind on one tack, one candle per rider: the angle to the wind (who sailed
- * higher or deeper, and how steadily) and, where the device measures it, the heel. All the legs, not
- * only the best; no colours, since neither wins anything alone.
+ * All the sailing upwind and downwind on one tack, not only the best, one candle per rider: the angle to
+ * the wind (who sailed higher or deeper, and how steadily) and, where the device measures it, the heel.
+ * No colours, since neither wins anything alone.
  */
 function LegCandles({ riders }: { riders: { id: string; name: string; color: string; legs: Leg[]; track?: Track }[] }) {
   const [tack, setTack] = useState<'S' | 'P'>('S')
-  // The heel of each leg, towards the wind positive, for the riders whose device measures it.
+  // The heel of each stretch, towards the wind positive, for the riders whose device measures it.
   const heels = useMemo(
     () =>
       riders.map((r) => {
@@ -292,7 +277,8 @@ function LegCandles({ riders }: { riders: { id: string; name: string; color: str
       const groups = riders.map((r, k) => {
         const pool = legPool(r.legs, course).filter((l) => (tack === 'S' ? l.twa! > 0 : l.twa! < 0))
         const values = pool.flatMap((l) => m.of(k, l) ?? [])
-        const note = m.key === 'heel' && !heels[k] ? 'non misurato' : values.length ? `${values.length} ${legsWord(values.length)}` : 'nessun bordo'
+        const time = pool.reduce((s, l) => s + (m.of(k, l) == null ? 0 : l.duration), 0)
+        const note = m.key === 'heel' && !heels[k] ? 'non misurato' : values.length ? fmtDuration(time) : 'nessun dato'
         return { key: r.id, label: r.name, color: r.color, note, values }
       })
       return groups.some((g) => g.values.length) ? [{ m, course, groups }] : []
@@ -304,7 +290,7 @@ function LegCandles({ riders }: { riders: { id: string; name: string; color: str
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold">{withHeel ? 'Angolo e sbandamento di tutti i bordi' : 'Angolo al vento di tutti i bordi'}</p>
+        <p className="text-sm font-semibold">{withHeel ? 'Angolo e sbandamento' : 'Angolo al vento'}</p>
         <Segmented
           compact
           label="Quali mure"
@@ -317,10 +303,10 @@ function LegCandles({ riders }: { riders: { id: string; name: string; color: str
         />
       </div>
       <p className="text-xs text-ink-2">
-        La candela va dal 25% al 75% dei bordi, la riga è la mediana. Tocca una candela per i numeri.
+        La candela va dal 25% al 75% del tempo, la riga è la mediana. Tocca una candela per i numeri.
         {withHeel && ' Sbandamento in gradi verso il vento, dal Vakaros; con il meno, sottovento.'}
       </p>
-      {!charts.length && <p className="text-sm text-ink-2">Nessun bordo con mure a {side}.</p>}
+      {!charts.length && <p className="text-sm text-ink-2">Nessun dato con mure a {side}.</p>}
       <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
         {charts.map(({ m, course, groups }) => (
           <div key={`${m.key}${course}`} className="min-w-0">
@@ -331,7 +317,7 @@ function LegCandles({ riders }: { riders: { id: string; name: string; color: str
               digits={0}
               minSpan={10}
               height={200}
-              label={`${m.title} dei bordi di ${COURSE[course].toLowerCase()} con mure a ${side}, rider per rider`}
+              label={`${m.title} in ${COURSE[course].toLowerCase()} con mure a ${side}, rider per rider`}
             />
           </div>
         ))}
@@ -341,7 +327,7 @@ function LegCandles({ riders }: { riders: { id: string; name: string; color: str
 }
 
 /**
- * One course for every rider: a line from where they start, in the direction of their best legs and as
+ * One course for every rider: a line from where they start, in the direction of their best moments and as
  * long as their speed, the wind blowing from the top. How high (upwind) or how low (downwind) its end
  * gets is the VMG, marked by a dashed line back to the wind's line.
  */
@@ -376,12 +362,19 @@ function CourseRays({
   const oy = up ? h - 12 : 12
   return (
     <section aria-label={COURSE[course]} className="min-w-0 space-y-1.5">
-      <p className="text-sm font-semibold">{COURSE[course]}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{COURSE[course]}</p>
+        {/* The wind, out of the way of the lines: at about 45° one of them ends in that corner. */}
+        {drawn.length > 0 && (
+          <svg viewBox="0 0 10 16" className="mr-1.5 h-4 w-2.5 shrink-0" aria-hidden="true">
+            <path d="M5 1.5V14.5M1 10.5L5 14.5L9 10.5" fill="none" stroke="var(--ink-2)" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </div>
       {drawn.length > 0 && (
         <svg viewBox={`0 0 160 ${h}`} className="block w-full" aria-hidden="true">
           {/* Thin lines, as thin on a wide screen as on a phone: the drawing grows, the strokes do not. */}
           <line x1={ox} x2={ox} y1={4} y2={h - 4} stroke="var(--grid)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          <path d="M150 3V15M146 11L150 15.5L154 11" fill="none" stroke="var(--ink-2)" strokeWidth={1.25} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           {/* The longest first, the shortest on top: two riders at the same angle still show both lines. */}
           {[...drawn].sort((p, q) => Math.hypot(q.across, q.along) - Math.hypot(p.across, p.along)).map(({ r, across, along }) => {
             const x = ox + across * scale
@@ -410,7 +403,7 @@ function CourseRays({
                   <span className={toneClass(ranks[k]) || 'font-semibold text-ink'}>VMG {sp(r.best.vmg)}</span> · {deg(r.best.angle)} · {sp(r.best.speed)} {u}
                 </>
               ) : (
-                'nessun bordo in foil'
+                'nessun dato'
               )}
             </span>
           </li>

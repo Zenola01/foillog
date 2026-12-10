@@ -1,9 +1,9 @@
 import type { Leg, Tack } from '../types'
 import { courseOf, type Course } from './pointsOfSail'
 
-// "Top 20% of the upwind legs": the legs sailed upwind (or downwind), ranked by the VMG each one
-// made good, and the averages of the best of them: the angle and speed to aim for. Reaching legs,
-// where VMG means little, are ranked by speed.
+// "Top 20% upwind": the stretches (see cutStretches) sailed upwind, or downwind, ranked by the VMG
+// each one made good, and the averages of the best of them: the angle and speed to aim for. Reaching,
+// where VMG means little, is ranked by speed. The scores read whole legs the same way.
 
 /** Shorter legs, or legs mostly off the foil, are not counted as a leg sailed. */
 export const MIN_LEG_SECONDS = 10
@@ -20,12 +20,19 @@ export interface LegAverages {
   angle: number
 }
 
-export interface BestLegs extends LegAverages {
+interface ChosenLegs extends LegAverages {
   /** The chosen legs, best first. */
   chosen: Leg[]
+}
+
+export interface BestLegs extends ChosenLegs {
   /** Legs of this course that qualified. */
   of: number
-  byTack: Record<Tack, LegAverages | null>
+  /**
+   * The same share of those on each tack by themselves: picked from both together, the weaker tack
+   * would be left with its few best or none, and look as good as the other.
+   */
+  byTack: Record<Tack, ChosenLegs | null>
 }
 
 /** VMG made good on this course: towards the wind upwind, away from it downwind (either way on a reach). */
@@ -60,17 +67,12 @@ export const legMade = (l: Leg, course: Course) => made(l, course)
  * averages; at least one leg when any qualifies. Null without the wind or without such legs.
  */
 export function bestLegs(legs: Leg[], course: Course, share: number): BestLegs | null {
-  const pool = legPool(legs, course)
-  if (!pool.length) return null
-  pool.sort((a, b) => score(b, course) - score(a, course))
-  const chosen = pool.slice(0, Math.max(1, Math.ceil(pool.length * share - 1e-9)))
-  return {
-    ...averages(chosen, course)!,
-    chosen,
-    of: pool.length,
-    byTack: {
-      S: averages(chosen.filter((l) => l.tack === 'S'), course),
-      P: averages(chosen.filter((l) => l.tack === 'P'), course),
-    },
+  const pool = legPool(legs, course).sort((a, b) => score(b, course) - score(a, course))
+  const top = (from: Leg[]): ChosenLegs | null => {
+    const chosen = from.slice(0, Math.max(1, Math.ceil(from.length * share - 1e-9)))
+    const means = averages(chosen, course)
+    return means && { ...means, chosen }
   }
+  const best = top(pool)
+  return best && { ...best, of: pool.length, byTack: { S: top(pool.filter((l) => l.tack === 'S')), P: top(pool.filter((l) => l.tack === 'P')) } }
 }

@@ -24,7 +24,7 @@ import {
   type Spot,
 } from '../lib/cloud'
 import { dayKey } from '../lib/crewStats'
-import { cloudRider, crewFor, crewKey, useWindCandidates } from '../lib/crewWind'
+import { cloudRider, crewFor, crewKey, useWindCandidates, type CrewMe } from '../lib/crewWind'
 import { analyzeInWorker } from '../lib/engine'
 import { haversine } from '../lib/geo'
 import { pastOfRow, useHistory } from '../lib/history'
@@ -95,11 +95,9 @@ function CloudSessionLoader({ id }: { id: string }) {
   const windOverride = row?.wind_override ?? null
   const modelDir = row?.model_wind?.dir ?? null
   // The other riders on the same water then: their winds go into this session's.
-  const candidates = useWindCandidates(row ? [row.summary.start] : null)
-  const crew = useMemo(
-    () => (row && candidates ? crewFor({ ids: [row.id], rider: cloudRider(row, user?.id), summary: row.summary }, candidates) : null),
-    [row, candidates, user?.id],
-  )
+  const me = useMemo<CrewMe | null>(() => (row ? { ids: [row.id], rider: cloudRider(row, user?.id), summary: row.summary } : null), [row, user?.id])
+  const candidates = useWindCandidates(me && [me])
+  const crew = useMemo(() => (me && candidates ? crewFor(me, candidates) : null), [me, candidates])
   const crewK = crewKey(crew)
   useEffect(() => {
     // The crew's sessions are waited for: the numbers then come once, with their wind.

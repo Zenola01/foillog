@@ -56,9 +56,9 @@ describe.skipIf(files.length === 0)('real sessions', () => {
   })
 
   it('the same track at 1 Hz gives about the same turn rate as at 5 Hz', () => {
-    const name = files.find((f) => f.endsWith('.vkx'))
-    if (!name) return
-    const { track, a } = load(name)
+    const fast = files.filter((f) => f.endsWith('.vkx')).map(load).find(({ track: { t } }) => (t[t.length - 1] - t[0]) / t.length < 300)
+    if (!fast) return
+    const { track, a } = fast
     const b = new TrackBuilder()
     for (let i = 0; i < track.t.length; i += 5) b.push(track.t[i], track.lat[i], track.lon[i])
     const slow = processTrack(b.build()).track

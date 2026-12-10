@@ -23,7 +23,7 @@ import { lacksPolar } from '../lib/analysis/pointsOfSail'
 import { indexAtTime } from '../lib/analysis/series'
 import { curveSpan, TURN_MIN } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
-import { crewFor, crewKey, localRider, useWindCandidates } from '../lib/crewWind'
+import { crewFor, crewKey, localRider, useWindCandidates, type CrewMe } from '../lib/crewWind'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
 import { angDiff, norm360 } from '../lib/geo'
@@ -131,11 +131,12 @@ function LocalSession({ id }: { id: string }) {
   const mine = !!rec && !rec.demo && isMyName(rec.rider, settings, profile?.display_name)
   const withCloud = mine && !!user
   // The other riders on the same water then: their winds go into this session's.
-  const candidates = useWindCandidates(rec ? [rec.summary.start] : null)
-  const crew = useMemo(
-    () => (rec && candidates ? crewFor({ ids: [rec.id], rider: localRider(rec, mine), demo: rec.demo, summary: rec.summary }, candidates) : null),
-    [rec, candidates, mine],
+  const me = useMemo<CrewMe | null>(
+    () => (rec ? { ids: [rec.id], rider: localRider(rec, mine), demo: rec.demo, summary: rec.summary } : null),
+    [rec, mine],
   )
+  const candidates = useWindCandidates(me && [me])
+  const crew = useMemo(() => (me && candidates ? crewFor(me, candidates) : null), [me, candidates])
   const crewK = crewKey(crew)
   // Read by the analysis below, which runs again only when the crew's winds change (crewK).
   const crewRef = useRef(crew)
@@ -368,14 +369,16 @@ export function SessionView({
   const rangeInfo = rangeIdx && rangeIdx[1] > rangeIdx[0] ? rangeStats(tr, a, rangeIdx[0], rangeIdx[1]) : null
 
   const mapTracks = useMemo<MapTrack[]>(() => [{ id: rec.id, track: tr, foil: a.foil }], [rec.id, tr, a.foil])
-  // The best legs (Andature tab): picked out on the map only when asked for, so that the track keeps
+  // The best moments (Andature tab): picked out on the map only when asked for, so that the track keeps
   // its speed colours and «Solo scia» only the trail.
   const share = settings.topShare
-  const top = useMemo(() => {
-    if (share >= 1) return null
-    const chosen = (['up', 'down', 'reach'] as const).flatMap((c) => bestLegs(a.legs, c, share)?.chosen ?? [])
-    return { legs: new Set(chosen), segments: chosen.map((l) => [l.i0, l.i1] as [number, number]) }
-  }, [a.legs, share])
+  const top = useMemo(
+    () =>
+      share < 1
+        ? (['up', 'down', 'reach'] as const).flatMap((c) => bestLegs(a.stretches, c, share)?.chosen ?? []).map((l): [number, number] => [l.i0, l.i1])
+        : null,
+    [a.stretches, share],
+  )
   const [legsShown, setLegsShown] = useState(false)
   const toggleLegs = () => {
     setLegsShown(!legsShown)
@@ -435,7 +438,7 @@ export function SessionView({
               tracks={mapTracks}
               cursor={cursor}
               range={range}
-              segments={tab === 'andature' && legsShown ? top?.segments : null}
+              segments={tab === 'andature' && legsShown ? top : null}
               maneuvers={a.maneuvers}
               stops={stopPoints}
               selectedManeuver={selMnv}
