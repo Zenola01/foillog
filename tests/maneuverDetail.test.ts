@@ -247,6 +247,9 @@ describe('speed and VMG in a manoeuvre', () => {
     // Downwind on one side is enough to read the whole way, and a tack always is.
     expect(oneTurn(140, -100).vmgTurnOnly).toBe(false)
     expect(oneTurn(80, -80).vmgTurnOnly).toBe(false)
+    // For jibes the reach runs to 120°, though downwind starts at 115° elsewhere.
+    expect(oneTurn(117, -117).vmgTurnOnly).toBe(true)
+    expect(oneTurn(126, -117).vmgTurnOnly).toBe(false)
     expect(detailAverages([reaches, oneTurn(140, -140)]).vmgSpan).toBe('mixed')
     expect(detailAverages([reaches]).vmgSpan).toBe('turn')
   })

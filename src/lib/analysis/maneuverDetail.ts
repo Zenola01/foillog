@@ -1,6 +1,5 @@
 import { angDiff, bearing, EARTH_RADIUS, norm180, RAD } from '../geo'
 import type { Maneuver, Track } from '../types'
-import { courseOf } from './pointsOfSail'
 import { windOf, type WindField } from './windShift'
 
 // What happens inside each manoeuvre: its path seen with the wind from the top, and how fast the
@@ -30,6 +29,11 @@ const MIN_TURN_ANGLE = 30
 const WAY_MS = 2000
 /** Shorter than this (m), that stretch says nothing about the direction. */
 const WAY_MIN_M = 3
+/**
+ * A jibe between legs no further off the wind than this (deg) goes from one reach to another, and its
+ * VMG is read over the turn alone. Downwind starts at 115° elsewhere; for jibes the user kept 120°.
+ */
+const JIBE_REACH_MAX = 120
 
 /** What a rate curve follows: how the GPS track bends, or how the board itself rotates (compass). */
 export type RateSource = 'track' | 'compass'
@@ -305,7 +309,7 @@ function detail(tr: Track, maneuvers: Maneuver[], k: number, windDir: number): M
   // Over the whole manoeuvre: how far it got up (or down) the wind, over the time it took. A jibe
   // from one reach to another, over the turn alone.
   const upwind = (i: number) => (lon[i] - lon0) * kx * sinW + (lat[i] - lat0) * ky * cosW
-  const reaching = (angle: number | null) => angle != null && courseOf(angle) !== 'down'
+  const reaching = (angle: number | null) => angle != null && Math.abs(angle) <= JIBE_REACH_MAX
   out.vmgTurnOnly = m.kind === 'jibe' && i1 > i0 && reaching(out.entryAngle) && reaching(out.exitAngle)
   const [from, to] = out.vmgTurnOnly ? [i0, i1] : [wayIn, wayOut]
   if (t[to] > t[from]) out.meanVmg = (towards * (upwind(to) - upwind(from))) / ((t[to] - t[from]) / 1000)
