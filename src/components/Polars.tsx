@@ -10,29 +10,22 @@ import {
   bandText,
   bestPolar,
   bestVmg,
-  comparePolar,
   isPolarBand,
   MIN_SECTOR_SECONDS,
   parseWind,
-  strongWeak,
   WIND_BANDS,
   windText,
   windValue,
   type BestBin,
   type PolarBand,
-  type PolarComparison,
-  type Side,
 } from '../lib/polars'
 import type { ThemeColors } from '../lib/theme'
-import type { CoursePerf, PolarBin, SessionPerf, Tack, WindBand } from '../lib/types'
-import { fmtNum, fmtPct, fmtShortDate, fmtSpeed, MS_TO_KN, SPEED_SHORT, toUnit, type SpeedUnit } from '../lib/units'
+import type { CoursePerf, SessionPerf, WindBand } from '../lib/types'
+import { fmtNum, fmtShortDate, fmtSpeed, MS_TO_KN, SPEED_SHORT, toUnit, type SpeedUnit } from '../lib/units'
 import { PolarChart, type PolarLine } from './PolarChart'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented, StatTile, zones } from './ui'
 
 const COURSE: Record<Course, string> = { up: 'Bolina', reach: 'Traverso', down: 'Poppa' }
-const TACK: Record<Tack, string> = { S: 'dritta', P: 'sinistra' }
-/** «bolina con mure a sinistra» */
-const sideText = (s: Side) => `${COURSE[s.course].toLowerCase()} con mure a ${TACK[s.tack]}`
 const calmBelow = (unit: SpeedUnit) => `${fmtNum(toUnit(WIND_BANDS[0].fromKn / MS_TO_KN, unit), unit === 'ms' ? 1 : 0)} ${SPEED_SHORT[unit]}`
 
 /** Whose best a session is compared with, in the words each sentence needs. */
@@ -43,8 +36,6 @@ export interface Whose {
   title: string
   /** «il tuo meglio» */
   the: string
-  /** «del tuo meglio» */
-  of: string
   /** «tuo meglio» */
   short: string
   /** «nella tua uscita migliore» */
@@ -53,12 +44,11 @@ export interface Whose {
 
 export const whose = (mine: boolean, rider: string): Whose =>
   mine
-    ? { mine, title: 'Il tuo meglio', the: 'il tuo meglio', of: 'del tuo meglio', short: 'tuo meglio', bestSession: 'nella tua uscita migliore' }
+    ? { mine, title: 'Il tuo meglio', the: 'il tuo meglio', short: 'tuo meglio', bestSession: 'nella tua uscita migliore' }
     : {
         mine,
         title: `Il meglio di ${rider}`,
         the: `il meglio di ${rider}`,
-        of: `del meglio di ${rider}`,
         short: `meglio di ${rider}`,
         bestSession: 'nella sua uscita migliore',
       }
@@ -66,7 +56,6 @@ export const whose = (mine: boolean, rider: string): Whose =>
 export interface VsBest {
   band: PolarBand
   best: BestBin[]
-  cmp: PolarComparison | null
   vmg: ReturnType<typeof bestVmg>
   /** Upwind and downwind averages of the session with the best average VMG. */
   courses: Record<'up' | 'down', CoursePerf | null>
@@ -74,20 +63,19 @@ export interface VsBest {
   count: number
 }
 
-/** A session against the best of the rider's other sessions in the same wind; null until those are known. */
-export function useVsBest(polar: PolarBin[] | null, band: WindBand | null, others: PastSession[] | null): VsBest | null {
+/** The best of the rider's other sessions in the same wind, to set a session against; null until those are known. */
+export function useVsBest(band: WindBand | null, others: PastSession[] | null): VsBest | null {
   return useMemo(() => {
     if (!isPolarBand(band) || !others) return null
     const best = bestPolar(others, band)
     return {
       band,
       best,
-      cmp: polar && best.length ? comparePolar(polar, best) : null,
       vmg: bestVmg(others, band),
       courses: bestCourses(others, band),
       count: others.filter((o) => o.band === band && o.polar?.length).length,
     }
-  }, [polar, band, others])
+  }, [band, others])
 }
 
 /** «(fascia 12–18 kn)», «(sotto 7 kn)» */
@@ -223,7 +211,7 @@ function WindSpeedForm({
   )
 }
 
-/** Under the session's polar: how close it came to the best, course by course. */
+/** Under the session's polar: what the dashed line is, and the advice on the angle or the speed. */
 export function VsBestSummary({
   vs,
   band,
@@ -256,85 +244,29 @@ export function VsBestSummary({
   }
   if (!vs) return note('Carico le altre uscite…')
   if (!vs.best.length) return note(`Nessun’altra uscita con ${bandText(band, unit)}: questa farà da riferimento per le prossime.`)
-  if (!vs.cmp) {
-    return note(
-      `Troppo pochi tratti in foil agli stessi angoli ${who.of} per un confronto: servono almeno ${MIN_SECTOR_SECONDS} secondi per angolo.`,
-    )
-  }
-  const { cmp } = vs
   return (
     <div className="space-y-2 border-t border-line pt-3">
-      <p className="text-sm">
-        In tutto <b>{fmtPct(cmp.overall.ratio)}</b> {who.of} con {bandText(band, unit)}.
-      </p>
-      <div className={`${zones} [--cols:3] [--zone:var(--surface-2)]`}>
-        {(['up', 'reach', 'down'] as const).map((c) => {
-          const all = cmp.byCourse[c]
-          const { S, P } = cmp.byTack[c]
-          return (
-            <StatTile
-              key={c}
-              label={COURSE[c]}
-              value={all ? fmtPct(all.ratio) : '–'}
-              sub={
-                !all ? (
-                  'non confrontabile'
-                ) : S && P ? (
-                  <span className="flex flex-wrap gap-x-2.5">
-                    <span>dritta {fmtPct(S.ratio)}</span>
-                    <span>sinistra {fmtPct(P.ratio)}</span>
-                  </span>
-                ) : (
-                  `solo mure a ${S ? 'dritta' : 'sinistra'}`
-                )
-              }
-            />
-          )
-        })}
-      </div>
       <Advice
-        sides={strongWeak(cmp)}
         courses={(['up', 'down'] as const).map((c) => courseAdvice(c, perf?.[c], vs.courses[c])).filter((x): x is CourseAdvice => x != null)}
         who={who}
         unit={unit}
       />
       <p className="text-xs text-ink-2">
-        Angolo per angolo, la velocità di questa uscita rispetto {vs.count === 1 ? 'all’altra uscita' : `alla migliore delle altre ${vs.count} uscite`} con{' '}
-        {bandName(band).toLowerCase()} (linea tratteggiata).
-        {cmp.faster > 0 && ` Più veloce ${who.of} in ${cmp.faster === 1 ? '1 angolo' : `${cmp.faster} angoli`} su ${cmp.sectors}.`}
+        Linea tratteggiata: {who.the},{' '}
+        {vs.count === 1 ? 'l’altra uscita' : `angolo per angolo la più veloce delle altre ${vs.count} uscite`} con {bandName(band).toLowerCase()}.
       </p>
     </div>
   )
 }
 
 /**
- * Under the comparison: the tack that went best and worst, then on each course what the VMG was
- * lost on against the best session, the angle to the wind or the speed, and which way to steer.
+ * On each course, what the VMG was lost on against the best session, the angle to the wind or the
+ * speed, and which way to steer.
  */
-function Advice({
-  sides,
-  courses,
-  who,
-  unit,
-}: {
-  sides: ReturnType<typeof strongWeak>
-  courses: CourseAdvice[]
-  who: Whose
-  unit: SpeedUnit
-}) {
-  if (!sides && !courses.length) return null
+function Advice({ courses, who, unit }: { courses: CourseAdvice[]; who: Whose; unit: SpeedUnit }) {
+  if (!courses.length) return null
   return (
     <ul className="space-y-1 text-sm">
-      {sides && (
-        <>
-          <li>
-            <b>Punto forte</b>: {sideText(sides.strong)}, {fmtPct(sides.strong.ratio)} {who.of}.
-          </li>
-          <li>
-            <b>Da migliorare</b>: {sideText(sides.weak)}, {fmtPct(sides.weak.ratio)} {who.of}.
-          </li>
-        </>
-      )}
       {courses.map(({ course, lack, mine, best, steer }) => (
         <li key={course}>
           <b>

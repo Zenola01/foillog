@@ -31,7 +31,7 @@ import { pastOfRecord, pastOfRow, useHistory, type PastSession } from '../lib/hi
 import { useLibrary } from '../lib/library'
 import { boardRows, type LiveRider } from '../lib/liveMetrics'
 import { prefersReducedMotion } from '../lib/motion'
-import { bandName, bandOfSpeed } from '../lib/polars'
+import { bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { useTheme, type ThemeColors } from '../lib/theme'
@@ -410,7 +410,7 @@ export function SessionView({
 
   // The polar against the best of the rider's other sessions in the same wind (as typed in).
   const band = bandOfSpeed(rec.windSpeed)
-  const vs = useVsBest(a.polar, band, others)
+  const vs = useVsBest(band, others)
   // The rider's average scores, over this session and the others (never the examples).
   const average = useMemo(
     () =>
@@ -681,14 +681,6 @@ export function SessionView({
             )}
             {reach && (
               <StatTile label="Traverso" value={fmtDuration(reach.seconds)} sub={`media ${sp(reach.speed)} ${u}`} onClick={() => changeTab('andature')} />
-            )}
-            {vs?.cmp && (
-              <StatTile
-                label="Polare"
-                value={fmtPct(vs.cmp.overall.ratio)}
-                sub={`${who.of}, ${bandName(vs.band).toLowerCase()}`}
-                onClick={() => changeTab('andature')}
-              />
             )}
             {sum.longestFlight && (
               <StatTile
