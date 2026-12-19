@@ -223,7 +223,7 @@ function Records({ userId }: { userId?: string }) {
               {vmgCharts.courses && (
                 <>
                   <p className="mt-3 text-sm font-semibold">VMG in bolina e in poppa</p>
-                  <p className="text-xs text-ink-2">La media di ogni uscita ({u}); tocca un punto per il vento di quel giorno.</p>
+                  <p className="text-xs text-ink-2">La media di ogni uscita senza il terzo peggiore ({u}); tocca un punto per il vento di quel giorno.</p>
                   <EChart option={vmgCharts.courses} height={230} label="VMG medio in bolina e in poppa nelle varie uscite" />
                 </>
               )}

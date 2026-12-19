@@ -18,19 +18,19 @@ export const POLAR_VERSION = 2
 export const lacksPolar = (s: SessionSummary) => s.windDir != null && s.polarV !== POLAR_VERSION
 
 /**
- * Points of sail by |TWA|: upwind under UPWIND_MAX, downwind over DOWNWIND_MIN, a reach in between.
- * Reaching is kept apart: going back and forth across the wind (waiting for friends, say) would
- * otherwise drag down both the upwind and the downwind numbers.
+ * Points of sail by |TWA|: upwind under UPWIND_MAX, downwind from DOWNWIND_MIN (as the user set it on
+ * 2026-12-19), a reach in between. Reaching is kept apart: going back and forth across the wind
+ * (waiting for friends, say) would otherwise drag down both the upwind and the downwind numbers.
  */
 export const UPWIND_MAX = 70
-export const DOWNWIND_MIN = 120
+export const DOWNWIND_MIN = 115
 
 export type Course = 'up' | 'reach' | 'down'
 
 export function courseOf(twa: number | null): Course | null {
   if (twa == null) return null
   const a = Math.abs(twa)
-  return a < UPWIND_MAX ? 'up' : a > DOWNWIND_MIN ? 'down' : 'reach'
+  return a < UPWIND_MAX ? 'up' : a >= DOWNWIND_MIN ? 'down' : 'reach'
 }
 
 export interface SailResult {

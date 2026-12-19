@@ -69,8 +69,8 @@ describe('best legs', () => {
   })
 
   it('puts the reaching in a class of its own, ranked by speed', () => {
-    const legs = [...upwind, leg(75, 9), leg(285, 12), leg(115, 14), leg(90, 11)]
-    // 75° and 115° off the wind are reaches now: neither upwind nor downwind.
+    const legs = [...upwind, leg(75, 9), leg(285, 12), leg(112, 14), leg(90, 11)]
+    // 75° and 112° off the wind are reaches: neither upwind nor downwind.
     expect(bestLegs(legs, 'up', 1)!.of).toBe(10)
     expect(bestLegs(legs, 'down', 1)).toBeNull()
     const r = bestLegs(legs, 'reach', 0.5)!

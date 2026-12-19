@@ -30,7 +30,7 @@ export function TopShareToggle() {
 }
 
 const rule =
-  `Bolina: a meno di ${UPWIND_MAX}° dal vento; traverso tra ${UPWIND_MAX}° e ${DOWNWIND_MIN}°; poppa oltre ${DOWNWIND_MIN}°. ` +
+  `Bolina: a meno di ${UPWIND_MAX}° dal vento; traverso tra ${UPWIND_MAX}° e ${DOWNWIND_MIN}°; poppa da ${DOWNWIND_MIN}°. ` +
   `Conta il tempo in foil lontano dalle manovre, ${STRETCH_SECONDS} secondi alla volta: bolina e poppa ordinati per VMG, il traverso per velocità.`
 
 /**

@@ -23,18 +23,20 @@ function perfOf(up: [number, number, number] | null, down: [number, number, numb
  * The sessions upwind and downwind were fitted on, as analysed, with their known scores. Their known
  * turn scores read the lowest speed through the turn, which no longer counts: the turns are left out.
  * A third, 18/10/2026 in a strong wind, was scored asking 10% more, which a strong wind no longer does.
+ * Downwind from 115° (2026-12-19), the wide runs of 22/10 put it a little under its known downwind
+ * score and 29/10 a little over: the two together where they were.
  */
 const known = [
   {
     name: '22/10/2026, medium wind',
     wind: MEDIUM,
-    perf: perfOf([10.92, 17.66, 51.6], [18.66, 24.41, 140.0], null, null),
+    perf: perfOf([11.74, 18.0, 49.05], [14.85, 22.65, 130.86], null, null),
     scores: { up: 89, down: 83 },
   },
   {
     name: '29/10/2026, medium wind',
     wind: MEDIUM,
-    perf: perfOf([11.63, 17.68, 48.7], [17.44, 23.21, 138.7], null, null),
+    perf: perfOf([12.25, 17.67, 46.12], [16.25, 23.17, 134.68], null, null),
     scores: { up: 90, down: 80 },
   },
 ]
@@ -116,7 +118,7 @@ describe('session scores', () => {
   it('measures the downwind angle from dead downwind', () => {
     const base = sessionScores(reference, MEDIUM)!
     const deeper = sessionScores({ ...reference, down: { ...reference.down!, twa: 155 } }, MEDIUM)!
-    const shallower = sessionScores({ ...reference, down: { ...reference.down!, twa: 131 } }, MEDIUM)!
+    const shallower = sessionScores({ ...reference, down: { ...reference.down!, twa: 120 } }, MEDIUM)!
     expect(deeper.down!).toBeGreaterThan(base.down!)
     expect(shallower.down!).toBeLessThan(base.down!)
   })
@@ -183,23 +185,29 @@ describe('what a session is scored on', () => {
   /** Legs alone, without manoeuvres: the track only measures turns. */
   const noTurns = simTrack({ windFrom: 0, legs: [{ twa: 90, seconds: 10, kn: 10 }], noiseM: 0 })
 
-  it('takes the average of all the legs, not the best ones', () => {
-    const legs = [leg(40, 20), leg(50, 16), leg(50, 16), leg(50, 16), leg(150, 25), leg(135, 17), leg(135, 17), leg(135, 17)]
-    const perf = sessionPerf(legs, [], noTurns, 0)
-    expect(perf.up!.twa).toBeCloseTo((40 + 3 * 50) / 4, 1)
-    expect(perf.up!.sog * MS_TO_KN).toBeCloseTo((20 + 3 * 16) / 4, 1)
-    expect(perf.up!.seconds).toBe(120)
-    expect(perf.down!.twa).toBeCloseTo((150 + 3 * 135) / 4, 1)
+  it('leaves out the worst third of the time on each tack, and averages the rest', () => {
+    // Starboard: a fast leg, three steady ones and a slow one, waiting for a friend. 150 s, 100 counted.
+    const starboard = [leg(40, 20), leg(50, 16), leg(50, 16), leg(50, 16), leg(55, 8)]
+    // Port, slower all along: still counted, by its own best two thirds. 90 s, 60 counted.
+    const port = [leg(-50, 14), leg(-50, 14), leg(-55, 13)]
+    const downwind = [leg(150, 25), leg(135, 17), leg(135, 17), leg(135, 17)]
+    const perf = sessionPerf([...starboard, ...port, ...downwind], [], noTurns, 0)
+    expect(perf.up!.seconds).toBe(240)
+    expect(perf.up!.sog * MS_TO_KN).toBeCloseTo((20 * 30 + 16 * 70 + 14 * 60) / 160, 1)
+    expect(perf.up!.twa).toBeCloseTo((40 * 30 + 50 * 70 + 50 * 60) / 160, 1)
     expect(perf.down!.seconds).toBe(120)
+    expect(perf.down!.twa).toBeCloseTo((150 * 30 + 135 * 50) / 80, 1)
   })
 
   it('leaves reaches out, also close to upwind or downwind', () => {
     // The session of 7/9/2026: all reaches, the closest at 65°, with no upwind to speak of.
-    const reaches = [leg(65, 20, 141), leg(68, 19, 285), leg(100, 22, 117), leg(115, 22, 180), leg(125, 24, 60)]
+    const reaches = [leg(65, 20, 141), leg(68, 19, 285), leg(100, 22, 117), leg(112, 22, 180), leg(110, 24, 60)]
     const perf = sessionPerf(reaches, [], noTurns, 0)
     expect(perf.up).toBeNull()
     expect(perf.down).toBeNull()
     expect(sessionScores(perf, MEDIUM)).toBeNull()
+    // Downwind starts at 115°.
+    expect(sessionPerf([leg(115, 22, 180)], [], noTurns, 0).down!.seconds).toBe(180)
   })
 
   it('averages the VMG through every turn, as the manoeuvres tab shows it, a fall as no ground made', () => {

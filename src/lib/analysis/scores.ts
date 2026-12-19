@@ -2,27 +2,37 @@ import { RAD } from '../geo'
 import { bandOfSpeed } from '../polars'
 import type { CoursePerf, Leg, Maneuver, SessionPerf, SessionSummary, Track, TurnPerf, WindBand } from '../types'
 import { MS_TO_KN } from '../units'
-import { bestLegs } from './bestLegs'
+import { legMade, legPool } from './bestLegs'
 import { maneuverDetails } from './maneuverDetail'
 import type { WindField } from './windShift'
 
 // Scores from 1 to 100 for each part of a session, against what the wind allowed. As in a race, VMG
-// counts above all. Upwind and downwind look at the average of all the legs really sailed that way:
-// their VMG, then the angle to the wind, so that at the same VMG closer and slower beats wider and
-// faster (speed for itself counts for nothing). Tacks and jibes look at the VMG through the turn: the
+// counts above all. Upwind and downwind look at the legs sailed that way, less the worst third of the
+// time on each tack (sailing around, waiting for friends): the average of the rest, its VMG, then the
+// angle to the wind, so that at the same VMG closer and slower beats wider and faster (speed for
+// itself counts for nothing). Tacks and jibes look at the VMG through the turn: the
 // ground made towards the wind, or away from it, while turning. Each number is measured as a share
 // of a top value; the score is the square root of that share, so that points get dearer the higher
 // they are.
 
 /**
  * Raised when what SessionPerf holds changes: sessions with an older one get analysed again. 7: the
- * wind of each moment, read from all the sailing.
+ * wind of each moment, read from all the sailing. 8: downwind from 115°, the worst third left out.
  */
-export const PERF_VERSION = 7
+export const PERF_VERSION = 8
 
-/** Legs beyond these wind angles (deg) are reaches, and neither upwind nor downwind score counts them. */
+/**
+ * Legs further off the wind than this (deg) are reaches for the upwind score. Downwind is downwind
+ * as everywhere else (DOWNWIND_MIN): the worst third, left out, takes away the slow wide ones.
+ */
 const UPWIND_WITHIN = 60
-const DOWNWIND_BEYOND = 130
+
+/**
+ * On each tack, the share of the time on a course the scores read: the legs with the best VMG. The
+ * rest is mostly sailing around or waiting for friends (the user, 2026-12-19). On each tack by
+ * itself, so that a weaker tack still counts for what it is.
+ */
+const SERIOUS_SHARE = 2 / 3
 
 /**
  * With less sailing on a course, or fewer manoeuvres of a kind, there is nothing to score. A minute:
@@ -37,13 +47,14 @@ const MIN_PARTS_FOR_OVERALL = 2
 
 /**
  * The top values in a medium wind, in knots and degrees (the angle off the wind upwind, off dead
- * downwind downwind). Upwind and downwind were fitted on real sessions with known scores, in the
- * test file. The VMG through the turns was set on a real session of 22/10/2026 so that its
- * turns keep about the scores they had when the lowest speed was scored instead (78 and 82).
+ * downwind downwind). The VMG upwind and downwind was fitted again on 2026-12-19, downwind from 115°
+ * and the worst third left out, on two real sessions with known scores, in the test file. The VMG
+ * through the turns was set on a real session of 22/10/2026 so that its turns keep about the scores
+ * they had when the lowest speed was scored instead (78 and 82).
  */
 const FULL_MARKS = {
-  up: { vmg: 14.1, angle: 39.9 },
-  down: { vmg: 27.2, angle: 27.4 },
+  up: { vmg: 15.1, angle: 39.9 },
+  down: { vmg: 23, angle: 27.4 },
   tack: 8.2,
   jibe: 17.9,
 }
@@ -62,10 +73,33 @@ const OVERALL_WEIGHT = { up: 0.3, down: 0.3, tack: 0.2, jibe: 0.2 }
 
 const stored = (v: number) => Math.round(v * 100) / 100
 
+/**
+ * The averages over the best SERIOUS_SHARE of the time on `course` (by VMG, on each tack), the leg
+ * at the edge counted for the part of it that fits; `seconds`: all the time on the course.
+ */
 function coursePerf(legs: Leg[], course: 'up' | 'down'): CoursePerf | null {
-  const sailed = legs.filter((l) => l.twa != null && (course === 'up' ? Math.abs(l.twa) < UPWIND_WITHIN : Math.abs(l.twa) > DOWNWIND_BEYOND))
-  const mean = bestLegs(sailed, course, 1)
-  return mean && { vmg: stored(mean.vmg), sog: stored(mean.speed), twa: stored(mean.angle), seconds: Math.round(mean.seconds) }
+  const sailed = legPool(legs, course).filter((l) => course === 'down' || Math.abs(l.twa!) < UPWIND_WITHIN)
+  let seconds = 0
+  let kept = 0
+  let vmg = 0
+  let sog = 0
+  let twa = 0
+  for (const starboard of [true, false]) {
+    const side = sailed.filter((l) => l.twa! > 0 === starboard).sort((a, b) => legMade(b, course) - legMade(a, course))
+    const total = side.reduce((s, l) => s + l.duration, 0)
+    seconds += total
+    let left = total * SERIOUS_SHARE
+    for (const l of side) {
+      if (left <= 0) break
+      const w = Math.min(l.duration, left)
+      left -= w
+      kept += w
+      vmg += legMade(l, course) * w
+      sog += (l.distance / l.duration) * w
+      twa += Math.abs(l.twa!) * w
+    }
+  }
+  return kept > 0 ? { vmg: stored(vmg / kept), sog: stored(sog / kept), twa: stored(twa / kept), seconds: Math.round(seconds) } : null
 }
 
 /**
