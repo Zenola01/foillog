@@ -22,6 +22,7 @@ function perfOf(up: [number, number, number] | null, down: [number, number, numb
 /**
  * The sessions upwind and downwind were fitted on, as analysed, with their known scores. Their known
  * turn scores read the lowest speed through the turn, which no longer counts: the turns are left out.
+ * A third, 18/10/2026 in a strong wind, was scored asking 10% more, which a strong wind no longer does.
  */
 const known = [
   {
@@ -35,12 +36,6 @@ const known = [
     wind: MEDIUM,
     perf: perfOf([11.63, 17.68, 48.7], [17.44, 23.21, 138.7], null, null),
     scores: { up: 90, down: 80 },
-  },
-  {
-    name: '18/10/2026, strong wind',
-    wind: STRONG,
-    perf: perfOf([11.46, 17.27, 47.7], [18.55, 24.84, 138.9], null, null),
-    scores: { up: 85, down: 79 },
   },
 ]
 /** The first of them, with the VMG of the tacks and jibes made on the foil in a session of that day. */
@@ -76,13 +71,14 @@ describe('session scores', () => {
     expect(Math.abs(s.overall! - (0.3 * s.up! + 0.3 * s.down! + 0.2 * s.tack! + 0.2 * s.jibe!))).toBeLessThanOrEqual(1)
   })
 
-  it('asks for more the stronger the wind', () => {
+  it('asks as much in a strong wind as in a medium one, and 5% less in a light one', () => {
     const light = sessionScores(reference, LIGHT)!
     const medium = sessionScores(reference, MEDIUM)!
-    const strong = sessionScores(reference, STRONG)!
+    expect(sessionScores(reference, STRONG)).toEqual(medium)
     for (const k of ['overall', 'up', 'down', 'tack', 'jibe'] as const) {
       expect(light[k]!).toBeGreaterThan(medium[k]!)
-      expect(medium[k]!).toBeGreaterThan(strong[k]!)
+      // Each share a fraction of 0.95 instead of 1: the score is its square root.
+      expect(Math.abs(light[k]! - medium[k]! / Math.sqrt(0.95))).toBeLessThan(1.5)
     }
   })
 
@@ -90,8 +86,9 @@ describe('session scores', () => {
     expect(sharedWindSpeed([kn(20), kn(14)])).toBeCloseTo(kn(17))
     expect(sharedWindSpeed([kn(20), null, undefined])).toBeCloseTo(kn(20))
     expect(sharedWindSpeed([null, undefined])).toBeNull()
-    // One typed in 20 kn (a strong wind), the other 17 (a medium one): both are scored at 18.5, strong.
-    expect(sessionScores(reference, sharedWindSpeed([kn(20), kn(17)]))).toEqual(sessionScores(reference, STRONG))
+    // One typed in 13 kn (a medium wind), the other 10 (a light one): both are scored at 11.5, light.
+    expect(sessionScores(reference, sharedWindSpeed([kn(13), kn(10)]))).toEqual(sessionScores(reference, LIGHT))
+    expect(sessionScores(reference, sharedWindSpeed([kn(13), kn(10)]))).not.toEqual(sessionScores(reference, kn(13)))
   })
 
   it('counts a session without the wind typed in as a medium wind', () => {
@@ -150,11 +147,11 @@ describe('session scores', () => {
     expect(jibesOnly.jibe).toBeGreaterThan(1)
   })
 
-  it('needs two minutes on a course and three manoeuvres of a kind', () => {
+  it('needs a minute on a course and three manoeuvres of a kind', () => {
     const short: SessionPerf = {
       v: PERF_VERSION,
-      up: { ...reference.up!, seconds: 119 },
-      down: { ...reference.down!, seconds: 120 },
+      up: { ...reference.up!, seconds: 59 },
+      down: { ...reference.down!, seconds: 60 },
       tack: { n: 2, vmg: kn(7) },
       jibe: { n: 3, vmg: kn(13) },
     }

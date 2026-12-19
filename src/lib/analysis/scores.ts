@@ -24,16 +24,21 @@ export const PERF_VERSION = 7
 const UPWIND_WITHIN = 60
 const DOWNWIND_BEYOND = 130
 
-/** With less sailing on a course, or fewer manoeuvres of a kind, there is nothing to score. */
-export const MIN_COURSE_SECONDS = 120
+/**
+ * With less sailing on a course, or fewer manoeuvres of a kind, there is nothing to score. A minute:
+ * a session of reaches with a few real runs still gets a downwind score (one of 19/12/2026 had 70 s).
+ */
+export const MIN_COURSE_SECONDS = 60
 export const MIN_TURNS = 3
+/** What a course is compared with to say what VMG was lost on wants more: a short one can be luck. */
+const ADVICE_SECONDS = 120
 /** With fewer parts than this, an overall score would only repeat them. */
 const MIN_PARTS_FOR_OVERALL = 2
 
 /**
  * The top values in a medium wind, in knots and degrees (the angle off the wind upwind, off dead
- * downwind downwind). Upwind and downwind were fitted on three real sessions with known scores, in
- * the test file. The VMG through the turns was set on a real session of 22/10/2026 so that its
+ * downwind downwind). Upwind and downwind were fitted on real sessions with known scores, in the
+ * test file. The VMG through the turns was set on a real session of 22/10/2026 so that its
  * turns keep about the scores they had when the lowest speed was scored instead (78 and 82).
  */
 const FULL_MARKS = {
@@ -47,10 +52,10 @@ const FULL_MARKS = {
 const VMG_WEIGHT = 0.85
 
 /**
- * How much of those top values each wind asks for. Strong comes from the same sessions; light is
- * an estimate, with no session to fit it on yet.
+ * How much of those top values each wind asks for, as the user set it (2026-12-19): a strong wind
+ * asks no more than a medium one, a light one 5% less.
  */
-const WIND_DEMAND: Record<WindBand, number> = { calm: 0.85, light: 0.85, medium: 1, strong: 1.1 }
+const WIND_DEMAND: Record<WindBand, number> = { calm: 0.95, light: 0.95, medium: 1, strong: 1 }
 
 /** Legs are most of the sailing, so they weigh more than the turns. */
 const OVERALL_WEIGHT = { up: 0.3, down: 0.3, tack: 0.2, jibe: 0.2 }
@@ -107,7 +112,7 @@ export function bestCourses(
     for (const c of ['up', 'down'] as const) {
       const p = s.perf[c]
       const top = best[c]
-      if (p && p.seconds >= MIN_COURSE_SECONDS && (!top || p.vmg > top.vmg)) best[c] = p
+      if (p && p.seconds >= ADVICE_SECONDS && (!top || p.vmg > top.vmg)) best[c] = p
     }
   }
   return best
@@ -134,7 +139,7 @@ export interface CourseAdvice {
  * best session, the smaller of the two shares is what the VMG was lost on.
  */
 export function courseAdvice(course: 'up' | 'down', mine: CoursePerf | null | undefined, best: CoursePerf | null): CourseAdvice | null {
-  if (!mine || !best || mine.seconds < MIN_COURSE_SECONDS || !(best.vmg > 0) || !(best.sog > 0)) return null
+  if (!mine || !best || mine.seconds < ADVICE_SECONDS || !(best.vmg > 0) || !(best.sog > 0)) return null
   if (mine.vmg > best.vmg * (1 - ADVICE_LOSS)) return null
   const along = (twa: number) => Math.abs(Math.cos(twa * RAD))
   const speed = mine.sog / best.sog

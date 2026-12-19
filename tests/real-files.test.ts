@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
 import { processTrack } from '../src/lib/analysis/clean'
 import { maneuverDetails } from '../src/lib/analysis/maneuverDetail'
+import { sessionScores } from '../src/lib/analysis/scores'
 import { tracksFromText } from '../src/lib/clipboardTracks'
 import { parseFile } from '../src/lib/parsers/detect'
 import { TrackBuilder } from '../src/lib/parsers/trackBuilder'
@@ -99,5 +100,16 @@ describe.skipIf(files.length === 0)('real sessions', () => {
         }
       }
     }
+  })
+
+  it.skipIf(!files.includes('Atlas III 19-12-2026.vkx'))('a session of reaches with a few real runs has a downwind score', () => {
+    // 19/12/2026: back and forth across the wind, little more than a minute of real downwind.
+    const name = 'Atlas III 19-12-2026.vkx'
+    const buf = readFileSync(join(DIR, name))
+    const parsed = parseFile(name, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer)
+    const { perf } = analyzeTrack(processTrack(parsed.track).track, parsed.wind, { foilOnKn: 7 }).summary
+    expect(perf!.down!.seconds).toBeGreaterThanOrEqual(60)
+    expect(perf!.down!.seconds).toBeLessThan(120)
+    expect(sessionScores(perf, null)!.down).toBeGreaterThan(70)
   })
 })
