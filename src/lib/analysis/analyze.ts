@@ -22,7 +22,7 @@ import { MIN_HR, segmentIds } from './series'
 import { bestDistanceWindow, bestNTimeWindows, bestTimeWindow } from './speed'
 import { cutStretches } from './stretches'
 import { estimateWind } from './wind'
-import { crewWind, curveMean, ownWind, shiftCurve, windPerPoint } from './windShift'
+import { crewWind, curveMean, ownWind, shiftCurve, windAcross, windPerPoint } from './windShift'
 
 export const DEFAULT_FOIL_KN = 7
 
@@ -37,17 +37,24 @@ function readWind(
 ): { wind: WindEstimate; own: OwnWind | null } {
   const n = tr.t.length
   if (opts.groupWind) return { wind: { ...opts.groupWind, source: 'track', confidence: 1 }, own: null }
-  const estimated: WindEstimate =
+  let estimated: WindEstimate =
     opts.windOverride != null
       ? { dir: opts.windOverride, source: 'manual', confidence: 1 }
       : estimateWind(tr, rawLegs, turns, { modelDir: opts.modelWind?.dir, instrument })
-  const guess = estimated.dir
-  if (guess == null || estimated.source === 'instrument') return { wind: estimated, own: null }
+  if (estimated.dir == null || estimated.source === 'instrument') return { wind: estimated, own: null }
+  let guess = estimated.dir
   // The turns, or a weather model, get the direction only to several degrees: it is worked out on the
   // legs, all along the session, from this track alone and with the crew's.
   const from = tr.t[0]
   const to = tr.t[n - 1]
-  const own = ownWind(tr, foil, rawLegs, turns, guess)
+  let own = ownWind(tr, foil, rawLegs, turns, guess)
+  // Bearing away and heading up more often than tacking and jibing can make the turns point across the wind.
+  const across = estimated.source === 'manual' ? null : windAcross(tr, foil, rawLegs, turns, guess, own, opts.modelWind?.dir)
+  if (across) {
+    estimated = across.estimate
+    guess = across.dir
+    own = across.own
+  }
   const crew = opts.crewWind?.length ? crewWind(own, opts.crewWind, own ? curveMean(own, from, to) : guess) : null
   let curve: WindCurve | null = crew?.curve ?? (own && { t: own.t, dir: own.dir })
   let dir = guess

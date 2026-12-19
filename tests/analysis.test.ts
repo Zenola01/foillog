@@ -152,6 +152,26 @@ describe('wind and manoeuvres', () => {
     expect(a.maneuvers.every((m) => m.kind === 'jibe' && m.foiled)).toBe(true)
   })
 
+  it('is not misled by bearing away and heading up more often than tacking and jibing', () => {
+    // As in a real session (4/12/2026): up and down again and again on the same tack, a jibe or a tack now and then.
+    // Halfway through, those turns point across the wind: the turns alone give the axis across it.
+    const session = (up: number, down: number): SimLeg[] => {
+      const [su, sd] = [{ twa: up, seconds: 40, kn: 16 }, { twa: down, seconds: 30, kn: 22 }]
+      const [pu, pd] = [{ ...su, twa: -up }, { ...sd, twa: -down }]
+      return Array.from({ length: 3 }, () => [su, sd, su, sd, pd, pu, pd, pu]).flat()
+    }
+    const model = (dir: number) => ({ dir, speed: 7, gust: 9, hourly: [], label: 'test' })
+    const tr = simTrack({ windFrom: 70, legs: session(58, 135), noiseM: 1.5, seed: 2, wobble: true })
+    const legs = findLegs(tr)
+    expect(axialDist(estimateWind(tr, legs, findTurns(tr, legs), { modelDir: 82 }).dir!, 160)).toBeLessThan(10)
+    // That way much of the steady sailing would be closer than 35° to the wind: the axis across is the one.
+    for (const m of [model(82), model(50)]) expect(Math.abs(angDiff(analyzeTrack(tr, null, { foilOnKn: 7, modelWind: m }).wind.dir!, 70))).toBeLessThan(5)
+    expect(axialDist(analyzeTrack(tr, null, { foilOnKn: 7 }).wind.dir!, 70)).toBeLessThan(5)
+    // Closer upwind and deeper downwind, the wind across reads 47° upwind: only the model can tell.
+    const deep = simTrack({ windFrom: 70, legs: session(50, 145), noiseM: 1.5, seed: 3, wobble: true })
+    for (const m of [model(82), model(50)]) expect(Math.abs(angDiff(analyzeTrack(deep, null, { foilOnKn: 7, modelWind: m }).wind.dir!, 70))).toBeLessThan(5)
+  })
+
   it('without a model it still guesses, but asks for confirmation', () => {
     const tr = simTrack({ windFrom: 270, legs: zigzag, noiseM: 1.5, seed: 9 })
     const a = analyzeTrack(tr, null, { foilOnKn: 7 })

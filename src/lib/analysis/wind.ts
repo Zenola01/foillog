@@ -133,18 +133,22 @@ function fasterIsBroader(w: number, r: Reach): boolean {
   return broad > Math.abs(norm180(w - r.slow)) && broad < 150
 }
 
+/** How sure of the axis the turns must be for a model within 45° of it to settle the wind. */
+const SURE_AXIS = 0.35
+
+/** `axis`: the wind axis when already known (the one across the turns', see windAcross), in place of the turns'. */
 export function estimateWind(
   tr: Track,
   legs: RawLeg[],
   turns: Turn[],
-  prior: { modelDir?: number | null; instrument?: InstrumentWind | null } = {},
+  prior: { modelDir?: number | null; instrument?: InstrumentWind | null; axis?: number | null } = {},
 ): WindEstimate {
   if (prior.instrument) {
     const dir = windFromInstrument(tr, prior.instrument)
     if (dir != null) return { dir, source: 'instrument', confidence: 0.95 }
   }
   const model = prior.modelDir ?? null
-  const ax = axisFromTurns(turns) ?? axisFromSymmetry(tr)
+  const ax = prior.axis != null ? { axis: norm360(prior.axis) % 180, strength: SURE_AXIS } : (axisFromTurns(turns) ?? axisFromSymmetry(tr))
   if (!ax) return model != null ? { dir: model, source: 'model', confidence: 0.5 } : { dir: null, source: null, confidence: 0 }
 
   const ends = [ax.axis, norm360(ax.axis + 180)]
@@ -160,7 +164,7 @@ export function estimateWind(
       const useModel = reach.speedRatio > 1.12 && fasterIsBroader(model, reach)
       return useModel ? { dir: model, source: 'mixed', confidence: 0.55 } : { dir: end, source: 'track', confidence: 0.55 }
     }
-    if (off <= 45 && ax.strength >= 0.35) return { dir: end, source: 'track', confidence: 0.85 }
+    if (off <= 45 && ax.strength >= SURE_AXIS) return { dir: end, source: 'track', confidence: 0.85 }
     if (off <= 70) return { dir: end, source: 'track', confidence: 0.6 }
     return { dir: end, source: 'track', confidence: 0.35 }
   }

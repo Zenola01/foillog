@@ -1,9 +1,9 @@
 import { angDiff, circularMean, norm180, norm360, RAD } from '../geo'
-import type { GroupWind, OwnWind, SessionSummary, Track, WindCurve } from '../types'
+import type { GroupWind, OwnWind, SessionSummary, Track, WindCurve, WindEstimate } from '../types'
 import type { RawLeg, Turn } from './maneuvers'
 import { weightedPercentile } from './series'
 import { cutStretches } from './stretches'
-import { sharedWind, steadyForWind } from './wind'
+import { estimateWind, sharedWind, steadyForWind } from './wind'
 
 // Where the wind blew from is the one thing about VMG and angles that the GPS does not measure. It is
 // read from the courses, which about the wind are mirror images: those upwind on the two tacks, and
@@ -52,6 +52,12 @@ export const TURN_MIN = 8
 const HABIT_SD = 2
 /** A rider's wind this far (deg) from the others is not the same wind: left out of the crew's. */
 const CREW_AGREE = 30
+/** Closer to the wind than this (deg) no foil holds a course. */
+const NO_GO = 35
+/** A wind that puts more than this share of the steady sailing that close to it is not the real one. */
+const TOO_CLOSE = 0.1
+/** A wind read this far (deg) from the weather model's is checked against the one across it. */
+const ACROSS_MODEL = 60
 
 const round1 = (x: number) => Math.round(x * 10) / 10
 
@@ -207,6 +213,49 @@ export function windAtTime(dir: number, curve: WindCurve | null | undefined, t: 
   if (!curve?.t.length) return dir
   const [j, f] = locate(curve.t, t)
   return f === 0 ? curve.dir[j] : norm360(curve.dir[j] + f * angDiff(curve.dir[j], curve.dir[j + 1]))
+}
+
+/**
+ * Share of the steady sailing (by time) that wind `dir`, turning as `curve` says, puts closer to the
+ * wind than a foil can hold a course: 0-7% on real tracks in the real wind, 13-54% in the one across it.
+ */
+function tooCloseShare(tr: Track, foil: Uint8Array, legs: RawLeg[], turns: Turn[], dir: number, curve: WindCurve | null): number {
+  let close = 0
+  let total = 0
+  for (const { i0, i1, course } of cutStretches(tr, legs, steadyForWind(tr, foil, legs, turns))) {
+    const seconds = (tr.t[i1] - tr.t[i0]) / 1000
+    total += seconds
+    if (Math.abs(norm180(windAtTime(dir, curve, (tr.t[i0] + tr.t[i1]) / 2) - course)) < NO_GO) close += seconds
+  }
+  return total ? close / total : 0
+}
+
+/**
+ * Bearing away and heading up by 60-90° on one tack, halfway through the turn the board points across
+ * the wind. When these outnumber the tacks and jibes, the turns give the axis across the real one
+ * (a crew's real session on 4/12/2026: 156° for 71°). Such a wind puts much of the steady sailing closer to the wind than
+ * a foil can sail, or is far from the weather model's: then the axis across is tried, and taken if it
+ * fits far better, or as well with the model on its side. Null: the wind read stands.
+ */
+export function windAcross(
+  tr: Track,
+  foil: Uint8Array,
+  legs: RawLeg[],
+  turns: Turn[],
+  dir: number,
+  own: OwnWind | null,
+  modelDir: number | null | undefined,
+): { estimate: WindEstimate; dir: number; own: OwnWind | null } | null {
+  const close = tooCloseShare(tr, foil, legs, turns, dir, own)
+  const offModel = modelDir == null ? 0 : Math.abs(angDiff(dir, modelDir))
+  if (close <= TOO_CLOSE && offModel <= ACROSS_MODEL) return null
+  const estimate = estimateWind(tr, legs, turns, { modelDir, axis: dir + 90 })
+  if (estimate.dir == null) return null
+  const across = ownWind(tr, foil, legs, turns, estimate.dir)
+  const acrossClose = tooCloseShare(tr, foil, legs, turns, estimate.dir, across)
+  const fitsBetter = acrossClose < Math.min(TOO_CLOSE, close / 2)
+  const modelSide = modelDir != null && offModel > ACROSS_MODEL && Math.abs(angDiff(estimate.dir, modelDir)) <= 45 && acrossClose <= close
+  return fitsBetter || modelSide ? { estimate, dir: estimate.dir, own: across } : null
 }
 
 /** The wind at each of the times `t` (a track's), as `windAtTime`. */
