@@ -56,23 +56,27 @@ describe.skipIf(files.length === 0)('real sessions', () => {
   })
 
   it('the same track at 1 Hz gives about the same turn rate as at 5 Hz', () => {
-    const fast = files.filter((f) => f.endsWith('.vkx')).map(load).find(({ track: { t } }) => (t[t.length - 1] - t[0]) / t.length < 300)
-    if (!fast) return
-    const { track, a } = fast
-    const b = new TrackBuilder()
-    for (let i = 0; i < track.t.length; i += 5) b.push(track.t[i], track.lat[i], track.lon[i])
-    const slow = processTrack(b.build()).track
-    const sa = analyzeTrack(slow, null, { foilOnKn: 7, windOverride: 60 })
-    const coarse = maneuverDetails(slow, sa.maneuvers, 60)
-    const pairs = maneuverDetails(track, a.maneuvers, 60).flatMap((d) => {
-      const m = d && coarse.find((x) => x && Math.abs(slow.t[x.maneuver.at] - track.t[d.maneuver.at]) < 3000)
-      return d?.turnRate && m && m.turnRate ? [m.turnRate / d.turnRate] : []
+    // Every 5 Hz track, again at 1 Hz: one point in five.
+    const fast = files.filter((f) => f.endsWith('.vkx')).map(load).filter(({ track: { t } }) => (t[t.length - 1] - t[0]) / t.length < 300)
+    if (!fast.length) return
+    const ratios = fast.flatMap(({ track, a }) => {
+      const b = new TrackBuilder()
+      for (let i = 0; i < track.t.length; i += 5) b.push(track.t[i], track.lat[i], track.lon[i])
+      const slow = processTrack(b.build()).track
+      const sa = analyzeTrack(slow, null, { foilOnKn: 7, windOverride: 60 })
+      const coarse = maneuverDetails(slow, sa.maneuvers, 60)
+      return maneuverDetails(track, a.maneuvers, 60).flatMap((d) => {
+        const m = d && coarse.find((x) => x && Math.abs(slow.t[x.maneuver.at] - track.t[d.maneuver.at]) < 3000)
+        return d?.turnRate && m && m.turnRate ? [m.turnRate / d.turnRate] : []
+      })
     })
-    expect(pairs.length).toBeGreaterThan(3)
-    for (const r of pairs) {
-      expect(r).toBeGreaterThan(0.8)
-      expect(r).toBeLessThan(1.25)
-    }
+    expect(ratios.length).toBeGreaterThan(3)
+    ratios.sort((x, y) => x - y)
+    const median = ratios[ratios.length >> 1]
+    expect(median).toBeGreaterThan(0.9)
+    expect(median).toBeLessThan(1.1)
+    // A very quick turn (40°/s on 18/12/2026) lasts about two points at 1 Hz, so a few read far off.
+    expect(ratios.filter((r) => r > 0.8 && r < 1.25).length / ratios.length).toBeGreaterThanOrEqual(0.8)
   })
 
   it('a VKX and its GPX export give the same analysis', () => {

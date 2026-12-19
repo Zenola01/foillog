@@ -166,6 +166,16 @@ export interface SessionScores {
  */
 export const sessionScores = (perf: SessionPerf | null | undefined, windSpeed: number | null | undefined) => scoresInBand(perf, bandOfSpeed(windSpeed))
 
+/**
+ * The wind riders on the water together are scored in: they all sailed in the same one, so the mean of
+ * what they typed in. Each with their own, a rider who typed in a stronger wind would be asked for more
+ * in the same conditions. Null when nobody typed one in.
+ */
+export function sharedWindSpeed(typed: (number | null | undefined)[]): number | null {
+  const known = typed.filter((v): v is number => v != null && Number.isFinite(v))
+  return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null
+}
+
 /** As `sessionScores`, from the band of the wind typed in (null: none typed in). */
 export function scoresInBand(perf: SessionPerf | null | undefined, band: WindBand | null): SessionScores | null {
   if (perf?.v !== PERF_VERSION) return null

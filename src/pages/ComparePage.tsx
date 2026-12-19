@@ -10,7 +10,7 @@ import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { PolarChart, type PolarLine } from '../components/PolarChart'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { btnPrimary, btnSecondary, card, LineKey, Segmented } from '../components/ui'
-import { lacksOwnWind, sessionScores } from '../lib/analysis/scores'
+import { lacksOwnWind, sessionScores, sharedWindSpeed } from '../lib/analysis/scores'
 import { surestWind } from '../lib/analysis/wind'
 import { groupWind, windGuess } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
@@ -555,8 +555,15 @@ function CompareTable({ series, settings, sameTime }: { series: Shown[]; setting
   const u = SPEED_SHORT[unit]
   const sp = (v: number | null) => (v == null ? '–' : `${fmtSpeed(v, unit)} ${u}`)
   const ratio = (ok: number, n: number) => (n ? ok / n : null)
+  // On the water together, everybody had the same wind: every score reads it the same way.
+  const windTogether = sharedWindSpeed(series.map((x) => x.rec.windSpeed))
   const metrics: Metric[] = [
-    { label: 'Punteggio', get: (x) => sessionScores(x.a.summary.perf, x.rec.windSpeed)?.overall ?? null, fmt: (v) => (v == null ? '–' : String(v)), better: 'max' },
+    {
+      label: 'Punteggio',
+      get: (x) => sessionScores(x.a.summary.perf, sameTime ? windTogether : x.rec.windSpeed)?.overall ?? null,
+      fmt: (v) => (v == null ? '–' : String(v)),
+      better: 'max',
+    },
     // Together, the wind was the same for everybody; on different days it says how to read the rest.
     ...(sameTime ? [] : [{ label: 'Vento', get: (x: Loaded) => x.rec.windSpeed ?? null, fmt: (v: number | null) => (v == null ? '–' : windText(v, unit)) }]),
     { label: 'Durata', get: (x) => x.a.summary.duration, fmt: (v) => fmtDuration(v) },

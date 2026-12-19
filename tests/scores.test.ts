@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeTrack } from '../src/lib/analysis/analyze'
 import { maneuverDetails } from '../src/lib/analysis/maneuverDetail'
-import { averageScores, bestCourses, courseAdvice, lacksPerf, PERF_VERSION, scoreTrend, sessionPerf, sessionScores } from '../src/lib/analysis/scores'
+import { averageScores, bestCourses, courseAdvice, lacksPerf, PERF_VERSION, scoreTrend, sessionPerf, sessionScores, sharedWindSpeed } from '../src/lib/analysis/scores'
 import type { SimLeg } from '../src/lib/sim'
 import type { Leg, SessionPerf, SessionSummary } from '../src/lib/types'
 import { MS_TO_KN } from '../src/lib/units'
@@ -84,6 +84,14 @@ describe('session scores', () => {
       expect(light[k]!).toBeGreaterThan(medium[k]!)
       expect(medium[k]!).toBeGreaterThan(strong[k]!)
     }
+  })
+
+  it('scores riders on the water together in one wind: the mean of what they typed in', () => {
+    expect(sharedWindSpeed([kn(20), kn(14)])).toBeCloseTo(kn(17))
+    expect(sharedWindSpeed([kn(20), null, undefined])).toBeCloseTo(kn(20))
+    expect(sharedWindSpeed([null, undefined])).toBeNull()
+    // One typed in 20 kn (a strong wind), the other 17 (a medium one): both are scored at 18.5, strong.
+    expect(sessionScores(reference, sharedWindSpeed([kn(20), kn(17)]))).toEqual(sessionScores(reference, STRONG))
   })
 
   it('counts a session without the wind typed in as a medium wind', () => {
