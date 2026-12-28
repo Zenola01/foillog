@@ -89,6 +89,10 @@ export default function GearPage() {
             Usura
             <IconChevron width={16} height={16} />
           </Link>
+          <Link to="/appunti/consiglio" className={btnSecondary}>
+            Consiglio
+            <IconChevron width={16} height={16} />
+          </Link>
         </div>
       )}
       {error && <p className="text-sm text-critical">{error}</p>}

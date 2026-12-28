@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
 import { IconBack, IconChevron, IconPlus, IconX } from '../components/icons'
 import { btnGhost, btnPrimary, btnSecondary, card } from '../components/ui'
@@ -35,6 +36,15 @@ export default function NotesPage() {
         <p className="text-sm text-ink-2">
           Le cose da ricordare in acqua: errori nelle manovre, regolazioni, sensazioni.{' '}
           {inAccount ? 'Li vedi solo tu, su tutti i tuoi dispositivi.' : 'Restano su questo dispositivo finché non entri nella crew.'}
+        </p>
+        <p className="mt-1 text-sm">
+          <Link to="/appunti/consiglio" className="font-medium text-accent">
+            Che attrezzatura metto?
+          </Link>
+          {' · '}
+          <Link to="/appunti/esporta" className="font-medium text-accent">
+            Esporta per NotebookLM
+          </Link>
         </p>
       </div>
 

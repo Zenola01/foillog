@@ -217,6 +217,7 @@ export interface HistoryRow {
   vmgUp: number | null
   vmgDown: number | null
   duration: number
+  movingTime: number
   foilTime: number
   distance: number
   s10: number | null
@@ -229,7 +230,7 @@ export async function historyOf(userId: string): Promise<HistoryRow[]> {
     await supabase
       .from('sessions')
       .select(
-        'id, started_at, wind_speed, gear, polar:summary->polar, windDir:summary->windDir, vmgUp:summary->bestVmgUp, vmgDown:summary->bestVmgDown, duration:summary->duration, foilTime:summary->foilTime, distance:summary->distance, s10:summary->records->s10, perf:summary->perf',
+        'id, started_at, wind_speed, gear, polar:summary->polar, windDir:summary->windDir, vmgUp:summary->bestVmgUp, vmgDown:summary->bestVmgDown, duration:summary->duration, movingTime:summary->movingTime, foilTime:summary->foilTime, distance:summary->distance, s10:summary->records->s10, perf:summary->perf',
       )
       .eq('user_id', userId)
       .order('started_at', { ascending: false }),

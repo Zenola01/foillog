@@ -24,6 +24,8 @@ const CrewPage = lazy(() => import('./pages/CrewPage'))
 const GearPage = lazy(() => import('./pages/GearPage'))
 const GearWearPage = lazy(() => import('./pages/GearWearPage'))
 const NotesPage = lazy(() => import('./pages/NotesPage'))
+const GearAdvicePage = lazy(() => import('./pages/GearAdvicePage'))
+const ExportPage = lazy(() => import('./pages/ExportPage'))
 const JoinPage = lazy(() => import('./pages/CrewPage').then((m) => ({ default: m.JoinPage })))
 
 // Hash routes (#/s/…) because GitHub Pages cannot route a single-page app's paths.
@@ -55,6 +57,8 @@ export default function App() {
                       <Route path="/attrezzatura" element={<GearPage />} />
                       <Route path="/attrezzatura/usura" element={<GearWearPage />} />
                       <Route path="/appunti" element={<NotesPage />} />
+                      <Route path="/appunti/consiglio" element={<GearAdvicePage />} />
+                      <Route path="/appunti/esporta" element={<ExportPage />} />
                       <Route
                         path="*"
                         element={
