@@ -218,11 +218,20 @@ export interface GearItem {
 export type NoteKind = 'manovre' | 'andature' | 'setting' | 'meteo' | 'spot' | 'altro'
 
 /** One of the rider's notes: things to remember on the water, seen by nobody else. */
+/** A photo in a note. The picture is kept apart: on this device, and in the account's «note-photos». */
+export interface NotePhoto {
+  id: string
+  /** Size of the picture as kept (px). */
+  w: number
+  h: number
+}
+
 export interface Note {
   id: string
   kind: NoteKind
   title: string
   body: string
+  photos: NotePhoto[]
   createdAt: number
   updatedAt: number
 }

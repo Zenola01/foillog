@@ -1,13 +1,15 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useConfirm } from '../components/Confirm'
-import { IconPlus } from '../components/icons'
+import { IconBack, IconChevron, IconPlus, IconX } from '../components/icons'
 import { btnGhost, btnPrimary, btnSecondary, card } from '../components/ui'
 import { byKind, NOTE_KINDS } from '../lib/noteKinds'
-import { useNotes } from '../lib/notes'
-import type { Note, NoteKind } from '../lib/types'
+import { addPhoto, dropUnsaved, MAX_PHOTOS } from '../lib/notePhotos'
+import { useNotes, usePhotoUrl } from '../lib/notes'
+import type { Note, NoteKind, NotePhoto } from '../lib/types'
 import { fmtDayYear } from '../lib/units'
 
-type NoteFields = Pick<Note, 'kind' | 'title' | 'body'>
+type NoteFields = Pick<Note, 'kind' | 'title' | 'body' | 'photos'>
 
 /** /appunti — what the rider wants to remember on the water, kind by kind: manoeuvres, courses, settings… */
 export default function NotesPage() {
@@ -116,6 +118,7 @@ function NoteRow({ n, onSave, onDelete }: { n: Note; onSave: (v: NoteFields) => 
     <li className="px-3.5 pt-3 pb-1">
       {n.title && <p className="font-display text-[19px] leading-tight font-semibold break-words">{n.title}</p>}
       {n.body && <p className={`${n.title ? 'mt-1' : ''} text-[15px] leading-snug break-words whitespace-pre-line`}>{n.body}</p>}
+      {n.photos.length > 0 && <PhotoGrid photos={n.photos} />}
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted">{fmtDayYear(n.updatedAt)}</p>
         <button type="button" className={`${btnGhost} -mr-2`} onClick={() => setEdit(true)} aria-label={`Modifica ${n.title || 'l’appunto'}`}>
@@ -142,8 +145,43 @@ function NoteForm({
   const [kind, setKind] = useState<NoteKind>(initial?.kind ?? NOTE_KINDS[0].key)
   const [title, setTitle] = useState(initial?.title ?? '')
   const [body, setBody] = useState(initial?.body ?? '')
+  const [photos, setPhotos] = useState<NotePhoto[]>(initial?.photos ?? [])
+  // Picked in this form: those never saved go with it, however it closes.
+  const picked = useRef<NotePhoto[]>([])
+  useEffect(() => {
+    const mine = picked
+    return () => void dropUnsaved(mine.current)
+  }, [])
+  const [preparing, setPreparing] = useState(0)
+  const [photoError, setPhotoError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const filled = !!(title.trim() || body.trim())
+  const filled = !!(title.trim() || body.trim() || photos.length)
+
+  const pick = async (files: File[]) => {
+    setPhotoError(null)
+    const taken = files.slice(0, Math.max(0, MAX_PHOTOS - photos.length - preparing))
+    let failure: string | null = null
+    setPreparing((k) => k + taken.length)
+    for (const f of taken) {
+      try {
+        const p = await addPhoto(f)
+        picked.current.push(p)
+        setPhotos((ps) => [...ps, p])
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e)
+      } finally {
+        setPreparing((k) => k - 1)
+      }
+    }
+    const over = files.length > taken.length ? `Al massimo ${MAX_PHOTOS} foto per appunto.` : null
+    setPhotoError([failure, over].filter(Boolean).join(' ') || null)
+  }
+
+  // A photo picked here goes at once; one the note had, only when the note is saved without it.
+  const unpick = (p: NotePhoto) => {
+    setPhotos((ps) => ps.filter((x) => x.id !== p.id))
+    void dropUnsaved([p])
+  }
   const example = NOTE_KINDS.find((k) => k.key === kind) ?? NOTE_KINDS[0]
   const input = 'mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base'
   return (
@@ -151,10 +189,10 @@ function NoteForm({
       className="space-y-3 p-3.5"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (!filled) return
+        if (!filled || preparing) return
         setBusy(true)
         try {
-          await onSubmit({ kind, title: title.trim().slice(0, 120), body: body.trim().slice(0, 20000) })
+          await onSubmit({ kind, title: title.trim().slice(0, 120), body: body.trim().slice(0, 20000), photos })
         } catch {
           // Shown by the page.
         } finally {
@@ -180,8 +218,49 @@ function NoteForm({
           className={`${input} resize-y`}
         />
       </label>
+      <div className="space-y-1">
+        <p className="text-sm text-ink-2">Foto</p>
+        <div className="grid max-w-md grid-cols-4 gap-1.5">
+          {photos.map((p, k) => (
+            <div key={p.id} className="relative aspect-square overflow-hidden rounded-lg bg-surface-2">
+              <PhotoImg p={p} className="h-full w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => unpick(p)}
+                aria-label={`Togli la foto ${k + 1}`}
+                className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white"
+              >
+                <IconX width={14} height={14} />
+              </button>
+            </div>
+          ))}
+          {Array.from({ length: preparing }, (_, k) => (
+            <div key={`preparing-${k}`} className="aspect-square animate-pulse rounded-lg bg-surface-2" aria-hidden />
+          ))}
+          {photos.length + preparing < MAX_PHOTOS && (
+            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-line text-ink-2 transition-colors hover:text-ink">
+              <IconPlus width={20} height={20} />
+              <span className="text-xs font-semibold">Aggiungi</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                aria-label="Aggiungi foto"
+                className="sr-only"
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])]
+                  e.target.value = ''
+                  void pick(files)
+                }}
+              />
+            </label>
+          )}
+        </div>
+        {preparing > 0 && <p className="text-xs text-ink-2">Preparo {preparing === 1 ? 'la foto' : 'le foto'}…</p>}
+        {photoError && <p className="text-xs text-critical">{photoError}</p>}
+      </div>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={btnPrimary} disabled={!filled || busy}>
+        <button type="submit" className={btnPrimary} disabled={!filled || busy || preparing > 0}>
           Salva
         </button>
         {onCancel && (
@@ -214,5 +293,120 @@ function KindPicker({ value, onChange }: { value: NoteKind; onChange: (k: NoteKi
         </button>
       ))}
     </div>
+  )
+}
+
+/** The photos of a note; one opens whole when tapped. */
+function PhotoGrid({ photos }: { photos: NotePhoto[] }) {
+  const [open, setOpen] = useState<number | null>(null)
+  // On closing, the keys go back to the photo that was opened.
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const one = photos.length === 1
+  // As wide as the note on a phone, no wider than a phone's on a big screen.
+  const cols = one ? 'grid-cols-1 max-w-sm' : photos.length === 2 || photos.length === 4 ? 'grid-cols-2 max-w-md' : 'grid-cols-3 max-w-md'
+  return (
+    <>
+      <div className={`mt-2 grid gap-1.5 ${cols}`}>
+        {photos.map((p, k) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={(e) => {
+              opener.current = e.currentTarget
+              setOpen(k)
+            }}
+            aria-label={`Apri la foto ${k + 1} di ${photos.length}`}
+            className="overflow-hidden rounded-xl bg-surface-2"
+            // One photo as it was taken, no taller than 4 by 5; more as squares.
+            style={{ aspectRatio: one ? String(Math.max(p.w / p.h, 0.8)) : '1' }}
+          >
+            <PhotoImg p={p} className="h-full w-full object-cover" />
+          </button>
+        ))}
+      </div>
+      {open != null && (
+        <PhotoViewer
+          photos={photos}
+          at={open}
+          onMove={setOpen}
+          onClose={() => {
+            setOpen(null)
+            opener.current?.focus({ preventScroll: true })
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** Nothing while the picture is looked for: the tile's grey shows instead. */
+function PhotoImg({ p, className }: { p: NotePhoto; className: string }) {
+  const url = usePhotoUrl(p)
+  if (url === undefined) return null
+  if (url === null) return <span className="flex h-full w-full items-center justify-center p-2 text-center text-xs text-muted">Foto non disponibile</span>
+  return <img src={url} alt="" draggable={false} className={className} />
+}
+
+/**
+ * A photo on the whole screen; with more, the arrows or a swipe go to the next one. Put straight in
+ * the page body, so that nothing round the note can hold it in.
+ */
+function PhotoViewer({ photos, at, onMove, onClose }: { photos: NotePhoto[]; at: number; onMove: (k: number) => void; onClose: () => void }) {
+  const startX = useRef<number | null>(null)
+  const go = (k: number) => k >= 0 && k < photos.length && onMove(k)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      else if (e.key === 'ArrowLeft') go(at - 1)
+      else if (e.key === 'ArrowRight') go(at + 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  useEffect(() => {
+    // The page behind stays still while a photo is open.
+    const was = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = was
+    }
+  }, [])
+  const arrow = 'flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white disabled:opacity-30'
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Foto ${at + 1} di ${photos.length}`}
+      className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col overscroll-contain bg-black"
+      // One finger only: two are a pinch, to look closer.
+      onTouchStart={(e) => (startX.current = e.touches.length === 1 ? e.touches[0].clientX : null)}
+      onTouchEnd={(e) => {
+        if (startX.current == null || e.touches.length) return
+        const dx = e.changedTouches[0].clientX - startX.current
+        startX.current = null
+        if (Math.abs(dx) > 50) go(dx < 0 ? at + 1 : at - 1)
+      }}
+    >
+      <div className="flex items-center justify-between gap-3 px-3 pt-3 text-white">
+        <p className="font-display text-[15px] font-semibold">{photos.length > 1 ? `${at + 1} di ${photos.length}` : ''}</p>
+        <button type="button" onClick={onClose} aria-label="Chiudi" className={arrow} autoFocus>
+          <IconX width={20} height={20} />
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center p-3" onClick={onClose}>
+        <PhotoImg p={photos[at]} className="max-h-full max-w-full rounded-lg object-contain" />
+      </div>
+      {photos.length > 1 && (
+        <div className="flex justify-center gap-6 px-3 pb-4">
+          <button type="button" onClick={() => go(at - 1)} disabled={at === 0} aria-label="Foto precedente" className={arrow}>
+            <IconBack width={22} height={22} />
+          </button>
+          <button type="button" onClick={() => go(at + 1)} disabled={at === photos.length - 1} aria-label="Foto successiva" className={arrow}>
+            <IconChevron width={22} height={22} />
+          </button>
+        </div>
+      )}
+    </div>,
+    document.body,
   )
 }

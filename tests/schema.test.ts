@@ -17,7 +17,7 @@ const SUPABASE_STUBS = `
   grant usage on schema auth to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
   create schema storage;
-  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+  create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
   create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
   alter table storage.objects enable row level security;
   create function storage.foldername(name text) returns text[] language sql immutable as $$
@@ -165,6 +165,30 @@ describe('supabase schema', () => {
     expect(changed.affectedRows).toBe(0)
     await expect(as(B, () => db.query(`insert into public.notes (user_id, body) values ($1, 'x')`, [A]))).rejects.toThrow(/row-level security/)
     await expect(as(null, () => rows(`select * from public.notes`))).rejects.toThrow(/permission denied/)
+  })
+
+  it('keeps the photos of the notes to their owner, the list in the note and the pictures in their own folder', async () => {
+    const photo = { id: '20000000-0000-4000-8000-000000000001', w: 1600, h: 1200 }
+    const picture = `${A}/${photo.id}.jpg`
+    const put = (user: string, name: string) =>
+      as(user, () => db.query(`insert into storage.objects (bucket_id, name) values ('note-photos', $1)`, [name]))
+    await put(A, picture)
+    await expect(put(B, `${A}/20000000-0000-4000-8000-000000000002.jpg`)).rejects.toThrow(/row-level security/)
+    const pictures = async (user: string) =>
+      (await as(user, () => rows(`select name from storage.objects where bucket_id = 'note-photos'`))).map((r) => r.name)
+    expect(await pictures(A)).toEqual([picture])
+    // B shares a crew with A, and still sees none of them, nor can take them away.
+    expect(await pictures(B)).toEqual([])
+    expect((await as(B, () => db.query(`delete from storage.objects where bucket_id = 'note-photos'`))).affectedRows).toBe(0)
+    expect(await pictures(A)).toEqual([picture])
+
+    await as(A, () => db.query(`update public.notes set photos = $1 where title = 'Strambate'`, [JSON.stringify([photo])]))
+    expect(await as(A, () => rows(`select title, photos from public.notes order by kind desc`))).toEqual([
+      { title: 'Strambate', photos: [photo] },
+      // A note written before photos has none.
+      { title: '', photos: [] },
+    ])
+    await expect(as(A, () => db.query(`update public.notes set photos = '{}' where title = 'Strambate'`))).rejects.toThrow(/check/)
   })
 
   it('gives anonymous visitors nothing', async () => {

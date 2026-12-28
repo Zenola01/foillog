@@ -106,6 +106,9 @@ create table if not exists public.notes (
 create index if not exists notes_user_idx on public.notes (user_id, updated_at desc);
 -- What each note is about (manovre, andature, setting, meteo, spot, altro), added a few days later.
 alter table public.notes add column if not exists kind text not null default 'altro' check (char_length(kind) <= 20);
+-- Its photos, as [{id, w, h}] (the pictures are in the «note-photos» bucket), added at the end of December 2026.
+alter table public.notes add column if not exists photos jsonb not null default '[]'
+  check (case when jsonb_typeof(photos) = 'array' then jsonb_array_length(photos) <= 20 else false end);
 
 -- Added in October 2026 (gear, and the mean wind on the water in m/s, typed in by the rider for
 -- the polars): re-running the file adds them to databases created before.
@@ -346,3 +349,16 @@ create policy "tracks: replace own" on storage.objects
 drop policy if exists "tracks: delete own" on storage.objects;
 create policy "tracks: delete own" on storage.objects
   for delete to authenticated using (bucket_id = 'tracks' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ─────────────────────────────────────────── Foto degli appunti
+-- {user_id}/{photo_id}.jpg, made small on the phone first. Like the notes, seen only by their owner.
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('note-photos', 'note-photos', false, 5242880, array['image/jpeg'])
+on conflict (id) do nothing;
+
+drop policy if exists "note photos: own" on storage.objects;
+create policy "note photos: own" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'note-photos' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'note-photos' and (storage.foldername(name))[1] = auth.uid()::text);

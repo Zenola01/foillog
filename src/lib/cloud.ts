@@ -2,10 +2,11 @@ import { createStore, del, get, set, type UseStore } from 'idb-keyval'
 import { friendlyError } from './auth'
 import { haversine } from './geo'
 import { noteKind } from './noteKinds'
+import { notePhotos } from './notePhotos'
 import type { SessionData, SessionRecord } from './store'
 import { supabase } from './supabase'
 import { decodeTrackFile, encodeTrackFile } from './trackCodec'
-import type { GearItem, ModelWind, Note, PolarPoint, SessionGear, SessionPerf, SessionSummary } from './types'
+import type { GearItem, ModelWind, Note, NotePhoto, PolarPoint, SessionGear, SessionPerf, SessionSummary } from './types'
 
 // Everything that talks to the crew's Supabase project. Row-level security decides what each
 // query returns, so these functions simply ask for "everything" and get what the rider may see.
@@ -310,19 +311,21 @@ interface NoteRow {
   kind: string
   title: string
   body: string
+  photos: unknown
   created_at: string
   updated_at: string
 }
 
 export async function loadNotes(userId: string): Promise<Note[]> {
   const rows = check(
-    await supabase.from('notes').select('id, kind, title, body, created_at, updated_at').eq('user_id', userId).order('updated_at', { ascending: false }),
+    await supabase.from('notes').select('id, kind, title, body, photos, created_at, updated_at').eq('user_id', userId).order('updated_at', { ascending: false }),
   ) as NoteRow[]
   return rows.map((r) => ({
     id: r.id,
     kind: noteKind(r.kind),
     title: r.title,
     body: r.body,
+    photos: notePhotos(r.photos),
     createdAt: Date.parse(r.created_at),
     updatedAt: Date.parse(r.updated_at),
   }))
@@ -336,6 +339,7 @@ export async function saveNote(userId: string, n: Note): Promise<void> {
       kind: n.kind,
       title: n.title,
       body: n.body,
+      photos: n.photos,
       created_at: new Date(n.createdAt).toISOString(),
       updated_at: new Date(n.updatedAt).toISOString(),
     }),
@@ -344,6 +348,28 @@ export async function saveNote(userId: string, n: Note): Promise<void> {
 
 export async function deleteNote(id: string): Promise<void> {
   check(await supabase.from('notes').delete().eq('id', id))
+}
+
+// The pictures of the notes' photos, in the private «note-photos» bucket: {user_id}/{photo_id}.jpg.
+const PHOTOS = 'note-photos'
+const photoPath = (userId: string, p: Pick<NotePhoto, 'id'>) => `${userId}/${p.id}.jpg`
+
+export async function uploadNotePhoto(userId: string, p: NotePhoto, picture: Blob): Promise<void> {
+  const r = await supabase.storage.from(PHOTOS).upload(photoPath(userId, p), picture, { upsert: true, contentType: 'image/jpeg' })
+  if (r.error) throw new Error(friendlyError(r.error))
+}
+
+/** Null when it cannot be had (offline, or removed meanwhile). */
+export async function downloadNotePhoto(userId: string, p: Pick<NotePhoto, 'id'>): Promise<Blob | null> {
+  const r = await supabase.storage.from(PHOTOS).download(photoPath(userId, p))
+  return r.error || !r.data ? null : r.data
+}
+
+/** Best effort: a picture left behind costs space, not privacy. */
+export async function removeNotePhotos(userId: string, photos: NotePhoto[]): Promise<void> {
+  if (!photos.length) return
+  const r = await supabase.storage.from(PHOTOS).remove(photos.map((p) => photoPath(userId, p)))
+  if (r.error) console.warn('Foto non rimosse dall’archivio', r.error)
 }
 
 // ─── Kudos and comments
