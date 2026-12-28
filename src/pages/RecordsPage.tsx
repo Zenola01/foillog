@@ -7,7 +7,7 @@ import { BestPolarsCard } from '../components/Polars'
 import { RequireAuth } from '../components/RequireAuth'
 import { SessionLine } from '../components/Scores'
 import { ScoreTrends } from '../components/ScoreTrends'
-import { SpeedLadder } from '../components/SpeedLadder'
+import { TopSpeeds } from '../components/TopSpeeds'
 import { btnGhost, btnSecondary, card, CardTitle, Segmented, StatTile, zones } from '../components/ui'
 import { lacksPerf, MIN_COURSE_SECONDS, MIN_TURNS, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
@@ -26,18 +26,6 @@ import type { SessionRecord } from '../lib/store'
 import { useTheme } from '../lib/theme'
 import type { CoursePerf, RecordKey, SessionPerf, SessionSummary, TurnPerf } from '../lib/types'
 import { fmtDist, fmtDuration, fmtPct, fmtShortDate, fmtSpeed, SPEED_SHORT, type SpeedUnit } from '../lib/units'
-
-/** The best speeds, the top one first: over a time, then over a distance. */
-const RECORDS: { key: RecordKey; label: string }[] = [
-  { key: 's2', label: '2 s' },
-  { key: 's5', label: '5 s' },
-  { key: 's10', label: '10 s' },
-  { key: 's5x10', label: '5×10 s' },
-  { key: 'm100', label: '100 m' },
-  { key: 'm200', label: '200 m' },
-  { key: 'm500', label: '500 m' },
-  { key: 'nm', label: '1 miglio' },
-]
 
 /** No sessions kept on this device to bring up to date here: the records come from the crew. */
 const NO_LOCAL: SessionRecord[] = []
@@ -128,10 +116,10 @@ function Records({ userId }: { userId?: string }) {
   )
   const name = me ? (profile?.display_name ?? 'Io') : (rows?.[0]?.profile?.display_name ?? 'Rider')
   const u = SPEED_SHORT[settings.speedUnit]
-  const [topSpeed, ...speeds] = RECORDS.map(({ key, label }) => {
+  const bestSpeed = (key: RecordKey) => {
     const b = bestOf(shown, key)
-    return { key, label, v: b?.value, note: b && fmtShortDate(Date.parse(b.item.started_at)), to: b ? `/c/${b.item.id}` : undefined }
-  })
+    return { v: b?.value, note: b && fmtShortDate(Date.parse(b.item.started_at)), to: b ? `/c/${b.item.id}` : undefined }
+  }
   const past = useMemo(() => shown.map(pastOfCloud), [shown])
   // Sessions analysed before polars were kept (with a wind, so they would have one).
   const unpolared = useMemo(() => (rows ?? []).filter((r) => r.summary.polar === undefined && r.summary.windDir != null), [rows])
@@ -160,27 +148,25 @@ function Records({ userId }: { userId?: string }) {
         </p>
       ) : (
         <>
-          <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
-            <SpeedLadder unit={settings.speedUnit} top={topSpeed} rows={speeds} />
-            <div className="space-y-5">
-              <div className={`${zones} [--cols:2] sm:max-lg:[--cols:4]`}>
-                <StatTile label="Uscite" value={String(tot.sessions)} />
-                <StatTile label="Distanza" value={fmtDist(tot.distance, settings.distUnit)} />
-                <StatTile label="In foil" value={fmtDuration(tot.foilTime)} />
-                <StatTile label="Strambate in foil" value={tot.jibes ? fmtPct(tot.jibesFoiled / tot.jibes) : '–'} sub={tot.jibes ? `${tot.jibesFoiled} su ${tot.jibes}` : undefined} />
-              </div>
-              {me && (
-                <div className="grid grid-cols-2 gap-2">
-                  <Link to="/attrezzatura" className={btnSecondary}>
-                    Attrezzatura
-                  </Link>
-                  <Link to="/attrezzatura/usura" className={btnSecondary}>
-                    Usura
-                  </Link>
-                </div>
-              )}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <TopSpeeds unit={settings.speedUnit} of={bestSpeed} />
+            <div className={`${zones} [--cols:2] sm:max-lg:[--cols:4]`}>
+              <StatTile label="Uscite" value={String(tot.sessions)} />
+              <StatTile label="Distanza" value={fmtDist(tot.distance, settings.distUnit)} />
+              <StatTile label="In foil" value={fmtDuration(tot.foilTime)} />
+              <StatTile label="Strambate in foil" value={tot.jibes ? fmtPct(tot.jibesFoiled / tot.jibes) : '–'} sub={tot.jibes ? `${tot.jibesFoiled} su ${tot.jibes}` : undefined} />
             </div>
           </div>
+          {me && (
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <Link to="/attrezzatura" className={btnSecondary}>
+                Attrezzatura
+              </Link>
+              <Link to="/attrezzatura/usura" className={btnSecondary}>
+                Usura
+              </Link>
+            </div>
+          )}
           <BestPolarsCard
             sessions={past}
             unit={settings.speedUnit}

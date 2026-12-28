@@ -13,8 +13,8 @@ import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { SailTab } from '../components/SailTab'
 import { ScoreCard } from '../components/Scores'
 import { SessionGear } from '../components/SessionGear'
-import { SpeedLadder } from '../components/SpeedLadder'
 import { TogetherBanner } from '../components/TogetherBanner'
+import { TopSpeeds } from '../components/TopSpeeds'
 import { btnGhost, btnPrimary, btnSecondary, card, SlidingTabs, StatTile, zones } from '../components/ui'
 import { VideoTab } from '../components/VideoTab'
 import { rangeStats } from '../lib/analysis/analyze'
@@ -35,7 +35,7 @@ import { bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { useTheme, type ThemeColors } from '../lib/theme'
-import type { RecordKey, SessionAnalysis, SideStats, SpeedRecord } from '../lib/types'
+import type { SessionAnalysis, SideStats, SpeedRecord } from '../lib/types'
 import {
   compass,
   fmtDate,
@@ -55,17 +55,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'virate', label: 'Virate' },
   { id: 'strambate', label: 'Strambate' },
   { id: 'video', label: 'Video' },
-]
-
-/** The best speeds under the top one (2 s): over a time, then over a distance; the longer ones zoom out more. */
-const SPEEDS: { key: RecordKey; label: string; pad?: number }[] = [
-  { key: 's5', label: '5 s' },
-  { key: 's10', label: '10 s' },
-  { key: 's5x10', label: '5×10 s' },
-  { key: 'm100', label: '100 m' },
-  { key: 'm200', label: '200 m' },
-  { key: 'm500', label: '500 m', pad: 3000 },
-  { key: 'nm', label: '1 miglio', pad: 3000 },
 ]
 
 export default function SessionPage() {
@@ -568,10 +557,13 @@ export function SessionView({
 
           <SessionGear gear={rec.gear ?? []} editable={!readOnly && riderIsMe} start={sum.start} past={others} onSave={(gear) => onUpdate({ gear })} />
 
-          <SpeedLadder
+          {/* The longer ones zoom out more; 5×10 s is no single stretch to show. */}
+          <TopSpeeds
             unit={unit}
-            top={{ key: 's2', label: '2 s', v: sum.records.s2, onClick: focusRecord(a.records.s2) }}
-            rows={SPEEDS.map(({ key, label, pad }) => ({ key, label, v: sum.records[key], onClick: key === 's5x10' ? undefined : focusRecord(a.records[key], pad) }))}
+            of={(key) => ({
+              v: sum.records[key],
+              onClick: key === 's5x10' ? undefined : focusRecord(a.records[key], key === 'm500' || key === 'nm' ? 3000 : undefined),
+            })}
           />
 
           {/* Key numbers */}

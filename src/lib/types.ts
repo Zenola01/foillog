@@ -217,7 +217,6 @@ export interface GearItem {
 /** What a note is about: the sections of «Appunti». */
 export type NoteKind = 'manovre' | 'andature' | 'setting' | 'meteo' | 'spot' | 'altro'
 
-/** One of the rider's notes: things to remember on the water, seen by nobody else. */
 /** The water of a session, as the rider says it was: it goes with the rest to NotebookLM. */
 export interface WaterState {
   /** Height of the waves (m), in half metres; 3 means 3 or more. Missing when not said. */
@@ -236,6 +235,7 @@ export interface NotePhoto {
   h: number
 }
 
+/** One of the rider's notes: things to remember on the water, seen by nobody else. */
 export interface Note {
   id: string
   kind: NoteKind
