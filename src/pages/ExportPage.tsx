@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { btnPrimary, btnSecondary, card, StatTile, zones } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { sessionsOf, type CloudSession } from '../lib/cloud'
-import { exportFileName, exportText, type ExportSession } from '../lib/exportText'
+import { exportFileName, exportText, fromRow, type ExportSession } from '../lib/exportText'
 import { currentGear } from '../lib/gear'
 import { useGear } from '../lib/gearList'
 import { useLibrary } from '../lib/library'
@@ -50,15 +50,7 @@ export default function ExportPage() {
   const text = useMemo(() => {
     if (!rows || !sessions || !gear || !notes) return null
     const list: ExportSession[] = [
-      ...rows.map((r, k) => ({
-        title: r.title,
-        place: r.spot?.name ?? places[k],
-        notes: r.notes,
-        windSpeed: r.wind_speed,
-        gear: currentGear(r.gear ?? [], gear),
-        water: r.water,
-        summary: r.summary,
-      })),
+      ...rows.map((r, k) => fromRow(r, r.spot?.name ?? places[k], gear)),
       ...local.map((s, k) => ({
         title: s.title,
         place: places[rows.length + k],

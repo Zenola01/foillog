@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
-import { IconBack, IconChevron, IconEdit, IconPlus, IconShare, IconWind, IconX } from '../components/icons'
+import { IconBack, IconChevron, IconComment, IconEdit, IconPlus, IconShare, IconWind, IconX } from '../components/icons'
 import { btnGhost, btnIcon, btnPrimary, btnSecondary, card, instrumentLabel } from '../components/ui'
 import { byKind, NOTE_KINDS } from '../lib/noteKinds'
 import { addPhoto, dropUnsaved, MAX_PHOTOS } from '../lib/notePhotos'
@@ -36,9 +36,10 @@ export default function NotesPage() {
         {!inAccount && <p className="mt-1.5 text-sm text-ink-2">Restano su questo dispositivo finché non entri nella crew.</p>}
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Tool to="/appunti/consiglio" icon={<IconWind />} title="Che attrezzatura metto?" />
-        <Tool to="/appunti/esporta" icon={<IconShare />} title="Esporta per NotebookLM" />
+        <Tool to="/appunti/claude" icon={<IconComment />} title="Chiedi a Claude" />
+        <Tool to="/appunti/esporta" icon={<IconShare />} title="Esporta per NotebookLM" last />
       </div>
 
       {error ? (
@@ -98,9 +99,12 @@ export default function NotesPage() {
 }
 
 /** Something to do with what is kept here, on a page of its own. */
-function Tool({ to, icon, title }: { to: string; icon: ReactNode; title: string }) {
+function Tool({ to, icon, title, last }: { to: string; icon: ReactNode; title: string; /** Alone on its row on a phone: across it, and lower. */ last?: boolean }) {
   return (
-    <Link to={to} className={`${card} press flex min-h-28 flex-col justify-between gap-3 p-3.5 hover:bg-surface-2`}>
+    <Link
+      to={to}
+      className={`${card} press flex p-3.5 hover:bg-surface-2 sm:min-h-28 sm:flex-col sm:items-start sm:justify-between sm:gap-3 ${last ? 'items-center gap-3 max-sm:col-span-2 max-sm:py-2.5' : 'min-h-28 flex-col justify-between gap-3'}`}
+    >
       <span aria-hidden className="flex size-9 items-center justify-center rounded-full bg-surface-2">
         {icon}
       </span>

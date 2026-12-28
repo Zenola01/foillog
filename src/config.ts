@@ -2,3 +2,6 @@
 // what each person can see is decided by the database rules in supabase/schema.sql.
 export const SUPABASE_URL = 'https://fgofyropcjrshvnkbpah.supabase.co'
 export const SUPABASE_KEY = 'sb_publishable_rIPXDOeNRfwF8B2D3pyorw_afhxjIj-'
+
+/** The address a rider gives Claude to connect it to their FoilLog: the function in supabase/functions/foillog. */
+export const CLAUDE_URL = `${SUPABASE_URL}/functions/v1/foillog`

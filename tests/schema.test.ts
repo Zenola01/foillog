@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 // Runs supabase/schema.sql on an in-memory Postgres with the few Supabase pieces it relies on
-// (auth.users, auth.uid(), the storage schema and the API roles), then checks who can see what.
+// (auth.users, auth.uid(), auth.jwt(), the storage schema and the API roles), then checks who can see what.
 
 const SUPABASE_STUBS = `
   create role anon nologin;
@@ -12,10 +12,13 @@ const SUPABASE_STUBS = `
   create schema auth;
   create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb not null default '{}');
   create function auth.uid() returns uuid language sql stable as $$
-    select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
+  $$;
+  create function auth.jwt() returns jsonb language sql stable as $$
+    select nullif(current_setting('request.jwt.claims', true), '')::jsonb
   $$;
   grant usage on schema auth to anon, authenticated;
-  grant execute on function auth.uid() to anon, authenticated;
+  grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
   create schema storage;
   create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
   create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
@@ -37,9 +40,9 @@ const schema = readFileSync(join(import.meta.dirname, '..', 'supabase', 'schema.
 
 let db: PGlite
 
-/** Runs `fn` as a signed-in user (or anonymous), with row-level security applied. */
-async function as<T>(user: string | null, fn: () => Promise<T>): Promise<T> {
-  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [user ?? ''])
+/** Runs `fn` as a signed-in user (or anonymous), with row-level security applied; `app`: through an app they connected. */
+async function as<T>(user: string | null, fn: () => Promise<T>, app?: string): Promise<T> {
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [user ? JSON.stringify({ sub: user, client_id: app }) : ''])
   await db.exec(`set role ${user ? 'authenticated' : 'anon'}`)
   try {
     return await fn()
@@ -47,6 +50,8 @@ async function as<T>(user: string | null, fn: () => Promise<T>): Promise<T> {
     await db.exec('reset role')
   }
 }
+/** Runs `fn` as Claude, connected to the account of `user`. */
+const asApp = <T>(user: string, fn: () => Promise<T>) => as(user, fn, '30000000-0000-4000-8000-000000000001')
 const rows = async (sql: string, params: unknown[] = []) => (await db.query<Record<string, unknown>>(sql, params)).rows
 
 const session = (id: string, user: string, visibility: 'crew' | 'private', minute: number) =>
@@ -195,6 +200,70 @@ describe('supabase schema', () => {
       { title: '', photos: [] },
     ])
     await expect(as(A, () => db.query(`update public.notes set photos = '{}' where title = 'Strambate'`))).rejects.toThrow(/check/)
+  })
+
+  describe('an app connected to an account', () => {
+    const [BARCOLA, GRADO] = ['40000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000002']
+
+    it('reads what is the rider’s own: sessions and their spots, gear, notes', async () => {
+      await as(A, async () => {
+        await db.query(`insert into public.spots (id, name, lat, lon) values ($1, 'Barcola', 45.7, 13.75), ($2, 'Grado', 45.68, 13.4)`, [BARCOLA, GRADO])
+        await db.query(`update public.sessions set spot_id = $1 where id = $2`, [BARCOLA, S_CREW])
+      })
+      expect(await asApp(A, () => rows(`select id from public.sessions order by started_at`))).toEqual([{ id: S_CREW }, { id: S_PRIVATE }])
+      expect(await asApp(A, () => rows(`select display_name, gear from public.profiles`))).toEqual([
+        { display_name: 'Zeno', gear: [{ id: 'g1', kind: 'wing', name: 'Ala', size: '5' }] },
+      ])
+      expect(await asApp(A, () => rows(`select name from public.spots`))).toEqual([{ name: 'Barcola' }])
+      expect(await asApp(A, () => rows(`select title from public.notes order by kind desc`))).toEqual([{ title: 'Strambate' }, { title: '' }])
+    })
+
+    it('sees nothing of the crew, nor of the tracks and the photos', async () => {
+      // How many rows B sees, and how many an app of B's.
+      const seen = async (sql: string) => [(await as(B, () => rows(sql))).length, (await asApp(B, () => rows(sql))).length]
+      expect(await seen(`select id from public.sessions`)).toEqual([1, 0])
+      expect(await seen(`select id from public.profiles`)).toEqual([2, 1])
+      expect(await seen(`select id from public.spots`)).toEqual([2, 0])
+      expect(await seen(`select id from public.crews`)).toEqual([1, 0])
+      expect(await seen(`select user_id from public.crew_members`)).toEqual([2, 0])
+      expect(await seen(`select user_id from public.kudos`)).toEqual([1, 0])
+      expect(await seen(`select id from public.comments`)).toEqual([1, 0])
+      expect(await as(A, () => rows(`select name from storage.objects`))).toHaveLength(3)
+      expect(await asApp(A, () => rows(`select name from storage.objects`))).toEqual([])
+      expect(await asApp(B, () => rows(`select public.crew_name_by_code($1) as n`, [code]))).toEqual([{ n: null }])
+      await expect(asApp(C, () => rows(`select * from public.join_crew($1)`, [code]))).rejects.toThrow(/accesso/)
+      await expect(asApp(C, () => rows(`select * from public.create_crew('Finta')`))).rejects.toThrow(/accesso/)
+    })
+
+    it('changes nothing', async () => {
+      const refused = (sql: string, params: unknown[] = []) => expect(asApp(A, () => db.query(sql, params))).rejects.toThrow(/row-level security/)
+      await expect(asApp(A, () => session('10000000-0000-4000-8000-000000000004', A, 'private', 50))).rejects.toThrow(/row-level security/)
+      await refused(`insert into public.spots (name, lat, lon) values ('Muggia', 45.6, 13.7)`)
+      await refused(`insert into public.notes (body) values ('x')`)
+      await refused(`insert into public.kudos (session_id) values ($1)`, [S_CREW])
+      await refused(`insert into public.comments (session_id, body) values ($1, 'x')`, [S_CREW])
+      await refused(`insert into storage.objects (bucket_id, name) values ('tracks', $1)`, [`${A}/x.json.gz`])
+      await refused(`update public.sessions set title = 'x'`)
+      await refused(`update public.profiles set gear = '[]'`)
+      await refused(`update public.notes set body = 'x'`)
+      await refused(`update public.spots set name = 'x'`)
+      for (const table of ['public.sessions', 'public.notes', 'public.crew_members', 'public.kudos', 'public.comments', 'storage.objects']) {
+        expect((await asApp(A, () => db.query(`delete from ${table}`))).affectedRows, table).toBe(0)
+      }
+      expect(await as(A, () => rows(`select title from public.sessions`))).toEqual([{ title: 'Uscita' }, { title: 'Uscita' }])
+      expect(await as(A, () => rows(`select body from public.notes order by kind desc`))).toEqual([{ body: 'Guardare avanti' }, { body: 'Leash nuovo' }])
+    })
+
+    it('has its rule on every table, those to come included', async () => {
+      const without = await rows(`
+        select t.tablename from pg_tables t
+        where t.schemaname = 'public' and not exists (
+          select 1 from pg_policies p
+          where p.schemaname = 'public' and p.tablename = t.tablename
+            and p.permissive = 'RESTRICTIVE' and p.cmd = 'ALL' and p.qual like '%in_person%' and p.with_check like '%in_person%'
+        )`)
+      expect(without).toEqual([])
+    })
   })
 
   it('gives anonymous visitors nothing', async () => {

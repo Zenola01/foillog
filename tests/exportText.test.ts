@@ -67,7 +67,7 @@ describe('the file for NotebookLM', () => {
     expect(session).toContain('- Acqua: onde 1,5 m, da una direzione diversa dal vento; corrente forte; tante alghe\n')
     expect(session).toContain('- Attrezzatura: Unit 5 m², Sky 85 L, HA 1100 cm²\n')
     expect(session).toMatch(/- Durata \d+ min, distanza [\d,]+ km, in foil \d+% /)
-    expect(session).toMatch(/- Velocità massima su 5 s [\d,]+ kn, su 10 s [\d,]+ kn/)
+    expect(session).toMatch(/- Velocità massima su 2 s [\d,]+ kn, su 5 s [\d,]+ kn, su 10 s [\d,]+ kn/)
     expect(session).toMatch(/- Bolina: VMG 12,\d kn, angolo 45°, velocità 18,0 kn, per \d+ min\n/)
     expect(session).toMatch(/- Poppa: VMG 18,\d kn, angolo 140°, velocità 24,0 kn/)
     expect(session).toMatch(/- Virate \d+, \d+ in foil, VMG nella virata [\d,]+ kn; strambate \d+, \d+ in foil/)

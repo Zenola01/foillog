@@ -58,21 +58,26 @@ export function fmtClockDuration(s: number): string {
   return `${h > 0 ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`
 }
 
-const dateFmt = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-const shortDateFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' })
-const dayYearFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })
-const timeFmt = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' })
-const timeSecFmt = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+let timeZone: string | undefined
+/** Days and times in this zone instead of the device's, for a server. To be called before any is written. */
+export const setTimeZone = (zone: string) => {
+  timeZone = zone
+}
 
-/** A dash for a missing time: Intl throws on NaN, which would take the whole page down. */
-const safe = (f: Intl.DateTimeFormat) => (ms: number) => (Number.isFinite(ms) ? f.format(ms) : '–')
+/** Writes a time. A dash for a missing one: Intl throws on NaN, which would take the whole page down. */
+function dateFormat(options: Intl.DateTimeFormatOptions, locale = 'it-IT') {
+  let format: Intl.DateTimeFormat | undefined
+  return (ms: number) => (Number.isFinite(ms) ? (format ??= new Intl.DateTimeFormat(locale, { ...options, timeZone })).format(ms) : '–')
+}
 
-export const fmtDate = safe(dateFmt)
-export const fmtShortDate = safe(shortDateFmt)
+export const fmtDate = dateFormat({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+export const fmtShortDate = dateFormat({ day: 'numeric', month: 'short' })
 /** «3 mar 2026». */
-export const fmtDayYear = safe(dayYearFmt)
-export const fmtTime = safe(timeFmt)
-export const fmtTimeSec = safe(timeSecFmt)
+export const fmtDayYear = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+export const fmtTime = dateFormat({ hour: '2-digit', minute: '2-digit' })
+export const fmtTimeSec = dateFormat({ hour: '2-digit', minute: '2-digit', second: '2-digit' })
+/** «2026-03-09»: Sweden writes its days so. */
+export const isoDay = dateFormat({ year: 'numeric', month: '2-digit', day: '2-digit' }, 'sv-SE')
 
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO']
 

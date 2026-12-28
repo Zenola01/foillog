@@ -47,6 +47,23 @@ npm run build
 
 Il workflow `.github/workflows/deploy.yml` compila il sito e lo pubblica su GitHub Pages a ogni push su `main`. L'indirizzo finale è `https://<utente>.github.io/foillog/`. Il percorso `/foillog/` è impostato in `vite.config.ts` (`base`).
 
+## FoilLog in Claude
+
+Chi vuole collega il proprio Claude al suo account FoilLog (Appunti, «Chiedi a Claude») e gli fa domande sulle sue uscite. Claude le chiede alla funzione `foillog` di Supabase, scritta in `src/claude/`. Può solo leggere, e solo le cose di chi l'ha collegato: lo decidono le regole in fondo a `supabase/schema.sql`.
+
+```bash
+npm run build:claude
+```
+
+Il comando riunisce la funzione in `supabase/functions/foillog/index.ts`, il file da incollare in Supabase. Quando cambiano `src/claude/` o i pezzi dell'app che usa (per esempio i punteggi) va rifatto e incollato di nuovo: se il file è rimasto indietro, un test lo dice.
+
+In Supabase servono:
+
+- `supabase/schema.sql` eseguito nel SQL Editor, prima di tutto il resto;
+- Authentication, URL Configuration: «Site URL» con l'indirizzo del sito;
+- Authentication, OAuth Server: acceso, con «Authorization Path» `/` e «Allow Dynamic OAuth Apps»;
+- Edge Functions: la funzione `foillog`, con «Verify JWT with legacy secret» spento, perché chi entra lo controlla lei.
+
 ## Struttura del codice
 
 | Cartella | Cosa contiene |
@@ -56,6 +73,7 @@ Il workflow `.github/workflows/deploy.yml` compila il sito e lo pubblica su GitH
 | `src/workers/` | il web worker che esegue lettura e analisi fuori dal thread della pagina |
 | `src/components/` | mappa (MapLibre + OpenFreeMap), grafici (ECharts), replay, bussola del vento |
 | `src/pages/` | Uscite, Uscita, Confronta, Impostazioni |
+| `src/claude/` | la funzione di Supabase a cui Claude chiede i dati |
 | `tests/` | test con tracce simulate di cui si conosce il risultato (`src/lib/sim.ts`) |
 
 Le icone dell'app si rigenerano da `public/logo.svg` con `npm run icons`.

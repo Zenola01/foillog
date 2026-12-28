@@ -8,7 +8,9 @@
 --   · un'uscita «solo per me» la vedi solo tu;
 --   · modifichi e cancelli solo le cose tue;
 --   · gli appunti li vedi solo tu, nemmeno la crew;
---   · in una crew si entra solo con il codice d'invito.
+--   · in una crew si entra solo con il codice d'invito;
+--   · un'app collegata al tuo account (Claude) legge le tue uscite, la tua attrezzatura e i tuoi
+--     appunti: non cambia nulla e non vede la crew.
 
 -- ─────────────────────────────────────────── Tabelle
 
@@ -124,6 +126,15 @@ alter table public.sessions drop column if exists wind_band;
 -- They run as the owner (security definer) so the policies can look at crew membership
 -- without recursing into their own rules. Every name is schema-qualified (search_path = '').
 
+-- True for the rider using FoilLog, false for an app connected to their account (Claude): Supabase
+-- marks the tokens it gives to apps with a «client_id».
+create or replace function public.in_person()
+returns boolean
+language sql stable set search_path = ''
+as $$
+  select (auth.jwt() ->> 'client_id') is null;
+$$;
+
 -- True when I share at least one crew with `other` (and for myself).
 create or replace function public.shares_crew(other uuid)
 returns boolean
@@ -174,7 +185,7 @@ as $$
 declare
   c public.crews;
 begin
-  if auth.uid() is null then
+  if auth.uid() is null or not public.in_person() then
     raise exception 'Serve l''accesso';
   end if;
   insert into public.crews (name, created_by) values (trim(crew_name), auth.uid()) returning * into c;
@@ -190,7 +201,7 @@ as $$
 declare
   c public.crews;
 begin
-  if auth.uid() is null then
+  if auth.uid() is null or not public.in_person() then
     raise exception 'Serve l''accesso';
   end if;
   select * into c from public.crews where invite_code = upper(trim(code));
@@ -207,7 +218,7 @@ create or replace function public.crew_name_by_code(code text)
 returns text
 language sql stable security definer set search_path = ''
 as $$
-  select name from public.crews where invite_code = upper(trim(code));
+  select name from public.crews where invite_code = upper(trim(code)) and public.in_person();
 $$;
 
 -- A profile for every new account, named from the sign-up form.
@@ -324,13 +335,13 @@ grant select, insert, delete on public.kudos to authenticated;
 grant select, insert, delete on public.comments to authenticated;
 grant select, insert, update, delete on public.notes to authenticated;
 
-revoke execute on function public.shares_crew(uuid), public.is_crew_member(uuid), public.can_see_session(uuid),
-  public.can_see_track(text), public.create_crew(text), public.join_crew(text), public.crew_name_by_code(text),
-  public.handle_new_user() from public, anon;
+revoke execute on function public.in_person(), public.shares_crew(uuid), public.is_crew_member(uuid),
+  public.can_see_session(uuid), public.can_see_track(text), public.create_crew(text), public.join_crew(text),
+  public.crew_name_by_code(text), public.handle_new_user() from public, anon;
 revoke execute on function public.handle_new_user() from authenticated;
-grant execute on function public.shares_crew(uuid), public.is_crew_member(uuid), public.can_see_session(uuid),
-  public.can_see_track(text), public.create_crew(text), public.join_crew(text), public.crew_name_by_code(text)
-  to authenticated;
+grant execute on function public.in_person(), public.shares_crew(uuid), public.is_crew_member(uuid),
+  public.can_see_session(uuid), public.can_see_track(text), public.create_crew(text), public.join_crew(text),
+  public.crew_name_by_code(text) to authenticated;
 
 -- ─────────────────────────────────────────── Archivio delle tracce
 
@@ -364,3 +375,61 @@ create policy "note photos: own" on storage.objects
   for all to authenticated
   using (bucket_id = 'note-photos' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'note-photos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ─────────────────────────────────────────── App collegate (Claude)
+-- An app connected to an account comes in as its rider, and the rules above would let it do all that
+-- the rider can. These come on top («restrictive»: they must agree too) and leave it only reading, and
+-- only the rider's own sessions with their spots, profile with the gear, and notes. For the rider they
+-- change nothing. In (select …) the check runs once per query, not once per row.
+
+drop policy if exists "profiles: apps read own" on public.profiles;
+create policy "profiles: apps read own" on public.profiles as restrictive
+  for all to authenticated
+  using ((select public.in_person()) or id = auth.uid()) with check ((select public.in_person()));
+drop policy if exists "sessions: apps read own" on public.sessions;
+create policy "sessions: apps read own" on public.sessions as restrictive
+  for all to authenticated
+  using ((select public.in_person()) or user_id = auth.uid()) with check ((select public.in_person()));
+drop policy if exists "spots: apps read own" on public.spots;
+create policy "spots: apps read own" on public.spots as restrictive
+  for all to authenticated
+  using (
+    (select public.in_person())
+    or exists (select 1 from public.sessions s where s.spot_id = spots.id and s.user_id = auth.uid())
+  )
+  with check ((select public.in_person()));
+drop policy if exists "notes: apps read own" on public.notes;
+create policy "notes: apps read own" on public.notes as restrictive
+  for all to authenticated
+  using ((select public.in_person()) or user_id = auth.uid()) with check ((select public.in_person()));
+
+-- What can be read can be deleted, unless said here: a deletion looks at «using» alone.
+drop policy if exists "profiles: apps keep" on public.profiles;
+create policy "profiles: apps keep" on public.profiles as restrictive
+  for delete to authenticated using ((select public.in_person()));
+drop policy if exists "sessions: apps keep" on public.sessions;
+create policy "sessions: apps keep" on public.sessions as restrictive
+  for delete to authenticated using ((select public.in_person()));
+drop policy if exists "spots: apps keep" on public.spots;
+create policy "spots: apps keep" on public.spots as restrictive
+  for delete to authenticated using ((select public.in_person()));
+drop policy if exists "notes: apps keep" on public.notes;
+create policy "notes: apps keep" on public.notes as restrictive
+  for delete to authenticated using ((select public.in_person()));
+
+-- Nothing at all of the crew, the tracks and the photos.
+drop policy if exists "crews: no apps" on public.crews;
+create policy "crews: no apps" on public.crews as restrictive
+  for all to authenticated using ((select public.in_person())) with check ((select public.in_person()));
+drop policy if exists "members: no apps" on public.crew_members;
+create policy "members: no apps" on public.crew_members as restrictive
+  for all to authenticated using ((select public.in_person())) with check ((select public.in_person()));
+drop policy if exists "kudos: no apps" on public.kudos;
+create policy "kudos: no apps" on public.kudos as restrictive
+  for all to authenticated using ((select public.in_person())) with check ((select public.in_person()));
+drop policy if exists "comments: no apps" on public.comments;
+create policy "comments: no apps" on public.comments as restrictive
+  for all to authenticated using ((select public.in_person())) with check ((select public.in_person()));
+drop policy if exists "files: no apps" on storage.objects;
+create policy "files: no apps" on storage.objects as restrictive
+  for all to authenticated using ((select public.in_person())) with check ((select public.in_person()));
