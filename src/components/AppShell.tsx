@@ -1,12 +1,13 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { IconCompare, IconCrew, IconList, IconSettings, IconTrophy, Logo } from './icons'
+import { IconCompare, IconCrew, IconList, IconNotes, IconSettings, IconTrophy, Logo } from './icons'
 
 const NAV = [
   { to: '/', label: 'Uscite', Icon: IconList, end: true },
   { to: '/crew', label: 'Crew', Icon: IconCrew, end: false },
   { to: '/record', label: 'Record', Icon: IconTrophy, end: false },
   { to: '/confronta', label: 'Confronta', Icon: IconCompare, end: false },
+  { to: '/appunti', label: 'Appunti', Icon: IconNotes, end: false },
   { to: '/impostazioni', label: 'Altro', Icon: IconSettings, end: false },
 ]
 
@@ -69,9 +70,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </main>
       <nav className="bottom-safe absolute inset-x-3 z-30 md:hidden" aria-label="Sezioni">
-        <div className="relative grid grid-cols-5 rounded-2xl border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+        <div
+          className="relative grid rounded-2xl border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
+          style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}
+        >
           {active >= 0 && (
-            <span aria-hidden className="slide absolute inset-y-1 left-0 w-1/5 px-1" style={{ transform: `translateX(${active * 100}%)` }}>
+            <span
+              aria-hidden
+              className="slide absolute inset-y-1 left-0 px-1"
+              style={{ width: `${100 / NAV.length}%`, transform: `translateX(${active * 100}%)` }}
+            >
               <span className="block size-full rounded-xl bg-surface-2" />
             </span>
           )}

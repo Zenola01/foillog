@@ -110,23 +110,6 @@ export default function SettingsPage() {
 
       <section className={`${card} space-y-3 p-4`}>
         <div>
-          <h2 className="card-title">Appunti</h2>
-          <p className="text-sm text-ink-2">Le cose da ricordare in acqua, come gli errori nelle manovre. Li vedi solo tu.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/appunti?nuovo=1" className={btnPrimary}>
-            <IconPlus width={18} height={18} />
-            Nuovo appunto
-          </Link>
-          <Link to="/appunti" className={btnSecondary}>
-            I tuoi appunti
-            <IconChevron width={16} height={16} />
-          </Link>
-        </div>
-      </section>
-
-      <section className={`${card} space-y-3 p-4`}>
-        <div>
           <h2 className="card-title">Attrezzatura</h2>
           <p className="text-sm text-ink-2">{gearSummary(gear ?? [])}</p>
         </div>

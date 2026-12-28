@@ -1,21 +1,19 @@
 import { useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
 import { IconPlus } from '../components/icons'
 import { btnGhost, btnPrimary, btnSecondary, card } from '../components/ui'
+import { byKind, NOTE_KINDS } from '../lib/noteKinds'
 import { useNotes } from '../lib/notes'
-import type { Note } from '../lib/types'
+import type { Note, NoteKind } from '../lib/types'
 import { fmtDayYear } from '../lib/units'
 
-type NoteFields = Pick<Note, 'title' | 'body'>
+type NoteFields = Pick<Note, 'kind' | 'title' | 'body'>
 
-/** /appunti — what the rider wants to remember on the water: mistakes in the manoeuvres, settings… */
+/** /appunti — what the rider wants to remember on the water, kind by kind: manoeuvres, courses, settings… */
 export default function NotesPage() {
   const { notes, error, inAccount, save, remove } = useNotes()
   const confirm = useConfirm()
-  // «Nuovo appunto» in the settings opens the form straight away.
-  const [params] = useSearchParams()
-  const [adding, setAdding] = useState(params.has('nuovo'))
+  const [adding, setAdding] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
 
   const store = async (n: Note) => {
@@ -63,26 +61,29 @@ export default function NotesPage() {
             </button>
           )}
           {failed && <p className="text-sm text-critical">{failed}</p>}
-          {notes.length > 0 && (
-            <ul className={`${card} divide-y divide-[var(--border)]`}>
-              {notes.map((n) => (
-                <NoteRow
-                  key={n.id}
-                  n={n}
-                  onSave={(v) => store({ ...n, ...v, updatedAt: Date.now() })}
-                  onDelete={async () => {
-                    const ok = await confirm(`Eliminare ${n.title ? `«${n.title}»` : 'questo appunto'}?`, { confirmLabel: 'Elimina', danger: true })
-                    if (!ok) return
-                    try {
-                      await remove(n.id)
-                    } catch (e) {
-                      setFailed(e instanceof Error ? e.message : String(e))
-                    }
-                  }}
-                />
-              ))}
-            </ul>
-          )}
+          {byKind(notes).map((g) => (
+            <section key={g.key} className={card} aria-label={g.label}>
+              <h2 className="px-3.5 pt-3 card-title">{g.label}</h2>
+              <ul className="divide-y divide-[var(--border)]">
+                {g.notes.map((n) => (
+                  <NoteRow
+                    key={n.id}
+                    n={n}
+                    onSave={(v) => store({ ...n, ...v, updatedAt: Date.now() })}
+                    onDelete={async () => {
+                      const ok = await confirm(`Eliminare ${n.title ? `«${n.title}»` : 'questo appunto'}?`, { confirmLabel: 'Elimina', danger: true })
+                      if (!ok) return
+                      try {
+                        await remove(n.id)
+                      } catch (e) {
+                        setFailed(e instanceof Error ? e.message : String(e))
+                      }
+                    }}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
         </>
       )}
     </div>
@@ -138,10 +139,12 @@ function NoteForm({
   onCancel?: () => void
   extra?: ReactNode
 }) {
+  const [kind, setKind] = useState<NoteKind>(initial?.kind ?? NOTE_KINDS[0].key)
   const [title, setTitle] = useState(initial?.title ?? '')
   const [body, setBody] = useState(initial?.body ?? '')
   const [busy, setBusy] = useState(false)
   const filled = !!(title.trim() || body.trim())
+  const example = NOTE_KINDS.find((k) => k.key === kind) ?? NOTE_KINDS[0]
   const input = 'mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base'
   return (
     <form
@@ -151,7 +154,7 @@ function NoteForm({
         if (!filled) return
         setBusy(true)
         try {
-          await onSubmit({ title: title.trim().slice(0, 120), body: body.trim().slice(0, 20000) })
+          await onSubmit({ kind, title: title.trim().slice(0, 120), body: body.trim().slice(0, 20000) })
         } catch {
           // Shown by the page.
         } finally {
@@ -159,9 +162,10 @@ function NoteForm({
         }
       }}
     >
+      <KindPicker value={kind} onChange={setKind} />
       <label className="block text-sm">
         <span className="text-ink-2">Titolo</span>
-        <input name="noteTitle" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="Strambate" className={input} />
+        <input name="noteTitle" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder={example.title} className={input} />
       </label>
       <label className="block text-sm">
         <span className="text-ink-2">Appunto</span>
@@ -172,7 +176,7 @@ function NoteForm({
           onChange={(e) => setBody(e.target.value)}
           maxLength={20000}
           rows={6}
-          placeholder="Guardo l’uscita prima di cambiare mani."
+          placeholder={example.body}
           className={`${input} resize-y`}
         />
       </label>
@@ -188,5 +192,27 @@ function NoteForm({
         {extra}
       </div>
     </form>
+  )
+}
+
+/** The kind of a note, as chips that wrap: six do not fit on one row of a phone. */
+function KindPicker({ value, onChange }: { value: NoteKind; onChange: (k: NoteKind) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Tipo di appunto" className="flex flex-wrap gap-1.5">
+      {NOTE_KINDS.map((k) => (
+        <button
+          key={k.key}
+          type="button"
+          role="radio"
+          aria-checked={k.key === value}
+          onClick={() => onChange(k.key)}
+          className={`rounded-full px-3 py-1.5 font-display text-[15px] font-semibold transition-colors ${
+            k.key === value ? 'bg-ink text-page' : 'bg-surface-2 text-ink-2 hover:text-ink'
+          }`}
+        >
+          {k.label}
+        </button>
+      ))}
+    </div>
   )
 }

@@ -214,9 +214,13 @@ export interface GearItem {
   retired?: boolean
 }
 
+/** What a note is about: the sections of «Appunti». */
+export type NoteKind = 'manovre' | 'andature' | 'setting' | 'meteo' | 'spot' | 'altro'
+
 /** One of the rider's notes: things to remember on the water, seen by nobody else. */
 export interface Note {
   id: string
+  kind: NoteKind
   title: string
   body: string
   createdAt: number

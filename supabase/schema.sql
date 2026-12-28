@@ -104,6 +104,8 @@ create table if not exists public.notes (
   updated_at timestamptz not null default now()
 );
 create index if not exists notes_user_idx on public.notes (user_id, updated_at desc);
+-- What each note is about (manovre, andature, setting, meteo, spot, altro), added a few days later.
+alter table public.notes add column if not exists kind text not null default 'altro' check (char_length(kind) <= 20);
 
 -- Added in October 2026 (gear, and the mean wind on the water in m/s, typed in by the rider for
 -- the polars): re-running the file adds them to databases created before.

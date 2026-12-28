@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from './auth'
 import { deleteNote, loadNotes, saveNote } from './cloud'
+import { noteKind } from './noteKinds'
 import type { Note } from './types'
 
 // The rider's notes («Appunti»): signed in they live in the account, where only their writer can read
@@ -12,7 +13,7 @@ function readLocal(): Note[] {
   try {
     const raw = localStorage.getItem(KEY)
     const list = raw ? (JSON.parse(raw) as Note[]) : []
-    return Array.isArray(list) ? list : []
+    return Array.isArray(list) ? list.map((n) => ({ ...n, kind: noteKind(n.kind) })) : []
   } catch {
     return []
   }

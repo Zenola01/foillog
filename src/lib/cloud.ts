@@ -1,6 +1,7 @@
 import { createStore, del, get, set, type UseStore } from 'idb-keyval'
 import { friendlyError } from './auth'
 import { haversine } from './geo'
+import { noteKind } from './noteKinds'
 import type { SessionData, SessionRecord } from './store'
 import { supabase } from './supabase'
 import { decodeTrackFile, encodeTrackFile } from './trackCodec'
@@ -306,6 +307,7 @@ export async function saveGear(userId: string, gear: GearItem[]): Promise<void> 
 
 interface NoteRow {
   id: string
+  kind: string
   title: string
   body: string
   created_at: string
@@ -314,9 +316,16 @@ interface NoteRow {
 
 export async function loadNotes(userId: string): Promise<Note[]> {
   const rows = check(
-    await supabase.from('notes').select('id, title, body, created_at, updated_at').eq('user_id', userId).order('updated_at', { ascending: false }),
+    await supabase.from('notes').select('id, kind, title, body, created_at, updated_at').eq('user_id', userId).order('updated_at', { ascending: false }),
   ) as NoteRow[]
-  return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at) }))
+  return rows.map((r) => ({
+    id: r.id,
+    kind: noteKind(r.kind),
+    title: r.title,
+    body: r.body,
+    createdAt: Date.parse(r.created_at),
+    updatedAt: Date.parse(r.updated_at),
+  }))
 }
 
 export async function saveNote(userId: string, n: Note): Promise<void> {
@@ -324,6 +333,7 @@ export async function saveNote(userId: string, n: Note): Promise<void> {
     await supabase.from('notes').upsert({
       id: n.id,
       user_id: userId,
+      kind: n.kind,
       title: n.title,
       body: n.body,
       created_at: new Date(n.createdAt).toISOString(),

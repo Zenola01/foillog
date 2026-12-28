@@ -152,8 +152,13 @@ describe('supabase schema', () => {
   })
 
   it('keeps notes to the one who writes them, hidden even from the crew', async () => {
-    await as(A, () => db.query(`insert into public.notes (title, body) values ('Strambate', 'Guardare avanti')`))
-    expect(await as(A, () => rows(`select user_id, title, body from public.notes`))).toEqual([{ user_id: A, title: 'Strambate', body: 'Guardare avanti' }])
+    await as(A, () => db.query(`insert into public.notes (kind, title, body) values ('manovre', 'Strambate', 'Guardare avanti')`))
+    await as(A, () => db.query(`insert into public.notes (body) values ('Leash nuovo')`))
+    expect(await as(A, () => rows(`select user_id, kind, title, body from public.notes order by kind desc`))).toEqual([
+      { user_id: A, kind: 'manovre', title: 'Strambate', body: 'Guardare avanti' },
+      // A note with no kind is «Altro».
+      { user_id: A, kind: 'altro', title: '', body: 'Leash nuovo' },
+    ])
     // B shares a crew with A, and still sees none of them.
     expect(await as(B, () => rows(`select * from public.notes`))).toEqual([])
     const changed = await as(B, () => db.query(`update public.notes set body = 'x'`))
