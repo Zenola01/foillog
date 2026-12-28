@@ -14,6 +14,9 @@ export interface DistGroup {
   values: number[]
 }
 
+/** How to read them, behind the «?» of their card. */
+export const CANDLES = 'La candela va dal 25% al 75% del tempo, la riga è la mediana. Tocca una candela per i numeri.'
+
 const TOP = 24
 const BOTTOM = 36
 const LEFT = 32
@@ -131,7 +134,7 @@ export function Distribution({
       </svg>
       <p className="min-h-[1.25rem] px-1 text-xs text-ink-2 tabular" aria-live="polite">
         {shown?.s
-          ? `${shown.g.label}: ${words[1]} ${fmt(shown.s.max)} · 75% ${fmt(shown.s.q3)} · mediana ${fmt(shown.s.median)} · 25% ${fmt(shown.s.q1)} · ${words[0]} ${fmt(shown.s.min)} ${unit}`
+          ? `${shown.g.label}: ${words[1]} ${fmt(shown.s.max)}, 75% ${fmt(shown.s.q3)}, mediana ${fmt(shown.s.median)}, 25% ${fmt(shown.s.q1)}, ${words[0]} ${fmt(shown.s.min)} ${unit}`
           : null}
       </p>
     </div>

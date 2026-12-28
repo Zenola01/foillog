@@ -1,5 +1,6 @@
 import { toGpx } from './parsers/gpx'
 import { simulate, type SimLeg, type SimTurn } from './sim'
+import { simplifyTrack } from './simplify'
 import type { ModelWind } from './types'
 
 // Two example riders on the same afternoon in the open middle of Lake Garda, wind from SSW.
@@ -31,10 +32,22 @@ function session(skill: { speed: number; jibeFail: number[]; tackFail: number[] 
   return { legs, turns }
 }
 
+/** The first of the two riders. */
+const mine = (t0: number) =>
+  simulate({ start: START, t0, windFrom: WIND, ...session({ speed: 1, jibeFail: [8, 18], tackFail: [4, 14, 24] }), noiseM: 1.2, seed: 21, wobble: true, heartRate: true })
+
+/** The first rider's track alone, for the picture shown before there are any sessions. */
+export function demoPreview(): [number, number][] {
+  const points = mine(0)
+  return simplifyTrack(
+    points.map((p) => p.lat),
+    points.map((p) => p.lon),
+  )
+}
+
 export function demoFiles(t0: number): { name: string; gpx: string; friend: boolean }[] {
-  const me = session({ speed: 1, jibeFail: [8, 18], tackFail: [4, 14, 24] })
   const friend = session({ speed: 1.05, jibeFail: [1, 9, 19, 28], tackFail: [3, 5, 13, 15] })
-  const a = simulate({ start: START, t0, windFrom: WIND, ...me, noiseM: 1.2, seed: 21, wobble: true, heartRate: true })
+  const a = mine(t0)
   const b = simulate({
     start: [START[0] + 0.0012, START[1] + 0.002],
     t0: t0 + 90_000,

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { fileNameOnly, readClipboard, tracksFromPaste } from '../lib/clipboardTracks'
 import { isCoarsePointer } from '../lib/theme'
-import { IconPaste, IconUpload } from './icons'
-import { btnPrimary, btnSecondary, card } from './ui'
+import { IconPaste } from './icons'
+import { btnPrimary, btnSecondary } from './ui'
 
 /** Why a paste brought no track. */
 type Miss = { kind: 'none' } | { kind: 'name'; name: string } | { kind: 'denied' }
@@ -13,7 +13,17 @@ type Miss = { kind: 'none' } | { kind: 'name'; name: string } | { kind: 'denied'
  * filter on purpose: iOS greys out extensions it does not know, such as .vkx.
  * A copied track can also be pasted: the Incolla button, or ⌘V anywhere on the page.
  */
-export function FileDrop({ onFiles, compact }: { onFiles: (files: File[]) => void; compact?: boolean }) {
+export function FileDrop({
+  onFiles,
+  children,
+  more,
+}: {
+  onFiles: (files: File[]) => void
+  /** Before the first session: the picture over the buttons. Without it there are the buttons alone. */
+  children?: ReactNode
+  /** What goes after the buttons. */
+  more?: ReactNode
+}) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
   const [miss, setMiss] = useState<Miss | null>(null)
@@ -55,7 +65,8 @@ export function FileDrop({ onFiles, compact }: { onFiles: (files: File[]) => voi
       setReading(false)
     }
   }
-  const pick = compact ? 'Carica uscite' : 'Scegli i file'
+  const first = children != null
+  const pick = first ? 'Scegli i file' : 'Carica uscite'
 
   return (
     <div
@@ -70,53 +81,39 @@ export function FileDrop({ onFiles, compact }: { onFiles: (files: File[]) => voi
         const files = [...e.dataTransfer.files]
         if (files.length) onFiles(files)
       }}
-      className={
-        compact
-          ? `flex flex-col gap-2 rounded-md ${over ? 'ring-2 ring-[var(--accent-btn)]' : ''}`
-          : `${card} ${over ? 'ring-2 ring-[var(--accent-btn)]' : ''} flex flex-col items-center gap-2 px-5 py-7 text-center`
-      }
+      className={`${first ? 'md:overflow-hidden md:rounded-3xl md:bg-surface' : 'rounded-md'} ${over ? 'ring-2 ring-[var(--accent-btn)]' : ''}`}
     >
-      {!compact && (
-        <>
-          <span className="flex h-11 w-11 items-center justify-center rounded-md bg-surface-2 text-accent">
-            <IconUpload />
-          </span>
-          <p className="font-display text-[20px] font-semibold">Carica le tue uscite</p>
-          <p className="max-w-md text-sm text-ink-2">
-            File GPX (Apple Watch, iPhone, Strava), VKX o CSV (Vakaros). Puoi sceglierne più di uno insieme
-            <span className="hidden md:inline">, trascinarli qui o incollarli (⌘V)</span>.
-          </p>
-        </>
-      )}
-      <div className={`flex flex-wrap gap-2 ${compact ? '' : 'mt-1 justify-center'}`}>
-        <button type="button" className={btnPrimary} onClick={() => input.current?.click()}>
+      {children}
+      <div className={`flex flex-wrap items-center gap-2 ${first ? 'pt-4 md:p-5' : ''}`}>
+        <button type="button" className={`${btnPrimary} flex-1 ${first ? 'md:flex-none' : ''}`} onClick={() => input.current?.click()}>
           {pick}
         </button>
         <button type="button" className={btnSecondary} onClick={paste} disabled={reading}>
           <IconPaste width={18} height={18} />
           Incolla
         </button>
+        {miss && (
+          <p className="w-full max-w-md text-xs text-ink-2" role="status">
+            {miss.kind === 'denied' ? (
+              'FoilLog non ha potuto leggere gli appunti: tocca Incolla e poi conferma «Incolla» nel fumetto che compare.'
+            ) : coarse ? (
+              // Safari turns only images into files when pasting: a copied track can only come as text.
+              <>
+                L’iPhone non passa ai siti i file copiati. Da Vakaros scegli «Salva su File» e poi qui «{pick}», oppure usa il comando rapido
+                «FoilLog», che copia la traccia come testo.{' '}
+                <Link to="/impostazioni?guida=comando" className="font-medium text-accent">
+                  Come prepararlo
+                </Link>
+              </>
+            ) : miss.kind === 'name' ? (
+              `Questo browser ha incollato solo il nome del file «${miss.name}», non il contenuto: trascina il file qui oppure usa «${pick}».`
+            ) : (
+              'Negli appunti non c’è una traccia: copia il file e riprova, oppure trascinalo qui.'
+            )}
+          </p>
+        )}
+        {more}
       </div>
-      {miss && (
-        <p className="max-w-md text-xs text-ink-2" role="status">
-          {miss.kind === 'denied' ? (
-            'FoilLog non ha potuto leggere gli appunti: tocca Incolla e poi conferma «Incolla» nel fumetto che compare.'
-          ) : coarse ? (
-            // Safari turns only images into files when pasting: a copied track can only come as text.
-            <>
-              L’iPhone non passa ai siti i file copiati. Da Vakaros scegli «Salva su File» e poi qui «{pick}», oppure usa il comando rapido
-              «FoilLog», che copia la traccia come testo.{' '}
-              <Link to="/impostazioni" className="font-medium text-accent">
-                Come prepararlo
-              </Link>
-            </>
-          ) : miss.kind === 'name' ? (
-            `Questo browser ha incollato solo il nome del file «${miss.name}», non il contenuto: trascina il file qui oppure usa «${pick}».`
-          ) : (
-            'Negli appunti non c’è una traccia: copia il file e riprova, oppure trascinalo qui.'
-          )}
-        </p>
-      )}
       <input
         ref={input}
         type="file"

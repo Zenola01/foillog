@@ -49,7 +49,7 @@ export function MetricChecks({ id, riders, omit = [], className }: { id: string;
  * worst in red; the menu picks the numbers, the title folds them away. A row is dragged up or down by
  * the name, to put side by side the riders being compared.
  */
-export function LiveInfo({ riders, cursor }: { riders: LiveRider[]; cursor: number | null }) {
+export function LiveInfo({ riders, cursor }: { riders: LiveRider[]; cursor: number }) {
   const { settings, update } = useSettings()
   const unfolded = settings.liveShown
   const [open, setOpen] = useState(false)
@@ -67,8 +67,8 @@ export function LiveInfo({ riders, cursor }: { riders: LiveRider[]; cursor: numb
   /** Where each rider is in their track now, and whether on the water: not yet, or already ashore. */
   const live = rows.map((r) => {
     const t = r.track.t
-    const tt = (cursor ?? 0) - r.offset
-    const out = cursor == null || !t.length || tt < t[0] || tt > t[t.length - 1]
+    const tt = cursor - r.offset
+    const out = !t.length || tt < t[0] || tt > t[t.length - 1]
     return { r, i: indexAtTime(t, tt), out }
   })
   const tones = rankRiders(
@@ -131,83 +131,79 @@ export function LiveInfo({ riders, cursor }: { riders: LiveRider[]; cursor: numb
       {unfolded && (
         <div id={bodyId}>
           {open && <MetricChecks id={menuId} riders={riders} className="border-t border-line px-2.5 py-2" />}
-          {cursor == null ? (
-            <p className="px-2.5 pb-2 text-ink-2">Premi ▶ sotto la mappa per i numeri di ognuno.</p>
-          ) : (
-            shown.length > 0 && (
-              <div className="overflow-x-auto px-1.5 pb-1.5">
-                <table className="tabular">
-                  <thead>
-                    <tr className="text-ink-2">
-                      <th className="px-1 py-0.5 text-left font-medium">
-                        <span className="sr-only">Rider</span>
+          {shown.length > 0 && (
+            <div className="overflow-x-auto px-1.5 pb-1.5">
+              <table className="tabular">
+                <thead>
+                  <tr className="text-ink-2">
+                    <th className="px-1 py-0.5 text-left font-medium">
+                      <span className="sr-only">Rider</span>
+                    </th>
+                    {shown.map((m) => (
+                      <th key={m.key} className="px-1.5 py-0.5 text-right font-medium whitespace-nowrap">
+                        {m.head(settings)}
                       </th>
-                      {shown.map((m) => (
-                        <th key={m.key} className="px-1.5 py-0.5 text-right font-medium whitespace-nowrap">
-                          {m.head(settings)}
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {live.map(({ r, i, out }, k) => {
+                    const style = shift(k)
+                    return (
+                      <tr key={r.id}>
+                        <th
+                          scope="row"
+                          style={style}
+                          onPointerDown={grab(k)}
+                          onPointerMove={drag ? follow : undefined}
+                          onPointerUp={drop}
+                          onPointerCancel={() => setDrag(null)}
+                          className={`touch-none px-1 py-0.5 text-left font-medium select-none [-webkit-touch-callout:none] ${rows.length > 1 ? (drag ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            {rows.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Sposta ${r.name}, con le frecce su e giù`}
+                                title="Trascina per spostare"
+                                ref={(el) => {
+                                  if (el && refocus.current === r.id) {
+                                    refocus.current = null
+                                    el.focus()
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  const to = e.key === 'ArrowUp' ? k - 1 : e.key === 'ArrowDown' ? k + 1 : -1
+                                  if (to < 0 || to >= rows.length) return
+                                  e.preventDefault()
+                                  refocus.current = r.id
+                                  move(k, to)
+                                }}
+                                className="-my-1 -ml-0.5 flex h-5 w-3 shrink-0 items-center justify-center rounded text-ink-2"
+                              >
+                                <Grip />
+                              </button>
+                            )}
+                            <LineKey color={r.color} />
+                            <span className={`max-w-[6rem] truncate ${out ? 'text-ink-2' : ''}`}>{r.name}</span>
+                          </span>
                         </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {live.map(({ r, i, out }, k) => {
-                      const style = shift(k)
-                      return (
-                        <tr key={r.id}>
-                          <th
-                            scope="row"
-                            style={style}
-                            onPointerDown={grab(k)}
-                            onPointerMove={drag ? follow : undefined}
-                            onPointerUp={drop}
-                            onPointerCancel={() => setDrag(null)}
-                            className={`touch-none px-1 py-0.5 text-left font-medium select-none [-webkit-touch-callout:none] ${rows.length > 1 ? (drag ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
-                          >
-                            <span className="flex items-center gap-1.5">
-                              {rows.length > 1 && (
-                                <button
-                                  type="button"
-                                  aria-label={`Sposta ${r.name}, con le frecce su e giù`}
-                                  title="Trascina per spostare"
-                                  ref={(el) => {
-                                    if (el && refocus.current === r.id) {
-                                      refocus.current = null
-                                      el.focus()
-                                    }
-                                  }}
-                                  onKeyDown={(e) => {
-                                    const to = e.key === 'ArrowUp' ? k - 1 : e.key === 'ArrowDown' ? k + 1 : -1
-                                    if (to < 0 || to >= rows.length) return
-                                    e.preventDefault()
-                                    refocus.current = r.id
-                                    move(k, to)
-                                  }}
-                                  className="-my-1 -ml-0.5 flex h-5 w-3 shrink-0 items-center justify-center rounded text-ink-2"
-                                >
-                                  <Grip />
-                                </button>
-                              )}
-                              <LineKey color={r.color} />
-                              <span className={`max-w-[6rem] truncate ${out ? 'text-ink-2' : ''}`}>{r.name}</span>
-                            </span>
-                          </th>
-                          {shown.map((m) => (
-                            <td key={m.key} style={style} className={`px-1.5 py-0.5 text-right whitespace-nowrap ${toneClass(tones.get(m.key)?.[k])}`}>
-                              {out || !m.available(r) ? '–' : m.value(r, i, settings)}
-                            </td>
-                          ))}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-                {(arrows || sides) && (
-                  <p className="px-1 pt-0.5 text-[11px] text-ink-2">
-                    {[arrows && '↑ verso il vento, ↓ sottovento', sides && 'dx/sx mure a dritta/sinistra'].filter(Boolean).join(', ')}
-                  </p>
-                )}
-              </div>
-            )
+                        {shown.map((m) => (
+                          <td key={m.key} style={style} className={`px-1.5 py-0.5 text-right whitespace-nowrap ${toneClass(tones.get(m.key)?.[k])}`}>
+                            {out || !m.available(r) ? '–' : m.value(r, i, settings)}
+                          </td>
+                        ))}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              {(arrows || sides) && (
+                <p className="px-1 pt-0.5 text-[11px] text-ink-2">
+                  {[arrows && '↑ verso il vento, ↓ sottovento', sides && 'dx/sx mure a dritta/sinistra'].filter(Boolean).join(', ')}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}

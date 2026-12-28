@@ -4,8 +4,10 @@ import { prefersReducedMotion, useInView } from '../lib/motion'
 /** The same satellite pictures as the map's (Esri World Imagery); their credit goes under the list. */
 const tileUrl = (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
 
-/** Under a list of sessions: the satellite pictures, and the names of the places they started from. */
-export const LIST_CREDIT = 'Immagini satellitari © Esri, Maxar, Earthstar Geographics e la comunità GIS; località © OpenStreetMap'
+/** Whose the satellite pictures are. */
+export const PICTURE_CREDIT = 'Immagini satellitari © Esri, Maxar, Earthstar Geographics e la comunità GIS'
+/** Under a list of sessions: the pictures, and the names of the places they started from. */
+export const LIST_CREDIT = `${PICTURE_CREDIT}; località © OpenStreetMap`
 
 /** The track's colour on the picture: the same in both themes, since the picture does not change. */
 const LINE = '#ff8f40'
@@ -15,6 +17,25 @@ const MIN_VIEW_M = 3000
 /** Room round the track, as a share of the box on each side: the coast around tells the place. */
 const PAD = 0.2
 
+/** The box, and the room kept free on each side of it (px). */
+interface Frame {
+  w: number
+  h: number
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+/** The box of an element; its own padding is the room round the track, for what is written over the picture. */
+function frameOf(el: HTMLElement): Frame {
+  const w = el.clientWidth
+  const h = el.clientHeight
+  const cs = getComputedStyle(el)
+  const [top, right, bottom, left] = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((x) => Number.parseFloat(x) || 0)
+  return top + right + bottom + left > 0 ? { w, h, top, right, bottom, left } : { w, h, top: h * PAD, right: w * PAD, bottom: h * PAD, left: w * PAD }
+}
+
 /** Web Mercator with the world 1 across: x grows to the east, y to the south. */
 function merc(lat: number, lon: number): [number, number] {
   const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180)
@@ -23,8 +44,9 @@ function merc(lat: number, lon: number): [number, number] {
 
 /**
  * A track on the satellite picture of its spot, north up, to tell at a glance where it was sailed. The
- * pictures fill the box, whatever its size; a small arrow in the corner blows the way the wind did.
- * `draw`: false keeps the track hidden, true draws it from start to finish. `runner` sends a dot along it.
+ * pictures fill the box, whatever its size, and the track fills what its padding leaves; a small arrow in
+ * the corner blows the way the wind did. `draw`: false keeps the track hidden, true draws it from start to
+ * finish. `runner` sends a dot along it.
  */
 export function CoastThumb({
   points,
@@ -44,11 +66,14 @@ export function CoastThumb({
 }) {
   // One element to measure and to watch: the runner only moves while it can be seen.
   const [box, inView] = useInView<HTMLSpanElement>(!!runner)
-  const [size, setSize] = useState<[number, number] | null>(null)
+  const [frame, setFrame] = useState<Frame | null>(null)
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const measure = () => setSize((was) => (was && was[0] === el.clientWidth && was[1] === el.clientHeight ? was : [el.clientWidth, el.clientHeight]))
+    const measure = () => {
+      const now = frameOf(el)
+      setFrame((was) => (was && (Object.keys(now) as (keyof Frame)[]).every((k) => was[k] === now[k]) ? was : now))
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
@@ -56,9 +81,12 @@ export function CoastThumb({
   }, [box])
 
   const plan = useMemo(() => {
-    if (!size || points.length < 2) return null
-    const [W, H] = size
-    if (W < 4 || H < 4) return null
+    if (!frame || points.length < 2) return null
+    const { w: W, h: H } = frame
+    // What is left for the track.
+    const w = W - frame.left - frame.right
+    const h = H - frame.top - frame.bottom
+    if (w < 4 || h < 4) return null
     const xy = points.map(([lat, lon]) => merc(lat, lon))
     let minX = Infinity
     let maxX = -Infinity
@@ -72,9 +100,9 @@ export function CoastThumb({
     }
     const least = MIN_VIEW_M / (EARTH_M * Math.cos((points[0][0] * Math.PI) / 180))
     // Pixels on the screen for the whole world across.
-    const s = Math.min((W * (1 - 2 * PAD)) / Math.max(maxX - minX, least), (H * (1 - 2 * PAD)) / Math.max(maxY - minY, least))
-    const left = (minX + maxX) / 2 - W / 2 / s
-    const top = (minY + maxY) / 2 - H / 2 / s
+    const s = Math.min(w / Math.max(maxX - minX, least), h / Math.max(maxY - minY, least))
+    const left = (minX + maxX) / 2 - (frame.left + w / 2) / s
+    const top = (minY + maxY) / 2 - (frame.top + h / 2) / s
     // The zoom whose 256-pixel tiles come closest to one pixel of the screen each (two at most per point).
     const ratio = Math.min(2, window.devicePixelRatio || 1)
     const z = Math.max(1, Math.min(17, Math.round(Math.log2((s * ratio) / 256))))
@@ -96,7 +124,7 @@ export function CoastThumb({
     }
     const d = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${((x - left) * s).toFixed(1)} ${((y - top) * s).toFixed(1)}`).join('')
     return { W, H, tiles, d }
-  }, [size, points])
+  }, [frame, points])
 
   const drawn = draw === undefined ? undefined : draw ? 'track-draw' : 'opacity-0'
   return (

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { LIST_CREDIT } from '../components/CoastThumb'
 import { EChart } from '../components/EChart'
+import { Leaderboard } from '../components/Leaderboard'
 import { BestPolarsCard } from '../components/Polars'
 import { RequireAuth } from '../components/RequireAuth'
 import { SessionLine } from '../components/Scores'
 import { ScoreTrends } from '../components/ScoreTrends'
-import { btnGhost, btnSecondary, card, Segmented, StatTile, zones } from '../components/ui'
+import { SpeedLadder } from '../components/SpeedLadder'
+import { btnGhost, btnSecondary, card, CardTitle, Segmented, StatTile, zones } from '../components/ui'
 import { lacksPerf, MIN_COURSE_SECONDS, MIN_TURNS, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
 import { progressLinesOption, progressOption, type ProgressLine } from '../lib/charts'
@@ -25,15 +27,16 @@ import { useTheme } from '../lib/theme'
 import type { CoursePerf, RecordKey, SessionPerf, SessionSummary, TurnPerf } from '../lib/types'
 import { fmtDist, fmtDuration, fmtPct, fmtShortDate, fmtSpeed, SPEED_SHORT, type SpeedUnit } from '../lib/units'
 
+/** The best speeds, the top one first: over a time, then over a distance. */
 const RECORDS: { key: RecordKey; label: string }[] = [
-  { key: 's2', label: 'Velocità max (2 s)' },
-  { key: 's5', label: 'Max su 5 s' },
-  { key: 's10', label: 'Max su 10 s' },
+  { key: 's2', label: '2 s' },
+  { key: 's5', label: '5 s' },
+  { key: 's10', label: '10 s' },
   { key: 's5x10', label: '5×10 s' },
-  { key: 'm100', label: 'Max su 100 m' },
-  { key: 'm200', label: 'Max su 200 m' },
-  { key: 'm500', label: 'Max su 500 m' },
-  { key: 'nm', label: 'Max su 1 miglio' },
+  { key: 'm100', label: '100 m' },
+  { key: 'm200', label: '200 m' },
+  { key: 'm500', label: '500 m' },
+  { key: 'nm', label: '1 miglio' },
 ]
 
 /** No sessions kept on this device to bring up to date here: the records come from the crew. */
@@ -43,7 +46,7 @@ const NO_LOCAL: SessionRecord[] = []
 export default function RecordsPage() {
   const { id } = useParams()
   return (
-    <RequireAuth why="I record si calcolano dalle uscite caricate nella crew.">
+    <RequireAuth why="I record contano le uscite caricate nella crew">
       <Records key={id ?? 'me'} userId={id} />
     </RequireAuth>
   )
@@ -125,6 +128,10 @@ function Records({ userId }: { userId?: string }) {
   )
   const name = me ? (profile?.display_name ?? 'Io') : (rows?.[0]?.profile?.display_name ?? 'Rider')
   const u = SPEED_SHORT[settings.speedUnit]
+  const [topSpeed, ...speeds] = RECORDS.map(({ key, label }) => {
+    const b = bestOf(shown, key)
+    return { key, label, v: b?.value, note: b && fmtShortDate(Date.parse(b.item.started_at)), to: b ? `/c/${b.item.id}` : undefined }
+  })
   const past = useMemo(() => shown.map(pastOfCloud), [shown])
   // Sessions analysed before polars were kept (with a wind, so they would have one).
   const unpolared = useMemo(() => (rows ?? []).filter((r) => r.summary.polar === undefined && r.summary.windDir != null), [rows])
@@ -137,24 +144,7 @@ function Records({ userId }: { userId?: string }) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="page-title">{me ? 'I tuoi record' : `Record di ${name}`}</h1>
-        <p className="text-sm text-ink-2">
-          Dalle uscite condivise nella crew{me ? '' : ' che puoi vedere'}.
-          {me && (
-            <>
-              {' '}
-              <Link to="/attrezzatura" className="font-medium text-accent">
-                La tua attrezzatura
-              </Link>
-              {' · '}
-              <Link to="/attrezzatura/usura" className="font-medium text-accent">
-                Usura
-              </Link>
-            </>
-          )}
-        </p>
-      </div>
+      <h1 className="page-title">{me ? 'I tuoi record' : `Record di ${name}`}</h1>
       <Segmented
         label="Periodo"
         value={period}
@@ -170,34 +160,26 @@ function Records({ userId }: { userId?: string }) {
         </p>
       ) : (
         <>
-          <div className={`${zones} [--cols:2] sm:[--cols:4]`}>
-            <StatTile label="Uscite" value={String(tot.sessions)} />
-            <StatTile label="Distanza" value={fmtDist(tot.distance, settings.distUnit)} />
-            <StatTile label="In foil" value={fmtDuration(tot.foilTime)} />
-            <StatTile label="Strambate in foil" value={tot.jibes ? fmtPct(tot.jibesFoiled / tot.jibes) : '–'} sub={tot.jibes ? `${tot.jibesFoiled} su ${tot.jibes}` : undefined} />
-          </div>
-          <div className={`${card} overflow-hidden`}>
-            <table className="w-full text-sm">
-              <caption className="px-3 pt-3 text-left text-sm font-semibold">Record ({u})</caption>
-              <tbody>
-                {RECORDS.map((r) => {
-                  const b = bestOf(shown, r.key)
-                  return (
-                    <tr key={r.key} className="border-t border-line first:border-t-0">
-                      <td className="px-3 py-2 text-ink-2">{r.label}</td>
-                      <td className="px-3 py-2 text-right font-semibold tabular">{b ? fmtSpeed(b.value, settings.speedUnit) : '–'}</td>
-                      <td className="px-3 py-2 text-right">
-                        {b && (
-                          <Link to={`/c/${b.item.id}`} className="text-accent">
-                            {fmtShortDate(Date.parse(b.item.started_at))}
-                          </Link>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+          <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-5 lg:space-y-0">
+            <SpeedLadder unit={settings.speedUnit} top={topSpeed} rows={speeds} />
+            <div className="space-y-5">
+              <div className={`${zones} [--cols:2] sm:max-lg:[--cols:4]`}>
+                <StatTile label="Uscite" value={String(tot.sessions)} />
+                <StatTile label="Distanza" value={fmtDist(tot.distance, settings.distUnit)} />
+                <StatTile label="In foil" value={fmtDuration(tot.foilTime)} />
+                <StatTile label="Strambate in foil" value={tot.jibes ? fmtPct(tot.jibesFoiled / tot.jibes) : '–'} sub={tot.jibes ? `${tot.jibesFoiled} su ${tot.jibes}` : undefined} />
+              </div>
+              {me && (
+                <div className="grid grid-cols-2 gap-2">
+                  <Link to="/attrezzatura" className={btnSecondary}>
+                    Attrezzatura
+                  </Link>
+                  <Link to="/attrezzatura/usura" className={btnSecondary}>
+                    Usura
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
           <BestPolarsCard
             sessions={past}
@@ -223,21 +205,19 @@ function Records({ userId }: { userId?: string }) {
           />
           {scoreRows.length > 1 && <ScoreTrends rows={scoreRows} unit={settings.speedUnit} colors={colors} />}
           {shown.length > 1 && (
-            <div className={`${card} p-3`}>
-              <p className="card-title">Progressi</p>
-              <p className="text-xs text-ink-2">Velocità massima su 10 secondi di ogni uscita ({u}).</p>
+            <div className={`${card} p-3.5`}>
+              <CardTitle help="Un punto per uscita: toccalo per il giorno e il vento. In bolina e in poppa il VMG è la media senza il terzo peggiore; nelle manovre contano anche le cadute.">Progressi</CardTitle>
+              <p className="mt-2 text-sm font-semibold">Velocità max su 10 s ({u})</p>
               <EChart option={progress} height={220} label="Velocità massima su 10 secondi nelle varie uscite" />
               {vmgCharts.courses && (
                 <>
-                  <p className="mt-3 text-sm font-semibold">VMG in bolina e in poppa</p>
-                  <p className="text-xs text-ink-2">La media di ogni uscita senza il terzo peggiore ({u}); tocca un punto per il vento di quel giorno.</p>
+                  <p className="mt-3 text-sm font-semibold">VMG in bolina e in poppa ({u})</p>
                   <EChart option={vmgCharts.courses} height={230} label="VMG medio in bolina e in poppa nelle varie uscite" />
                 </>
               )}
               {vmgCharts.maneuvers && (
                 <>
-                  <p className="mt-3 text-sm font-semibold">VMG nelle manovre</p>
-                  <p className="text-xs text-ink-2">Il VMG medio di virate e strambate di ogni uscita ({u}), le cadute comprese.</p>
+                  <p className="mt-3 text-sm font-semibold">VMG nelle manovre ({u})</p>
                   <EChart option={vmgCharts.maneuvers} height={230} label="VMG medio di virate e strambate nelle varie uscite" />
                 </>
               )}
@@ -258,8 +238,7 @@ function EnterWind({ rows, unit, onSaved }: { rows: CloudSession[]; unit: SpeedU
   return (
     <div className="space-y-2 rounded-lg bg-surface-2 p-3 text-sm">
       <p>
-        {n === 1 ? 'Un’uscita non ha' : `${n} uscite non hanno`} il vento medio in acqua: finché non lo inserisci {n === 1 ? 'resta fuori' : 'restano fuori'}{' '}
-        dalle polari migliori.
+        {n === 1 ? 'Un’uscita è fuori' : `${n} uscite sono fuori`} dalle polari: manca il vento in acqua.
       </p>
       {open ? (
         <ul className="divide-y divide-[var(--border)]">
@@ -360,9 +339,7 @@ function AddPolars({ rows, onDone }: { rows: CloudSession[]; onDone: () => void 
   return (
     <div className="space-y-2 rounded-lg bg-surface-2 p-3 text-sm">
       <p>
-        {n === 1
-          ? 'Un’uscita è stata caricata prima delle polari: per aggiungerla, FoilLog ne scarica la traccia e la analizza di nuovo.'
-          : `${n} uscite sono state caricate prima delle polari: per aggiungerle, FoilLog ne scarica le tracce e le analizza di nuovo.`}
+        {n === 1 ? 'Un’uscita è stata caricata' : `${n} uscite sono state caricate`} prima delle polari: FoilLog può analizzarle di nuovo.
       </p>
       <button type="button" className={btnSecondary} disabled={done != null} onClick={run}>
         {done == null ? `Aggiungi ${n === 1 ? 'l’uscita' : `le ${n} uscite`}` : `Analizzo ${done + 1} di ${n}…`}
@@ -406,7 +383,7 @@ function SessionList({ rows, settings, showName }: { rows: CloudSession[]; setti
 export function SpotPage() {
   const { id = '' } = useParams()
   return (
-    <RequireAuth why="Le classifiche degli spot si vedono dopo l'accesso.">
+    <RequireAuth why="Entra per vedere le classifiche degli spot">
       <SpotView key={id} id={id} />
     </RequireAuth>
   )
@@ -443,10 +420,7 @@ function SpotView({ id }: { id: string }) {
   if (!rows) return <p className="py-16 text-center text-ink-2">Carico lo spot…</p>
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="page-title">{name}</h1>
-        <p className="text-sm text-ink-2">{rows.length} uscite della crew in questo spot.</p>
-      </div>
+      <h1 className="page-title">{name}</h1>
       <div className="flex flex-wrap gap-2">
         <Segmented
           label="Periodo"
@@ -469,34 +443,26 @@ function SpotView({ id }: { id: string }) {
           ]}
         />
       </div>
-      <div className={`${card} overflow-hidden`}>
-        <table className="w-full text-sm">
-          <caption className="px-3 pt-3 text-left text-sm font-semibold">Classifica ({SPEED_SHORT[settings.speedUnit]})</caption>
-          <tbody>
-            {board.length === 0 && (
-              <tr>
-                <td className="px-3 py-3 text-ink-2">Nessuna uscita in questo periodo.</td>
-              </tr>
-            )}
-            {board.map((r, k) => (
-              <tr key={r.userId} className="border-t border-line first:border-t-0">
-                <td className="w-8 px-3 py-2 text-ink-2 tabular">{k + 1}</td>
-                <td className="px-2 py-2">
-                  <Link to={`/rider/${r.userId}`} className="font-medium">
-                    {nameOf(r.userId)}
-                  </Link>
-                  <span className="text-xs text-ink-2">, {r.sessions} uscite</span>
-                </td>
-                <td className="px-2 py-2 text-right font-semibold tabular">{fmtSpeed(r.best!.value, settings.speedUnit)}</td>
-                <td className="px-3 py-2 text-right">
-                  <Link to={`/c/${r.best!.item.id}`} className="text-accent">
-                    {fmtShortDate(Date.parse(r.best!.item.started_at))}
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className={`${card} space-y-4 p-3.5`}>
+        <p className="card-title">Classifica ({SPEED_SHORT[settings.speedUnit]})</p>
+        {board.length ? (
+          <Leaderboard
+            rows={board.map((r) => ({
+              key: r.userId,
+              name: nameOf(r.userId),
+              to: `/rider/${r.userId}`,
+              value: r.best!.value,
+              text: fmtSpeed(r.best!.value, settings.speedUnit),
+              note: (
+                <Link to={`/c/${r.best!.item.id}`} className="underline decoration-[var(--axis)] underline-offset-2">
+                  {fmtShortDate(Date.parse(r.best!.item.started_at))}
+                </Link>
+              ),
+            }))}
+          />
+        ) : (
+          <p className="text-sm text-ink-2">Nessuna uscita in questo periodo.</p>
+        )}
       </div>
       <SessionList rows={shown} settings={settings} showName />
     </div>

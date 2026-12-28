@@ -334,7 +334,7 @@ function Player({
   )
 
   return (
-    <div className={`${card} space-y-3 p-3`}>
+    <div className={`${card} space-y-3 p-3.5`}>
       <div className="relative mx-auto overflow-hidden rounded-lg bg-black" style={{ width: `min(100%, calc(72vh * ${aspect}))`, aspectRatio: aspect }}>
         {url && (
           <video

@@ -2,16 +2,15 @@ import { useMemo } from 'react'
 import { bestLegs, legMade, legPool } from '../lib/analysis/bestLegs'
 import { legHeel } from '../lib/analysis/heel'
 import { pointWeights } from '../lib/analysis/series'
-import { windText } from '../lib/polars'
 import { useSettings, type Settings } from '../lib/settings'
 import type { ThemeColors } from '../lib/theme'
 import type { Leg, SessionAnalysis, Tack, Track, WindBand } from '../lib/types'
 import { fmtDuration, fmtNum, fmtShortDate, fmtSpeed, SPEED_SHORT, toUnit } from '../lib/units'
 import { BestLegsCard } from './BestLegs'
-import { Distribution, type DistGroup } from './Distribution'
+import { CANDLES, Distribution, type DistGroup } from './Distribution'
 import { PolarChart, type PolarLine } from './PolarChart'
-import { bandNote, VsBestSummary, type VsBest, type Whose } from './Polars'
-import { btnSecondary, card, StatTile, zones } from './ui'
+import { dashedNote, VsBestSummary, type VsBest, type Whose } from './Polars'
+import { btnSecondary, card, CardTitle, StatTile, zones } from './ui'
 
 type Course = 'up' | 'down'
 const COURSE: Record<Course, string> = { up: 'Bolina', down: 'Poppa' }
@@ -27,7 +26,6 @@ export function SailTab({
   onSetWind,
   vs,
   band,
-  windSpeed,
   who,
   onEditWind,
   readOnly,
@@ -40,8 +38,6 @@ export function SailTab({
   onSetWind: () => void
   vs: VsBest | null
   band: WindBand | null
-  /** Mean wind on the water, as typed in (m/s). */
-  windSpeed: number | null
   who: Whose
   onEditWind?: () => void
   readOnly: boolean
@@ -86,24 +82,10 @@ export function SailTab({
       <BestLegsCard legs={a.stretches} unit={unit} onMap={legsOnMap} />
       <LegCandles legs={a.stretches} unit={unit} />
       {tr.roll && <HeelCard tr={tr} legs={a.stretches} />}
-      <div className={`${card} space-y-3 p-3`}>
-        <div>
-          <p className="card-title">Polare</p>
-          <p className="text-xs text-ink-2">Velocità in foil (90° percentile, {u}) per angolo dal vento. Tocca il grafico per i numeri.</p>
-        </div>
-        {windSpeed != null && band && (
-          <p className="text-sm">
-            Vento in acqua: <b>{windText(windSpeed, unit)}</b> <span className="text-ink-2">{bandNote(band, unit)}</span>
-            {onEditWind && (
-              <>
-                {' '}
-                <button type="button" className="font-medium text-accent" onClick={onEditWind}>
-                  Cambia
-                </button>
-              </>
-            )}
-          </p>
-        )}
+      <div className={`${card} space-y-3 p-3.5`}>
+        <CardTitle help={`Per ogni angolo dal vento, la velocità in foil (${u}) superata solo nel 10% del tempo. Tocca il grafico per i numeri.${dashedNote(vs, who, unit)}`}>
+          Polare
+        </CardTitle>
         <PolarChart lines={polar} unit={unit} label="Polare, velocità per angolo dal vento" />
         <VsBestSummary vs={vs} band={band} who={who} unit={unit} perf={a.summary.perf} onEditWind={onEditWind} />
       </div>
@@ -130,11 +112,8 @@ function LegCandles({ legs, unit }: { legs: Leg[]; unit: Settings['speedUnit'] }
   if (!charts.length) return null
   const where = (course: Course) => (course === 'up' ? 'in bolina' : 'in poppa')
   return (
-    <div className={`${card} space-y-2 p-3`}>
-      <div>
-        <p className="card-title">VMG e angolo al vento</p>
-        <p className="text-xs text-ink-2">Per mure: la candela va dal 25% al 75% del tempo, la riga è la mediana. Tocca una candela per i numeri.</p>
-      </div>
+    <div className={`${card} space-y-3 p-3.5`}>
+      <CardTitle help={CANDLES}>VMG e angolo al vento</CardTitle>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
         {charts.map(({ course, vmg }) => (
           <div key={`vmg-${course}`} className="min-w-0">
@@ -197,20 +176,16 @@ function HeelCard({ tr, legs }: { tr: Track; legs: Leg[] }) {
   const sailed = rows.filter((r) => r.all != null)
   if (!sailed.length) return null
 
-  // On each course, the best moments against all of them: flatter, more heeled, or about the same.
+  // On each course, the best moments against all of them, where they were sailed flatter or more heeled.
   const reading = courses.flatMap(({ course, all, best }) => {
-    if (all == null || best == null || share >= 1) return []
-    const diff = best - all
-    const how = Math.abs(diff) < 2 ? 'sbandata come negli altri' : diff > 0 ? 'più sbandata' : 'più piatta'
+    if (all == null || best == null || share >= 1 || Math.abs(best - all) < 2) return []
+    const how = best > all ? 'più sbandata' : 'più piatta'
     return [`${COURSE[course]}: nei momenti migliori la tavola era ${how} (${heelText(best)} contro ${heelText(all)} di media).`]
   })
 
   return (
-    <div className={`${card} space-y-3 p-3`}>
-      <div>
-        <p className="card-title">Sbandamento</p>
-        <p className="text-xs text-ink-2">Gradi di sbandamento verso il vento, dal Vakaros; con il meno, sottovento.</p>
-      </div>
+    <div className={`${card} space-y-3 p-3.5`}>
+      <CardTitle help={`Gradi verso il vento, dal Vakaros; con il meno, sottovento. I momenti migliori sono il top ${Math.round(share * 100)}% per VMG.`}>Sbandamento</CardTitle>
       <div className="overflow-x-auto rounded-lg border border-line">
         <table className="w-full text-sm">
           <thead className="text-xs text-ink-2">
@@ -248,7 +223,6 @@ function HeelCard({ tr, legs }: { tr: Track; legs: Leg[] }) {
         height={200}
         label="Sbandamento, per andatura e mure"
       />
-      {share < 1 && <p className="text-xs text-ink-2">Momenti migliori: il top {Math.round(share * 100)}% per VMG, come sopra.</p>}
     </div>
   )
 }

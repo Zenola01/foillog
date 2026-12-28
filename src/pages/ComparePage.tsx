@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BestLegsCompare } from '../components/BestLegs'
 import { CoastThumb, LIST_CREDIT } from '../components/CoastThumb'
-import { IconX } from '../components/icons'
+import { IconCheck, IconX } from '../components/icons'
 import { LiveInfo } from '../components/LiveInfo'
 import { ManeuversCompare, type ManeuverRider } from '../components/Maneuvers'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { PolarChart, type PolarLine } from '../components/PolarChart'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
-import { btnPrimary, btnSecondary, card, LineKey, Segmented } from '../components/ui'
+import { btnPrimary, btnSecondary, card, CardTitle, instrumentLabel, LineKey, Segmented } from '../components/ui'
+import { WindMark } from '../components/Wind'
 import { lacksOwnWind, sessionScores, sharedWindSpeed } from '../lib/analysis/scores'
 import { surestWind } from '../lib/analysis/wind'
 import { groupWind, windGuess } from '../lib/analysis/windShift'
@@ -68,6 +69,7 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
   const { sessions } = useLibrary()
   const { user, profile } = useAuth()
   const { settings } = useSettings()
+  const { colors } = useTheme()
   const [crew, setCrew] = useState<PickItem[] | null>(null)
   const [sel, setSel] = useState<string[]>(initial)
   const [whose, setWhose] = useState<'all' | 'mine'>('all')
@@ -133,7 +135,7 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="page-title">Confronta</h1>
-          <p className="text-sm text-ink-2">Da 2 a 4 uscite, anche di giorni diversi. Se eravate in acqua insieme, le tracce si sovrappongono con il replay.</p>
+          <p className="mt-1.5 text-sm text-ink-2">Scegli da 2 a {MAX} uscite.</p>
         </div>
         {items.some((it) => !it.mine) && items.some((it) => it.mine) && (
           <Segmented
@@ -151,37 +153,46 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
       {!loading && items.length < 2 && (
         <div className={`${card} space-y-2 p-4 text-sm`}>
           <p className="font-medium">Servono almeno due uscite</p>
-          <p className="text-ink-2">Carica le tue uscite, o entra in una crew per confrontarti con gli amici.</p>
+          <p className="text-ink-2">Caricale, o entra in una crew per confrontarti con gli amici.</p>
           <Link to="/" className={btnSecondary}>
             Vai alle uscite
           </Link>
         </div>
       )}
       {days.map((g) => (
-        <section key={g.key} className="space-y-1.5">
-          <h2 className="px-1 text-sm font-semibold text-ink-2 first-letter:uppercase">{fmtDate(g.items[0].start)}</h2>
-          <ul className={`${card} space-y-1 p-1.5`}>
+        <section key={g.key} className="space-y-2">
+          <h2 className={instrumentLabel}>{fmtDate(g.items[0].start)}</h2>
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {g.items.map((it) => {
-              const on = sel.includes(it.id)
+              const slot = sel.indexOf(it.id)
+              const on = slot >= 0
               const blocked = !on && sel.length >= MAX
               return (
-                <li key={it.id}>
-                  <label className={`flex items-center gap-3 rounded-xl p-1.5 ${on ? 'bg-surface-2' : ''} ${blocked ? 'opacity-60' : 'cursor-pointer'}`}>
+                <li key={it.id} className="min-w-0">
+                  {/* Chosen, it wears the colour it will have in the comparison. */}
+                  <label
+                    className={`${card} press relative block p-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4 has-[:focus-visible]:outline-[var(--accent-text)] ${blocked ? 'opacity-50' : 'cursor-pointer'}`}
+                    style={on ? { boxShadow: `0 0 0 2.5px ${colors.series[slot]}` } : undefined}
+                  >
                     <input
                       type="checkbox"
                       checked={on}
                       disabled={blocked}
                       onChange={() => toggle(it.id)}
                       aria-label={`${it.rider}, ${fmtDate(it.start)}, ${fmtTime(it.start)}`}
-                      className="h-5 w-5 shrink-0 accent-[var(--accent-btn)]"
+                      className="sr-only"
                     />
-                    <CoastThumb points={it.preview} windDir={it.windDir} weight={1.2} className="h-14 w-16 shrink-0 rounded-xl" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{it.rider}</span>
-                      <span className="block truncate text-sm text-ink-2">
-                        {[ownTitle(it.title) || placeOf.get(it.id), fmtTime(it.start), it.windSpeed != null && `vento ${windText(it.windSpeed, unit)}`].filter(Boolean).join(' · ')}
+                    <span className="relative block">
+                      <CoastThumb points={it.preview} className="h-28 w-full rounded-xl" />
+                      <span
+                        aria-hidden
+                        className="absolute top-1.5 right-1.5 flex size-7 items-center justify-center rounded-full text-white"
+                        style={on ? { background: colors.series[slot] } : { background: 'rgba(0,0,0,.4)', boxShadow: 'inset 0 0 0 1.5px rgba(255,255,255,.8)' }}
+                      >
+                        {on && <IconCheck width={18} height={18} strokeWidth={2.6} />}
                       </span>
                     </span>
+                    <PickText title={it.rider} at={fmtTime(it.start)} about={ownTitle(it.title) || placeOf.get(it.id)} dir={it.windDir} speed={it.windSpeed} unit={unit} />
                   </label>
                 </li>
               )
@@ -204,6 +215,39 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
         </div>
       )}
     </div>
+  )
+}
+
+/** Under the picture of a session: whose or when, where, and the wind it had. */
+function PickText({
+  title,
+  color,
+  at,
+  about,
+  dir,
+  speed,
+  unit,
+}: {
+  title: string
+  color?: string
+  at: string
+  about: string | null | undefined
+  dir: number | null | undefined
+  speed: number | null | undefined
+  unit: SpeedUnit
+}) {
+  return (
+    <span className="block px-1 pt-2 pb-0.5">
+      <span className="flex items-center gap-1.5 font-display text-[17px] leading-tight font-semibold">
+        {color && <LineKey color={color} />}
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <WindMark dir={dir} speed={speed} unit={unit} className="text-[15px] text-ink-2" />
+      </span>
+      <span className="mt-0.5 block truncate text-xs text-ink-2">
+        {at}
+        {about && `, ${about}`}
+      </span>
+    </span>
   )
 }
 
@@ -403,13 +447,12 @@ function Comparison({ items, wind, sameTime, settings, onChange }: ComparisonPro
   const compareInfo = useMemo(() => compareBoards(riders, settings), [riders, settings])
 
   const polars = polarLines.length > 0 && (
-    <div className={`${card} space-y-2 p-3`}>
-      <div>
-        <p className="card-title">Polari a confronto</p>
-        <p className="text-xs text-ink-2">
-          Velocità in foil ({u}) per angolo dal vento. Tocca il grafico per i numeri{polarLines.length > 1 && ', un nome per metterlo in evidenza'}.
-        </p>
-      </div>
+    <div className={`${card} space-y-3 p-3.5`}>
+      <CardTitle
+        help={`Per ogni angolo dal vento, la velocità in foil (${u}) superata solo nel 10% del tempo. Tocca il grafico per i numeri${polarLines.length > 1 ? ', un nome per metterlo in evidenza' : ''}.`}
+      >
+        Polari a confronto
+      </CardTitle>
       <PolarChart ranked lines={polarLines} unit={unit} label="Polari a confronto, velocità per angolo dal vento" />
     </div>
   )
@@ -419,9 +462,7 @@ function Comparison({ items, wind, sameTime, settings, onChange }: ComparisonPro
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="page-title">Confronto</h1>
-          <p className="text-sm text-ink-2 first-letter:uppercase">
-            {sameTime ? `${fmtDate(clockStart)}, in acqua nello stesso momento` : 'Uscite in momenti diversi, ognuna con il suo vento'}
-          </p>
+          {sameTime && <p className="mt-1.5 text-sm text-ink-2 first-letter:uppercase">{fmtDate(clockStart)}</p>}
         </div>
         <button type="button" className={btnSecondary} onClick={onChange}>
           Cambia uscite
@@ -455,7 +496,7 @@ function Comparison({ items, wind, sameTime, settings, onChange }: ComparisonPro
                   windCurve={wind?.curve}
                   upDir={surestWind(items.map((x) => windGuess(x.rec.windOverride, x.a.summary)))}
                   compareInfo={compareInfo}
-                  overlay={<LiveInfo riders={riders} cursor={cursor} />}
+                  overlay={cursor != null ? <LiveInfo riders={riders} cursor={cursor} /> : undefined}
                   fullscreen={full}
                   onFullscreen={stage.toggle}
                   bottomInset={inset}
@@ -506,19 +547,18 @@ function SessionCards({ series, unit }: { series: Shown[]; unit: SpeedUnit }) {
     <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
       {series.map((s, k) => (
         <li key={s.rec.id} className="min-w-0">
-          <Link to={s.link} className={`${card} press block p-2`}>
-            <CoastThumb points={s.rec.preview} windDir={s.a.summary.windDir} className="h-24 w-full rounded-xl" />
-            <span className="mt-1.5 flex items-center gap-1.5 px-0.5">
-              <LineKey color={s.color} />
-              <span className="truncate font-display text-[17px] leading-tight font-semibold">{s.name}</span>
-            </span>
-            <span className="block truncate px-0.5 text-xs text-ink-2">
-              {/* The day, unless the name says it already. */}
-              {[s.spot ?? places[k], !s.name.includes(fmtShortDate(s.a.summary.start)) && fmtShortDate(s.a.summary.start), fmtTime(s.a.summary.start)].filter(Boolean).join(' · ')}
-            </span>
-            <span className="block truncate px-0.5 text-xs text-ink-2">
-              {s.rec.windSpeed != null ? `vento ${windText(s.rec.windSpeed, unit)}` : 'vento non inserito'}
-            </span>
+          <Link to={s.link} className={`${card} press block p-1.5`}>
+            <CoastThumb points={s.rec.preview} className="h-28 w-full rounded-xl" />
+            <PickText
+              title={s.name}
+              color={s.color}
+              // The day, unless the name says it already.
+              at={s.name.includes(fmtShortDate(s.a.summary.start)) ? fmtTime(s.a.summary.start) : fmtShortDate(s.a.summary.start)}
+              about={s.spot ?? places[k]}
+              dir={s.a.summary.windDir}
+              speed={s.rec.windSpeed}
+              unit={unit}
+            />
           </Link>
         </li>
       ))}
@@ -588,12 +628,12 @@ function CompareTable({ series, settings, sameTime }: { series: Shown[]; setting
   return (
     <div className={`${card} overflow-x-auto`}>
       <table className="w-full text-sm">
-        <caption className="px-3 pt-3 text-left text-sm font-semibold">Numeri a confronto</caption>
+        <caption className="card-title px-3.5 pt-3.5 text-left">Numeri a confronto</caption>
         <thead>
           <tr className="text-xs text-ink-2">
-            <th className="px-3 py-2 text-left font-medium" />
+            <th className="px-3.5 py-2 text-left font-medium" />
             {series.map((s) => (
-              <th key={s.rec.id} className="px-2 py-2 text-right font-medium">
+              <th key={s.rec.id} className="px-2 py-2 text-right font-medium last:pr-3.5">
                 <span className="inline-flex items-center gap-1.5">
                   <LineKey color={s.color} />
                   <span className="max-w-[7rem] truncate text-ink">{s.name}</span>
@@ -608,9 +648,9 @@ function CompareTable({ series, settings, sameTime }: { series: Shown[]; setting
             const ranks = m.better ? rankValues(vals.map((v) => (v == null ? null : m.shown ? m.shown(v) : asWritten(m.fmt(v)))), m.better) : []
             return (
               <tr key={m.label} className="border-t border-line">
-                <td className="px-3 py-2 text-ink-2">{m.label}</td>
+                <td className="px-3.5 py-2 text-ink-2">{m.label}</td>
                 {vals.map((v, k) => (
-                  <td key={k} className={`px-2 py-2 text-right tabular ${tone(ranks[k])}`}>
+                  <td key={k} className={`px-2 py-2 text-right tabular last:pr-3.5 ${tone(ranks[k])}`}>
                     {m.fmt(v)}
                     {ranks[k] && <span className="sr-only"> ({ranks[k] === 'best' ? 'migliore' : 'peggiore'})</span>}
                   </td>
@@ -620,7 +660,6 @@ function CompareTable({ series, settings, sameTime }: { series: Shown[]; setting
           })}
         </tbody>
       </table>
-      <p className="px-3 pb-3 text-xs text-ink-2">In verde il migliore di ogni riga, in rosso il peggiore.</p>
     </div>
   )
 }

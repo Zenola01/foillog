@@ -18,7 +18,7 @@ import type { Maneuver, SessionAnalysis, Tack } from '../lib/types'
 import { fmtNum, fmtPct, fmtSpeed, fmtTimeSec, SPEED_SHORT, toUnit, type SpeedUnit } from '../lib/units'
 import { Distribution, type DistGroup } from './Distribution'
 import { EChart, type Chart } from './EChart'
-import { btnGhost, card, LineKey, Outcome, Segmented, StatTile, zones } from './ui'
+import { btnGhost, card, CardTitle, LineKey, Outcome, Segmented, StatTile, zones } from './ui'
 
 type Kind = Maneuver['kind']
 type Track = SessionData['track']
@@ -26,6 +26,8 @@ type Track = SessionData['track']
 const KIND_NAME: Record<Kind, string> = { jibe: 'Strambata', tack: 'Virata' }
 const PLURAL: Record<Kind, string> = { jibe: 'Strambate', tack: 'Virate' }
 const PASSAGE: Record<Kind, string> = { jibe: 'alla poppa piena', tack: 'alla prua al vento' }
+/** How to read the candles of the manoeuvres, behind the «?» of their card. */
+const CANDLES = 'La candela va dal 25% al 75% delle manovre, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.'
 const arrow = (from: Tack) => (from === 'S' ? 'D→S' : 'S→D')
 const rateText = (v: number | null | undefined) => (v == null ? '–' : fmtNum(v, 0))
 const angleText = (v: number | null | undefined) => (v == null ? '–' : `${fmtNum(v, 0)}°`)
@@ -179,11 +181,8 @@ function SideCandles({ details, unit, kind }: { details: ManeuverDetail[]; unit:
   })
   if (!charts.length) return null
   return (
-    <div className={`${card} space-y-2 p-3`}>
-      <div>
-        <p className="card-title">{PLURAL[kind]} da dritta e da sinistra</p>
-        <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle manovre, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
-      </div>
+    <div className={`${card} space-y-3 p-3.5`}>
+      <CardTitle help={CANDLES}>{PLURAL[kind]} da dritta e da sinistra</CardTitle>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
         {charts.map(({ m, groups }) => (
           <div key={m.key} className="min-w-0">
@@ -245,31 +244,34 @@ export function ManeuversCompare({ riders, unit }: { riders: ManeuverRider[]; un
     return groups.some((g) => g.values.length) ? [{ m, groups }] : []
   })
   return (
-    <div className={`${card} space-y-3 p-3`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="card-title">Manovre a confronto</p>
-        <div className="flex flex-wrap gap-2">
-          <Segmented
-            label="Quali manovre"
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: 'jibe', label: 'Strambate' },
-              { value: 'tack', label: 'Virate' },
-            ]}
-          />
-          <Segmented
-            label="Da quale mura"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: 'S', label: 'Da dritta' },
-              { value: 'P', label: 'Da sinistra' },
-            ]}
-          />
-        </div>
-      </div>
-      <p className="text-xs text-ink-2">La candela va dal 25% al 75% delle {what}, la riga è la mediana. Le cadute non contano. Tocca una candela per i numeri.</p>
+    <div className={`${card} space-y-3 p-3.5`}>
+      <CardTitle
+        help={CANDLES}
+        aside={
+          <div className="flex flex-wrap gap-2">
+            <Segmented
+              label="Quali manovre"
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: 'jibe', label: 'Strambate' },
+                { value: 'tack', label: 'Virate' },
+              ]}
+            />
+            <Segmented
+              label="Da quale mura"
+              value={side}
+              onChange={setSide}
+              options={[
+                { value: 'S', label: 'Da dritta' },
+                { value: 'P', label: 'Da sinistra' },
+              ]}
+            />
+          </div>
+        }
+      >
+        Manovre a confronto
+      </CardTitle>
       {charts.length ? (
         <div className="grid gap-x-3 gap-y-4 sm:grid-cols-2">
           {charts.map(({ m, groups }) => (
@@ -349,7 +351,6 @@ function SideAverages({ maneuvers, details, kind, unit }: { maneuvers: Maneuver[
           ))}
         </tbody>
       </table>
-      <p className="px-3 pb-3 text-xs text-ink-2">Angolo, SOG e VMG: ingresso → uscita.</p>
     </div>
   )
 }
@@ -494,22 +495,24 @@ function Overlay({
 
   return (
     <div className="space-y-4">
-      <div className={`${card} space-y-3 p-3`}>
-        <div>
-          <p className="card-title">Traiettorie sovrapposte</p>
-          <p className="text-xs text-ink-2">Allineate {PASSAGE[kind]} (il pallino). Tocca una linea per i numeri.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Segmented
-            label="Lato"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: 'S', label: `Da dritta (${count(kind, 'S')})` },
-              { value: 'P', label: `Da sinistra (${count(kind, 'P')})` },
-            ]}
-          />
-        </div>
+      <div className={`${card} space-y-3 p-3.5`}>
+        <CardTitle
+          help={`Allineate ${PASSAGE[kind]}, dov’è il pallino. Tocca una linea per i numeri.`}
+          aside={
+            <Segmented
+              compact
+              label="Lato"
+              value={side}
+              onChange={setSide}
+              options={[
+                { value: 'S', label: `Da dritta (${count(kind, 'S')})` },
+                { value: 'P', label: `Da sinistra (${count(kind, 'P')})` },
+              ]}
+            />
+          }
+        >
+          Traiettorie
+        </CardTitle>
         {shown.length > 0 && (
           <>
             <PathsPlot drawn={drawn} focus={focus} average={average} focusColor={focusColor} colors={colors} tr={tr} unit={unit} onPick={tap} />
@@ -558,7 +561,7 @@ function Overlay({
 
       {shown.length > 0 && (
         <>
-          <div className={`${card} space-y-2 p-3`}>
+          <div className={`${card} space-y-2 p-3.5`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="card-title">Velocità angolare (°/s)</p>
               {tr.hdg && (
@@ -578,13 +581,13 @@ function Overlay({
           </div>
 
           {heelLines.length > 0 && (
-            <div className={`${card} space-y-2 p-3`}>
+            <div className={`${card} space-y-2 p-3.5`}>
               <p className="card-title">Sbandamento verso l’interno della curva (°)</p>
               <TimeChart lines={heelLines} seconds={seconds} unit="°" colors={colors} onPick={tap} height={170} label="Sbandamento nel tempo, attorno al passaggio" />
             </div>
           )}
 
-          <div className={`${card} space-y-2 p-3`}>
+          <div className={`${card} space-y-2 p-3.5`}>
             <p className="card-title">Velocità ({u})</p>
             <TimeChart lines={speedLines} seconds={seconds} unit={u} digits={1} colors={colors} onPick={tap} height={170} label="Velocità nel tempo, attorno al passaggio" />
           </div>
@@ -684,7 +687,7 @@ function Readout({
           )}
         </span>
       </div>
-      <div className={`${zones} [--cols:2] sm:[--cols:3]`}>
+      <div className={`${zones} [--cols:2] [--zone:var(--surface-2)] sm:[--cols:3]`}>
         <StatTile label="Velocità angolare" value={rateText(fig.turnRate)} unit={fig.turnRate == null ? undefined : '°/s'} sub="media della curva" />
         <StatTile label="Angolo al vento" value={<Pair text={anglesText(fig.entryAngle, fig.exitAngle)} />} sub="ingresso → uscita" />
         <StatTile label="SOG" value={<Pair text={speedsText(fig.entrySpeed, fig.exitSpeed, unit)} />} unit={u} sub="ingresso → uscita" />

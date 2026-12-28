@@ -37,13 +37,6 @@ export const IconPaste = (p: SVGProps<SVGSVGElement>) => (
     <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" />
   </svg>
 )
-export const IconUpload = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}>
-    <path d="M12 15V4" />
-    <path d="m7 9 5-5 5 5" />
-    <path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
-  </svg>
-)
 export const IconPlay = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base({ ...p, fill: 'currentColor', stroke: 'none' })}>
     <path d="M8 5.5v13l11-6.5z" />
@@ -85,6 +78,11 @@ export const IconForward10 = (p: SVGProps<SVGSVGElement>) => skip10(p, false)
 export const IconPlus = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+export const IconMinus = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M5 12h14" />
   </svg>
 )
 export const IconChevron = (p: SVGProps<SVGSVGElement>) => (

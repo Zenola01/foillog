@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { btnPrimary, btnSecondary, card } from '../components/ui'
+import { btnPrimary, btnSecondary, card, StatTile, zones } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { sessionsOf, type CloudSession } from '../lib/cloud'
 import { exportFileName, exportText, type ExportSession } from '../lib/exportText'
@@ -105,35 +105,37 @@ export default function ExportPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="page-title">Esporta per NotebookLM</h1>
-        <p className="text-sm text-ink-2">
-          Un file di testo con le tue uscite, la tua attrezzatura e i tuoi appunti. In{' '}
-          <a href={NOTEBOOKLM} target="_blank" rel="noreferrer" className="font-medium text-accent">
-            NotebookLM
-          </a>{' '}
-          aggiungilo come fonte e fagli le tue domande; va bene anche per Claude o ChatGPT. Dopo nuove uscite, esportalo di nuovo.
-        </p>
-      </div>
+      <h1 className="page-title">Esporta per NotebookLM</h1>
       {failed ? (
         <p className={`${card} p-4 text-sm text-critical`}>{failed}</p>
       ) : !text ? (
         <p className="py-16 text-center text-ink-2">Preparo il file…</p>
       ) : (
-        <div className={`${card} space-y-3 p-4`}>
-          <p className="font-display text-[19px] leading-tight font-semibold">
-            {text.sessions === 1 ? '1 uscita' : `${text.sessions} uscite`} · {notes?.length === 1 ? '1 appunto' : `${notes?.length ?? 0} appunti`}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={btnPrimary} onClick={send}>
-              {sharing ? 'Condividi il file' : 'Scarica il file'}
-            </button>
-            <button type="button" className={btnSecondary} onClick={copy}>
-              Copia il testo
-            </button>
+        <>
+          <div className={`${zones} max-w-2xl [--cols:3]`}>
+            <StatTile label="Uscite" value={text.sessions} />
+            <StatTile label="Attrezzi" value={gear?.length ?? 0} />
+            <StatTile label="Appunti" value={notes?.length ?? 0} />
           </div>
-          {said && <p className={`text-xs ${said.ok ? 'text-ink-2' : 'text-critical'}`}>{said.text}</p>}
-        </div>
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btnPrimary} onClick={send}>
+                {sharing ? 'Condividi il file' : 'Scarica il file'}
+              </button>
+              <button type="button" className={btnSecondary} onClick={copy}>
+                Copia il testo
+              </button>
+            </div>
+            {said && <p className={`text-sm ${said.ok ? 'text-ink-2' : 'text-critical'}`}>{said.text}</p>}
+            <p className="text-sm text-ink-2">
+              Aggiungilo come fonte in{' '}
+              <a href={NOTEBOOKLM} target="_blank" rel="noreferrer" className="font-medium text-accent">
+                NotebookLM
+              </a>{' '}
+              e fagli le tue domande. Dopo nuove uscite, esportalo di nuovo.
+            </p>
+          </div>
+        </>
       )}
     </div>
   )

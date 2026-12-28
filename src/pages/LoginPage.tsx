@@ -22,10 +22,7 @@ export default function LoginPage() {
   const input = 'mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-base'
   return (
     <div className="mx-auto max-w-sm space-y-4">
-      <div>
-        <h1 className="page-title">{mode === 'signup' ? 'Crea il tuo account' : 'Entra in FoilLog'}</h1>
-        <p className="text-sm text-ink-2">Con l'account condividi le uscite con la tua crew e vedi le loro.</p>
-      </div>
+      <h1 className="page-title">{mode === 'signup' ? 'Crea il tuo account' : 'Entra in FoilLog'}</h1>
       <Segmented
         label="Accesso"
         value={mode}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
 import { KudosButton } from '../components/FeedCard'
+import { IconPlay } from '../components/icons'
 import { Avatar, RequireAuth } from '../components/RequireAuth'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from '../components/ui'
 import { lacksPolar } from '../lib/analysis/pointsOfSail'
@@ -41,7 +42,7 @@ export default function CloudSessionPage() {
   const { id = '' } = useParams()
   // A fresh loader for each session, so nothing of the previous one carries over.
   return (
-    <RequireAuth why="Le uscite della crew si vedono dopo l'accesso.">
+    <RequireAuth why="Entra per vedere le uscite della crew">
       <CloudSessionLoader key={id} id={id} />
     </RequireAuth>
   )
@@ -155,7 +156,7 @@ function CloudSessionLoader({ id }: { id: string }) {
       ) : (
         'Spot non indicato'
       )}
-      {row.visibility === 'private' ? ', visibile solo a te' : ', visibile alla crew'}
+      {row.visibility === 'private' && ', solo per te'}
     </p>
   )
 
@@ -212,11 +213,9 @@ function CloudSessionLoader({ id }: { id: string }) {
               }}
             />
           )}
-          <Link to={`/giornata/${dayKey(Date.parse(row.started_at))}`} className={`${card} flex items-center gap-3 p-3.5`}>
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">La giornata</span>
-              <span className="block text-sm text-ink-2">Chi era in acqua il {fmtDate(Date.parse(row.started_at))}, con il replay di tutti</span>
-            </span>
+          <Link to={`/giornata/${dayKey(Date.parse(row.started_at))}`} className={`${btnSecondary} w-full`}>
+            <IconPlay width={18} height={18} />
+            Rivedi la giornata
           </Link>
         </>
       }
@@ -236,13 +235,11 @@ function Social({ row, userId }: { row: CloudSession; userId: string }) {
   useEffect(load, [load])
   return (
     <section className={`${card} space-y-3 p-3.5`} id="commenti">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="card-title">Commenti</p>
         <KudosButton s={row} userId={userId} />
-        <span className="text-sm text-ink-2">Dai un 🤙 se l'uscita ti piace</span>
       </div>
       <div className="space-y-2.5">
-        <p className="card-title">Commenti</p>
-        {comments?.length === 0 && <p className="text-sm text-ink-2">Nessun commento: scrivi tu il primo.</p>}
         {comments?.map((c) => (
           <div key={c.id} className="flex gap-2.5">
             <Avatar name={c.profile?.display_name ?? '?'} size={30} />
@@ -401,7 +398,6 @@ function OwnerControls({
                 Crea
               </button>
             </form>
-            <p className="text-xs text-ink-2">Le prossime uscite entro 3 km da uno spot ci verranno assegnate da sole.</p>
           </div>
         )}
       </div>
@@ -410,7 +406,7 @@ function OwnerControls({
           <button type="button" className={`${btnGhost} px-0`} onClick={() => onUnshare().catch((e: Error) => setError(e.message))}>
             Togli dalla crew
           </button>
-          <p className="text-xs text-ink-2">Per esempio se è l'uscita di un amico caricata per sbaglio come tua: resterà solo su questo dispositivo.</p>
+          <p className="text-xs text-ink-2">Resterà solo su questo dispositivo.</p>
         </div>
       )}
       {error && <p className="text-sm text-critical">{error}</p>}

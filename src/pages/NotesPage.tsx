@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
-import { IconBack, IconChevron, IconPlus, IconX } from '../components/icons'
-import { btnGhost, btnPrimary, btnSecondary, card } from '../components/ui'
+import { IconBack, IconChevron, IconEdit, IconPlus, IconShare, IconWind, IconX } from '../components/icons'
+import { btnGhost, btnIcon, btnPrimary, btnSecondary, card, instrumentLabel } from '../components/ui'
 import { byKind, NOTE_KINDS } from '../lib/noteKinds'
 import { addPhoto, dropUnsaved, MAX_PHOTOS } from '../lib/notePhotos'
 import { useNotes, usePhotoUrl } from '../lib/notes'
@@ -33,19 +33,12 @@ export default function NotesPage() {
     <div className="space-y-5">
       <div>
         <h1 className="page-title">Appunti</h1>
-        <p className="text-sm text-ink-2">
-          Le cose da ricordare in acqua: errori nelle manovre, regolazioni, sensazioni.{' '}
-          {inAccount ? 'Li vedi solo tu, su tutti i tuoi dispositivi.' : 'Restano su questo dispositivo finché non entri nella crew.'}
-        </p>
-        <p className="mt-1 text-sm">
-          <Link to="/appunti/consiglio" className="font-medium text-accent">
-            Che attrezzatura metto?
-          </Link>
-          {' · '}
-          <Link to="/appunti/esporta" className="font-medium text-accent">
-            Esporta per NotebookLM
-          </Link>
-        </p>
+        {!inAccount && <p className="mt-1.5 text-sm text-ink-2">Restano su questo dispositivo finché non entri nella crew.</p>}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Tool to="/appunti/consiglio" icon={<IconWind />} title="Che attrezzatura metto?" />
+        <Tool to="/appunti/esporta" icon={<IconShare />} title="Esporta per NotebookLM" />
       </div>
 
       {error ? (
@@ -55,7 +48,7 @@ export default function NotesPage() {
       ) : (
         <>
           {adding || notes.length === 0 ? (
-            <div className={card}>
+            <div className={`${card} max-w-2xl`}>
               <NoteForm
                 autoFocus={adding}
                 onSubmit={async (v) => {
@@ -73,32 +66,46 @@ export default function NotesPage() {
             </button>
           )}
           {failed && <p className="text-sm text-critical">{failed}</p>}
-          {byKind(notes).map((g) => (
-            <section key={g.key} className={card} aria-label={g.label}>
-              <h2 className="px-3.5 pt-3 card-title">{g.label}</h2>
-              <ul className="divide-y divide-[var(--border)]">
-                {g.notes.map((n) => (
-                  <NoteRow
-                    key={n.id}
-                    n={n}
-                    onSave={(v) => store({ ...n, ...v, updatedAt: Date.now() })}
-                    onDelete={async () => {
-                      const ok = await confirm(`Eliminare ${n.title ? `«${n.title}»` : 'questo appunto'}?`, { confirmLabel: 'Elimina', danger: true })
-                      if (!ok) return
-                      try {
-                        await remove(n.id)
-                      } catch (e) {
-                        setFailed(e instanceof Error ? e.message : String(e))
-                      }
-                    }}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
+          <div className="space-y-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
+            {byKind(notes).map((g) => (
+              <section key={g.key} className={card} aria-label={g.label}>
+                <h2 className={`px-3.5 pt-3 ${instrumentLabel}`}>{g.label}</h2>
+                <ul className="divide-y divide-[var(--border)]">
+                  {g.notes.map((n) => (
+                    <NoteRow
+                      key={n.id}
+                      n={n}
+                      onSave={(v) => store({ ...n, ...v, updatedAt: Date.now() })}
+                      onDelete={async () => {
+                        const ok = await confirm(`Eliminare ${n.title ? `«${n.title}»` : 'questo appunto'}?`, { confirmLabel: 'Elimina', danger: true })
+                        if (!ok) return
+                        try {
+                          await remove(n.id)
+                        } catch (e) {
+                          setFailed(e instanceof Error ? e.message : String(e))
+                        }
+                      }}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
         </>
       )}
     </div>
+  )
+}
+
+/** Something to do with what is kept here, on a page of its own. */
+function Tool({ to, icon, title }: { to: string; icon: ReactNode; title: string }) {
+  return (
+    <Link to={to} className={`${card} press flex min-h-28 flex-col justify-between gap-3 p-3.5 hover:bg-surface-2`}>
+      <span aria-hidden className="flex size-9 items-center justify-center rounded-full bg-surface-2">
+        {icon}
+      </span>
+      <span className="font-display text-[20px] leading-[1.1] font-semibold text-balance">{title}</span>
+    </Link>
   )
 }
 
@@ -125,14 +132,14 @@ function NoteRow({ n, onSave, onDelete }: { n: Note; onSave: (v: NoteFields) => 
     )
   }
   return (
-    <li className="px-3.5 pt-3 pb-1">
+    <li className="px-3.5 pt-3 pb-1.5">
       {n.title && <p className="font-display text-[19px] leading-tight font-semibold break-words">{n.title}</p>}
       {n.body && <p className={`${n.title ? 'mt-1' : ''} text-[15px] leading-snug break-words whitespace-pre-line`}>{n.body}</p>}
       {n.photos.length > 0 && <PhotoGrid photos={n.photos} />}
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted">{fmtDayYear(n.updatedAt)}</p>
-        <button type="button" className={`${btnGhost} -mr-2`} onClick={() => setEdit(true)} aria-label={`Modifica ${n.title || 'l’appunto'}`}>
-          Modifica
+        <button type="button" className={`${btnIcon} -mr-2`} onClick={() => setEdit(true)} aria-label={`Modifica ${n.title || 'l’appunto'}`}>
+          <IconEdit width={18} height={18} />
         </button>
       </div>
     </li>

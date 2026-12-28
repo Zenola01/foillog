@@ -1,33 +1,32 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { AngleMark } from '../components/AngleMark'
+import { Conditions, ConditionsForm } from '../components/Conditions'
 import { useConfirm } from '../components/Confirm'
 import { IconBack, IconEdit, IconTrash } from '../components/icons'
 import { MetricChecks } from '../components/LiveInfo'
 import { ManeuversTab } from '../components/Maneuvers'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
-import { useVsBest, whose, WindSpeedField } from '../components/Polars'
+import { useVsBest, whose } from '../components/Polars'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { SailTab } from '../components/SailTab'
 import { ScoreCard } from '../components/Scores'
 import { SessionGear } from '../components/SessionGear'
-import { WaterField } from '../components/WaterFields'
+import { SpeedLadder } from '../components/SpeedLadder'
 import { TogetherBanner } from '../components/TogetherBanner'
-import { btnGhost, btnPrimary, btnSecondary, card, instrumentLabel, SlidingTabs, StatTile, zones } from '../components/ui'
+import { btnGhost, btnPrimary, btnSecondary, card, SlidingTabs, StatTile, zones } from '../components/ui'
 import { VideoTab } from '../components/VideoTab'
-import { WindDial } from '../components/WindDial'
 import { rangeStats } from '../lib/analysis/analyze'
 import { bestLegs } from '../lib/analysis/bestLegs'
 import { averageScores, lacksOwnWind, scoresInBand, sessionScores } from '../lib/analysis/scores'
 import { lacksPolar } from '../lib/analysis/pointsOfSail'
 import { indexAtTime } from '../lib/analysis/series'
-import { curveSpan, TURN_MIN } from '../lib/analysis/windShift'
 import { useAuth } from '../lib/auth'
 import { crewFor, crewKey, localRider, useWindCandidates, type CrewMe } from '../lib/crewWind'
 import { analyzeInWorker } from '../lib/engine'
 import { useFullscreen } from '../lib/fullscreen'
-import { angDiff, norm360 } from '../lib/geo'
+import { norm360 } from '../lib/geo'
 import { pastOfRecord, pastOfRow, useHistory, type PastSession } from '../lib/history'
 import { useLibrary } from '../lib/library'
 import { boardRows, type LiveRider } from '../lib/liveMetrics'
@@ -36,7 +35,7 @@ import { bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { useTheme, type ThemeColors } from '../lib/theme'
-import type { RecordKey, SessionAnalysis, SideStats, WindEstimate, WindSource } from '../lib/types'
+import type { RecordKey, SessionAnalysis, SideStats, SpeedRecord } from '../lib/types'
 import {
   compass,
   fmtDate,
@@ -49,7 +48,6 @@ import {
   fmtTimeSec,
   SPEED_SHORT,
 } from '../lib/units'
-import { hasWater } from '../lib/water'
 
 type Tab = 'andature' | 'virate' | 'strambate' | 'video'
 const TABS: { id: Tab; label: string }[] = [
@@ -59,70 +57,16 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'video', label: 'Video' },
 ]
 
-const WIND_SOURCE: Record<WindSource, string> = {
-  manual: 'impostato da te',
-  instrument: 'dallo strumento del vento',
-  track: 'stimato dalla traccia',
-  model: 'dal modello meteo',
-  mixed: 'stimato da traccia e meteo',
-}
-
-/** A tack sailed higher than the other by this much (deg) or more, beside the crew's wind, is told. */
-const HABIT_SHOWN = 2
-
 /** The best speeds under the top one (2 s): over a time, then over a distance; the longer ones zoom out more. */
-const RECORD_TILES: { key: RecordKey; label: string; pad?: number }[] = [
-  { key: 's5', label: 'Max su 5 s' },
-  { key: 's10', label: 'Max su 10 s' },
-  { key: 'm100', label: 'Max su 100 m' },
-  { key: 'm200', label: 'Max su 200 m' },
-  { key: 'm500', label: 'Max su 500 m', pad: 3000 },
-  { key: 'nm', label: 'Max su 1 miglio', pad: 3000 },
+const SPEEDS: { key: RecordKey; label: string; pad?: number }[] = [
+  { key: 's5', label: '5 s' },
+  { key: 's10', label: '10 s' },
+  { key: 's5x10', label: '5×10 s' },
+  { key: 'm100', label: '100 m' },
+  { key: 'm200', label: '200 m' },
+  { key: 'm500', label: '500 m', pad: 3000 },
+  { key: 'nm', label: '1 miglio', pad: 3000 },
 ]
-
-const deg = (x: number) => `${Math.round(norm360(x)) % 360}°`
-/** «Anna», «Anna e Bruno», «Anna, Bruno e Carla». */
-const listNames = (names: string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`)
-
-/**
- * Under the wind: how it turned during the session, whose tracks it was read from too, and the rider's
- * habit beside the crew's wind (a tack sailed higher than the other is the rider's, not the wind's).
- */
-function WindNotes({ wind, t0, t1, crewNames, rider }: { wind: WindEstimate; t0: number; t1: number; crewNames: string[]; rider: string | null }) {
-  if (wind.dir == null) return null
-  const lines: string[] = []
-  if (wind.curve) {
-    const s = curveSpan(wind.curve, t0, t1)
-    const range = Math.abs(angDiff(s.lo, s.hi))
-    // Most of the range between the start and the end: it turned; otherwise it went back and forth.
-    if (range >= TURN_MIN) {
-      lines.push(
-        Math.abs(angDiff(s.first, s.last)) >= 0.7 * range
-          ? `Girato da ${deg(s.first)} a ${deg(s.last)} durante l'uscita.`
-          : `Oscillato tra ${deg(s.lo)} e ${deg(s.hi)} durante l'uscita.`,
-      )
-    }
-  }
-  // Set by hand, the wind is the rider's: the crew's tracks only say how it turned.
-  if (wind.source !== 'manual' && crewNames.length) {
-    lines.push(`Anche ${crewNames.length > 1 ? 'dalle tracce' : 'dalla traccia'} di ${listNames(crewNames)}, in acqua nello stesso momento.`)
-    const h = wind.habit
-    if (h != null && Math.abs(h) >= HABIT_SHOWN) {
-      const [side, other] = h > 0 ? ['dritta', 'sinistra'] : ['sinistra', 'dritta']
-      const by = `${Math.round(Math.abs(h))}°`
-      lines.push(
-        rider == null
-          ? `Rispetto alla crew, con mure a ${side} orzi ${by} di più che a ${other}, in bolina e in poppa.`
-          : `Rispetto alla crew, con mure a ${side} ${rider} orza ${by} di più che a ${other}, in bolina e in poppa.`,
-      )
-    }
-  }
-  return lines.map((l) => (
-    <p key={l} className="text-sm text-ink-2">
-      {l}
-    </p>
-  ))
-}
 
 export default function SessionPage() {
   const { id = '' } = useParams()
@@ -333,8 +277,8 @@ export function SessionView({
   // Once opened, the video tab stays mounted: leaving it must not lose the chosen video.
   const videoOpened = useRef(false)
   if (tab === 'video') videoOpened.current = true
-  const [windEdit, setWindEdit] = useState(false)
-  const [speedEdit, setSpeedEdit] = useState(false)
+  // The wind and the water open for changes, on the speed when that is what was asked for.
+  const [conditions, setConditions] = useState<'closed' | 'open' | 'speed'>('closed')
   const windCard = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState(false)
 
@@ -356,10 +300,19 @@ export function SessionView({
     selectRange([Math.max(t0, tr.t[i0] - pad), Math.min(t1, tr.t[i1] + pad)])
     replay.setT(tr.t[i0])
   }
+  // On a phone the map is far above the numbers: up to it, to see what was picked out on it.
+  const showMap = () => {
+    const map = stage.column.current
+    if (map && map.getBoundingClientRect().top < 0) map.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  }
   // A record picked out on the map: no manoeuvre any more.
-  const focusRecord = (i0: number, i1: number, pad?: number) => {
-    setSelMnv(null)
-    focus(i0, i1, pad)
+  const focusRecord = (r: SpeedRecord | null, pad?: number) => {
+    if (!r) return undefined
+    return () => {
+      setSelMnv(null)
+      focus(r.i0, r.i1, pad)
+      showMap()
+    }
   }
   // A manoeuvre chosen anywhere (its tab, the map, a line) shows on the map at once; none takes it off.
   const showManeuver = (k: number | null) => {
@@ -393,9 +346,7 @@ export function SessionView({
   const [legsShown, setLegsShown] = useState(false)
   const toggleLegs = () => {
     setLegsShown(!legsShown)
-    // On a phone the map is far above the numbers: up to it, to see them.
-    const map = stage.column.current
-    if (!legsShown && map && map.getBoundingClientRect().top < 0) map.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+    if (!legsShown) showMap()
   }
   const stopPoints = useMemo(() => a.stops.map((s) => s.i0), [a.stops])
   const domain = useMemo<[number, number]>(() => {
@@ -432,10 +383,9 @@ export function SessionView({
     [others, sum.perf, rec.windSpeed, rec.demo],
   )
   const who = whose(riderIsMe, rec.rider)
-  const editWindSpeed = () => {
-    setWindEdit(false)
-    setSpeedEdit(true)
-    windCard.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const editConditions = (at: 'open' | 'speed') => {
+    setConditions(at)
+    windCard.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
   }
 
   return (
@@ -520,13 +470,37 @@ export function SessionView({
                     <span className="h-2.5 w-2.5 rounded-md border-2" style={{ borderColor: 'var(--critical)' }} /> caduta o sosta
                   </span>
                 )}
-                <span>Tocca un pallino per i dettagli.</span>
               </p>
             )
           }
         />
 
         <div className="mt-4 space-y-4 lg:mt-0">
+          {/* Beside the map, where it was just picked out; a manoeuvre's stretch has its own numbers in its tab. */}
+          {rangeInfo && range && selMnv == null && (
+            <div className={`${card} p-3.5`}>
+              <div className="mb-2 flex items-center gap-2">
+                <p className="min-w-0 flex-1 text-sm">
+                  <span className="font-semibold">Tratto selezionato</span>{' '}
+                  <span className="text-ink-2 tabular">
+                    {fmtTimeSec(range[0])}–{fmtTimeSec(range[1])}
+                  </span>
+                </p>
+                <button type="button" className={btnGhost} onClick={() => selectRange(null)}>
+                  Tutta l'uscita
+                </button>
+              </div>
+              <div className={`${zones} [--cols:3] [--zone:var(--surface-2)]`}>
+                <StatTile label="Durata" value={fmtDuration(rangeInfo.duration)} />
+                <StatTile label="Distanza" value={fmtDist(rangeInfo.distance, settings.distUnit)} />
+                <StatTile label="Media" value={sp(rangeInfo.avgSpeed)} unit={u} />
+                <StatTile label="Max 2 s" value={sp(rangeInfo.best2s)} unit={u} />
+                <StatTile label="In foil" value={fmtPct(rangeInfo.foilShare)} />
+                <StatTile label="Manovre" value={String(rangeInfo.maneuvers.length)} />
+              </div>
+            </div>
+          )}
+
           {/* Header */}
           {editing ? (
             <EditDetails rec={rec} riderEditable={riderEditable} onCancel={() => setEditing(false)} onSave={async (p) => {
@@ -542,7 +516,6 @@ export function SessionView({
                   {rec.device ? `, ${rec.device.replace(' \u00b7 ', ' ')}` : ''}
                 </p>
                 {meta}
-                <TogetherBanner id={compareId ?? rec.id} start={sum.start} end={sum.end} />
               </div>
               {!readOnly && (
                 <button type="button" className={`${btnGhost} text-ink-2`} onClick={() => setEditing(true)} aria-label="Modifica titolo e rider">
@@ -557,105 +530,52 @@ export function SessionView({
             </div>
           )}
 
+          <TogetherBanner id={compareId ?? rec.id} start={sum.start} end={sum.end} />
+
           <ScoreCard perf={sum.perf} windSpeed={rec.windSpeed} average={average} />
 
-          {/* Wind */}
-          {windEdit ? (
-            <WindEditor
-              initial={Math.round(wind.dir ?? rec.modelWind?.dir ?? 0)}
-              canReset={rec.windOverride != null}
-              onCancel={() => setWindEdit(false)}
-              onSave={async (dir) => {
-                await onUpdate({ windOverride: dir })
-                setWindEdit(false)
-              }}
-            />
-          ) : (
-            <div ref={windCard} className={`${card} space-y-2 p-3.5`}>
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className={instrumentLabel}>Vento</p>
-                  {wind.dir != null ? (
-                    <p className="font-display text-[19px] leading-tight font-semibold">
-                      da {compass(wind.dir)}, {Math.round(wind.dir)}°{' '}
-                      <span className="font-normal text-ink-2">{wind.source ? WIND_SOURCE[wind.source] : ''}</span>
-                    </p>
-                  ) : (
-                    <p className="font-display text-[19px] leading-tight font-semibold">sconosciuto</p>
-                  )}
-                  <WindNotes wind={wind} t0={t0} t1={t1} crewNames={crewNames} rider={riderIsMe ? null : rec.rider} />
-                  {rec.modelWind && rec.modelWind.label !== 'esempio' && (
-                    <p className="text-sm text-ink-2">
-                      Modello meteo: {sp(rec.modelWind.speed)} {u}, raffiche {sp(rec.modelWind.gust)} {u}, da {compass(rec.modelWind.dir)}
-                    </p>
-                  )}
-                </div>
-                {!readOnly && (
-                  <button type="button" className={btnGhost} onClick={() => setWindEdit(true)}>
-                    {wind.dir == null ? 'Imposta' : 'Correggi'}
+          <div ref={windCard} className="scroll-mt-4 space-y-2">
+            {conditions !== 'closed' ? (
+              <ConditionsForm rec={rec} dir={wind.dir} unit={unit} atSpeed={conditions === 'speed'} onSave={onUpdate} onCancel={() => setConditions('closed')} />
+            ) : (
+              <Conditions
+                rec={rec}
+                wind={wind}
+                t0={t0}
+                t1={t1}
+                unit={unit}
+                crewNames={crewNames}
+                riderIsMe={riderIsMe}
+                onEdit={readOnly ? undefined : () => editConditions('open')}
+              />
+            )}
+            {lowConfidence && conditions === 'closed' && (
+              <div className={`${card} space-y-2 p-3.5 text-sm`}>
+                <p>
+                  Non sono sicuro della direzione del vento. Arrivava davvero da <b>{compass(wind.dir!)}</b> ({Math.round(wind.dir!)}°)?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnPrimary} onClick={() => onUpdate({ windOverride: Math.round(wind.dir!) })}>
+                    Sì, è giusto
                   </button>
-                )}
-              </div>
-              {(!readOnly || rec.windSpeed != null) && (
-                <WindSpeedField
-                  speed={rec.windSpeed}
-                  unit={unit}
-                  editing={speedEdit}
-                  onEdit={readOnly ? undefined : () => setSpeedEdit(true)}
-                  onClose={() => setSpeedEdit(false)}
-                  onSave={(ms) => onUpdate({ windSpeed: ms })}
-                />
-              )}
-              {(!readOnly || hasWater(rec.water)) && <WaterField water={rec.water} onSave={readOnly ? undefined : (water) => onUpdate({ water })} />}
-              {lowConfidence && (
-                <div className="rounded-lg bg-surface-2 p-3 text-sm">
-                  <p>
-                    Non sono sicuro della direzione del vento. Il vento arrivava davvero da <b>{compass(wind.dir!)}</b> ({Math.round(wind.dir!)}°)?
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className={btnPrimary} onClick={() => onUpdate({ windOverride: Math.round(wind.dir!) })}>
-                      Sì, è giusto
-                    </button>
-                    <button type="button" className={btnSecondary} onClick={() => onUpdate({ windOverride: Math.round(norm360(wind.dir! + 180)) })}>
-                      No, era l'opposto ({compass(norm360(wind.dir! + 180))})
-                    </button>
-                    <button type="button" className={btnSecondary} onClick={() => setWindEdit(true)}>
-                      Correggi a mano
-                    </button>
-                  </div>
+                  <button type="button" className={btnSecondary} onClick={() => onUpdate({ windOverride: Math.round(norm360(wind.dir! + 180)) })}>
+                    No, da {compass(norm360(wind.dir! + 180))}
+                  </button>
                 </div>
-              )}
-              {wind.dir == null && !readOnly && (
-                <p className="text-sm text-ink-2">Imposta la direzione del vento per vedere manovre, andature e polare.</p>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           <SessionGear gear={rec.gear ?? []} editable={!readOnly && riderIsMe} start={sum.start} past={others} onSave={(gear) => onUpdate({ gear })} />
 
+          <SpeedLadder
+            unit={unit}
+            top={{ key: 's2', label: '2 s', v: sum.records.s2, onClick: focusRecord(a.records.s2) }}
+            rows={SPEEDS.map(({ key, label, pad }) => ({ key, label, v: sum.records[key], onClick: key === 's5x10' ? undefined : focusRecord(a.records[key], pad) }))}
+          />
+
           {/* Key numbers */}
           <div className={`${zones} [--cols:2] sm:[--cols:3]`}>
-            <StatTile
-              big
-              label="Velocità max (2 s)"
-              value={sp(sum.records.s2)}
-              unit={u}
-              onClick={a.records.s2 ? () => focusRecord(a.records.s2!.i0, a.records.s2!.i1) : undefined}
-            />
-            {/* Two by two on a phone: 5 s and 10 s, 100 m and 200 m, 500 m and the mile. */}
-            {RECORD_TILES.map(({ key, label, pad }) => {
-              const r = a.records[key]
-              return (
-                <StatTile
-                  key={key}
-                  label={label}
-                  value={sp(sum.records[key])}
-                  unit={u}
-                  sub={key === 's10' ? `5×10 s: ${sp(sum.records.s5x10)} ${u}` : undefined}
-                  onClick={r ? () => focusRecord(r.i0, r.i1, pad) : undefined}
-                />
-              )
-            })}
             <StatTile label="Distanza" value={fmtDist(sum.distance, settings.distUnit)} sub={`in foil ${fmtDist(sum.foilDistance, settings.distUnit)}`} />
             <StatTile label="Durata" value={fmtDuration(sum.duration)} sub={`in movimento ${fmtDuration(sum.movingTime)}`} />
             <StatTile label="In foil" share={sum.foilShare} value={fmtPct(sum.foilShare)} sub={`${fmtDuration(sum.foilTime)}, ${sum.takeoffs} decolli`} />
@@ -705,31 +625,6 @@ export function SessionView({
             {sum.avgHr != null && <StatTile label="Battito medio" value={fmtNum(sum.avgHr, 0)} unit="bpm" sub={`max ${fmtNum(sum.maxHr ?? NaN, 0)} bpm`} />}
           </div>
 
-          {/* A manoeuvre's stretch has its own numbers in its tab. */}
-          {rangeInfo && range && selMnv == null && (
-            <div className={`${card} p-3.5`}>
-              <div className="mb-2 flex items-center gap-2">
-                <p className="min-w-0 flex-1 text-sm">
-                  <span className="font-semibold">Tratto selezionato</span>{' '}
-                  <span className="text-ink-2 tabular">
-                    {fmtTimeSec(range[0])}–{fmtTimeSec(range[1])}
-                  </span>
-                </p>
-                <button type="button" className={btnGhost} onClick={() => selectRange(null)}>
-                  Tutta l'uscita
-                </button>
-              </div>
-              <div className={`${zones} [--cols:3] [--zone:var(--surface-2)]`}>
-                <StatTile label="Durata" value={fmtDuration(rangeInfo.duration)} />
-                <StatTile label="Distanza" value={fmtDist(rangeInfo.distance, settings.distUnit)} />
-                <StatTile label="Media" value={sp(rangeInfo.avgSpeed)} unit={u} />
-                <StatTile label="Max 2 s" value={sp(rangeInfo.best2s)} unit={u} />
-                <StatTile label="In foil" value={fmtPct(rangeInfo.foilShare)} />
-                <StatTile label="Manovre" value={String(rangeInfo.maneuvers.length)} />
-              </div>
-            </div>
-          )}
-
           {/* Tabs */}
           <SlidingTabs tabs={TABS} value={tab} onChange={changeTab} label="Dettagli" />
 
@@ -751,12 +646,11 @@ export function SessionView({
               tr={tr}
               unit={unit}
               colors={colors}
-              onSetWind={() => setWindEdit(true)}
+              onSetWind={() => editConditions('open')}
               vs={vs}
               band={band}
-              windSpeed={rec.windSpeed ?? null}
               who={who}
-              onEditWind={readOnly ? undefined : editWindSpeed}
+              onEditWind={readOnly ? undefined : () => editConditions('speed')}
               readOnly={readOnly}
               legsOnMap={top ? { shown: legsShown, toggle: toggleLegs } : undefined}
             />
@@ -824,43 +718,6 @@ function EditDetails({
         </button>
       </div>
     </form>
-  )
-}
-
-function WindEditor({ initial, canReset, onSave, onCancel }: { initial: number; canReset: boolean; onSave: (dir: number | null) => void; onCancel: () => void }) {
-  const [dir, setDir] = useState(initial)
-  return (
-    <div className={`${card} space-y-3 p-3.5`}>
-      <p className="font-display text-[19px] leading-tight font-semibold">Da dove arrivava il vento?</p>
-      <p className="text-sm text-ink-2">Tocca o trascina sul bordo della bussola il punto da cui soffiava il vento.</p>
-      <div className="flex justify-center">
-        <WindDial value={dir} onChange={setDir} />
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
-        <button type="button" className={btnSecondary} onClick={() => setDir((d) => norm360(d - 5))} aria-label="5 gradi in senso antiorario">
-          −5°
-        </button>
-        <button type="button" className={btnSecondary} onClick={() => setDir((d) => norm360(d + 180))}>
-          Opposto
-        </button>
-        <button type="button" className={btnSecondary} onClick={() => setDir((d) => norm360(d + 5))} aria-label="5 gradi in senso orario">
-          +5°
-        </button>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={btnPrimary} onClick={() => onSave(dir)}>
-          Salva
-        </button>
-        <button type="button" className={btnSecondary} onClick={onCancel}>
-          Annulla
-        </button>
-        {canReset && (
-          <button type="button" className={btnGhost} onClick={() => onSave(null)}>
-            Torna alla stima automatica
-          </button>
-        )}
-      </div>
-    </div>
   )
 }
 

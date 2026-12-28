@@ -1,21 +1,19 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
-import { IconChevron } from '../components/icons'
-import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from '../components/ui'
+import { IconEdit, IconPlus } from '../components/icons'
+import { btnGhost, btnIcon, btnPrimary, btnSecondary, card, instrumentLabel, Segmented } from '../components/ui'
 import { gearLabel, GEAR_KINDS, kindInfo, sortGear, type GearUse } from '../lib/gear'
 import { useGear } from '../lib/gearList'
 import { useGearUse } from '../lib/gearUse'
-import { useSettings } from '../lib/settings'
 import type { GearItem, GearKind } from '../lib/types'
-import { fmtDuration, fmtShortDate, fmtSpeed, SPEED_SHORT, type SpeedUnit } from '../lib/units'
+import { fmtShortDate } from '../lib/units'
 
 type GearFields = Pick<GearItem, 'kind' | 'name' | 'size'>
 
 /** /attrezzatura — wings, boards and foils, picked later on each session. */
 export default function GearPage() {
   const { items, save, inAccount, error: listError } = useGear()
-  const { settings } = useSettings()
   const confirm = useConfirm()
   const [error, setError] = useState<string | null>(null)
   // «Aggiungi attrezzatura» in the settings opens the form straight away.
@@ -48,7 +46,6 @@ export default function GearPage() {
       key={g.id}
       g={g}
       use={use.get(g.id)}
-      unit={settings.speedUnit}
       onSave={(v) => store(items.map((x) => (x.id === g.id ? { ...x, ...v } : x)))}
       onRetire={() => store(items.map((x) => (x.id === g.id ? { ...x, retired: !x.retired } : x)))}
       onDelete={async () => {
@@ -62,14 +59,11 @@ export default function GearPage() {
     <div className="space-y-5">
       <div>
         <h1 className="page-title">Attrezzatura</h1>
-        <p className="text-sm text-ink-2">
-          Ali, tavole e foil: in ogni uscita scegli cosa hai usato.{' '}
-          {inAccount ? 'La lista è nel tuo account, su tutti i tuoi dispositivi.' : 'La lista resta su questo dispositivo finché non entri nella crew.'}
-        </p>
+        {!inAccount && <p className="mt-1.5 text-sm text-ink-2">La lista resta su questo dispositivo finché non entri nella crew.</p>}
       </div>
 
       {adding || items.length === 0 ? (
-        <div className={card}>
+        <div className={`${card} max-w-2xl`}>
           <p className="px-3.5 pt-3.5 font-display text-[19px] leading-tight font-semibold">Aggiungi</p>
           <GearForm
             submitLabel="Aggiungi"
@@ -83,29 +77,30 @@ export default function GearPage() {
       ) : (
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btnPrimary} onClick={() => setAdding(true)}>
-            Aggiungi attrezzatura
+            <IconPlus width={18} height={18} />
+            Aggiungi
           </button>
           <Link to="/attrezzatura/usura" className={btnSecondary}>
             Usura
-            <IconChevron width={16} height={16} />
           </Link>
           <Link to="/appunti/consiglio" className={btnSecondary}>
             Consiglio
-            <IconChevron width={16} height={16} />
           </Link>
         </div>
       )}
       {error && <p className="text-sm text-critical">{error}</p>}
 
-      {GEAR_KINDS.map((k) => {
-        const of = active.filter((g) => g.kind === k.id)
-        return of.length ? (
-          <GearGroup key={k.id} title={k.plural}>
-            {of.map(row)}
-          </GearGroup>
-        ) : null
-      })}
-      {retired.length > 0 && <GearGroup title="Non più in uso">{retired.map(row)}</GearGroup>}
+      <div className="space-y-5 lg:grid lg:grid-cols-3 lg:items-start lg:gap-5 lg:space-y-0">
+        {GEAR_KINDS.map((k) => {
+          const of = active.filter((g) => g.kind === k.id)
+          return of.length ? (
+            <GearGroup key={k.id} title={k.plural}>
+              {of.map(row)}
+            </GearGroup>
+          ) : null
+        })}
+        {retired.length > 0 && <GearGroup title="Non più in uso">{retired.map(row)}</GearGroup>}
+      </div>
     </div>
   )
 }
@@ -113,7 +108,7 @@ export default function GearPage() {
 function GearGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className={card} aria-label={title}>
-      <h2 className="px-3.5 pt-3 card-title">{title}</h2>
+      <h2 className={`px-3.5 pt-3 ${instrumentLabel}`}>{title}</h2>
       <ul className="divide-y divide-[var(--border)]">{children}</ul>
     </section>
   )
@@ -122,14 +117,12 @@ function GearGroup({ title, children }: { title: string; children: ReactNode }) 
 function GearRow({
   g,
   use,
-  unit,
   onSave,
   onRetire,
   onDelete,
 }: {
   g: GearItem
   use: GearUse | undefined
-  unit: SpeedUnit
   onSave: (v: GearFields) => Promise<void>
   onRetire: () => Promise<void>
   onDelete: () => Promise<void>
@@ -161,19 +154,15 @@ function GearRow({
     )
   }
   return (
-    <li className="flex items-center gap-3 px-3.5 py-3">
+    <li className="flex items-center gap-3 py-2.5 pr-1.5 pl-3.5">
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{gearLabel(g)}</p>
+        <p className="truncate font-display text-[19px] leading-tight font-semibold">{gearLabel(g)}</p>
         <p className="text-sm text-ink-2">
-          {use
-            ? `${use.sessions === 1 ? '1 uscita' : `${use.sessions} uscite`}, ${fmtDuration(use.foilTime)} in foil${
-                use.best10s != null ? `, max 10 s ${fmtSpeed(use.best10s, unit)} ${SPEED_SHORT[unit]}` : ''
-              }, ultima il ${fmtShortDate(use.last)}`
-            : 'Non ancora scelta in un’uscita'}
+          {use ? `${use.sessions === 1 ? '1 uscita' : `${use.sessions} uscite`}, l’ultima il ${fmtShortDate(use.last)}` : 'Mai usata'}
         </p>
       </div>
-      <button type="button" className={btnGhost} onClick={() => setEdit(true)} aria-label={`Modifica ${gearLabel(g)}`}>
-        Modifica
+      <button type="button" className={btnIcon} onClick={() => setEdit(true)} aria-label={`Modifica ${gearLabel(g)}`}>
+        <IconEdit width={18} height={18} />
       </button>
     </li>
   )

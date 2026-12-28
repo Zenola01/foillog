@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { currentGear, gearLabel, GEAR_KINDS, lastGear, sizeText, sortGear, toSessionGear } from '../lib/gear'
 import { useGear } from '../lib/gearList'
 import type { SessionGear as Gear } from '../lib/types'
-import { btnGhost, btnPrimary, btnSecondary, card, instrumentLabel } from './ui'
+import { btnGhost, btnPrimary, btnSecondary, card, Chip, instrumentLabel } from './ui'
 
 /** The gear a session was sailed with; the rider picks it from their list. */
 export function SessionGear({
@@ -67,11 +67,7 @@ export function SessionGear({
       {listError && <p className="text-sm text-critical">{listError}</p>}
       {choices.length === 0 ? (
         <p className="text-sm text-ink-2">
-          Prima inserisci ali, tavole e foil nella pagina{' '}
-          <Link to="/attrezzatura" className="font-medium text-accent">
-            Attrezzatura
-          </Link>
-          : poi qui scegli cosa hai usato.
+          La tua lista è vuota: aggiungi prima ali, tavole e foil.
         </p>
       ) : (
         <GearChips choices={choices} picked={draft} onToggle={toggle} />
@@ -92,7 +88,7 @@ export function SessionGear({
           </button>
         )}
         <Link to="/attrezzatura" className={btnGhost}>
-          {choices.length ? 'Gestisci l’attrezzatura' : 'Aggiungi attrezzatura'}
+          {choices.length ? 'La tua lista' : 'Aggiungi attrezzatura'}
         </Link>
       </div>
     </div>
@@ -108,25 +104,11 @@ export function GearChips({ choices, picked, onToggle }: { choices: Gear[]; pick
       <div key={k.id} role="group" aria-label={k.plural}>
         <p className="mb-1.5 text-xs text-ink-2">{k.plural}</p>
         <div className="flex flex-wrap gap-2">
-          {of.map((g) => {
-            const on = picked.includes(g.id)
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="checkbox"
-                aria-checked={on}
-                onClick={() => onToggle(g.id)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
-                  on ? 'border-transparent bg-accent-btn text-on-accent' : 'border-line bg-surface text-ink hover:bg-surface-2'
-                }`}
-              >
-                {on && <span aria-hidden>✓</span>}
-                {g.name.trim() || k.name}
-                {sizeText(g) && <span className={on ? 'text-on-accent/70' : 'text-ink-2'}>{sizeText(g)}</span>}
-              </button>
-            )
-          })}
+          {of.map((g) => (
+            <Chip key={g.id} on={picked.includes(g.id)} onClick={() => onToggle(g.id)}>
+              {g.name.trim() || k.name} {sizeText(g)}
+            </Chip>
+          ))}
         </div>
       </div>
     )

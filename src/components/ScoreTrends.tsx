@@ -27,11 +27,9 @@ export function ScoreTrends({ rows, unit, colors }: { rows: { t: number; scores:
   const change = trend ? trend.to - trend.from : 0
   const round = Math.round
   return (
-    <div className={`${card} space-y-2 p-3`}>
+    <div className={`${card} space-y-2 p-3.5`}>
       <p className="card-title">Punteggi</p>
-      <div className="-mx-1 overflow-x-auto px-1">
-        <Segmented compact label="Quale punteggio" value={aspect} onChange={setAspect} options={ASPECTS.map((a) => ({ value: a.key, label: a.label }))} />
-      </div>
+      <Segmented compact label="Quale punteggio" value={aspect} onChange={setAspect} options={ASPECTS.map((a) => ({ value: a.key, label: a.label }))} />
       <p className="text-sm">
         {!trend ? (
           <span className="text-ink-2">
@@ -54,9 +52,6 @@ export function ScoreTrends({ rows, unit, colors }: { rows: { t: number; scores:
         )}
       </p>
       {option && <EChart option={option} height={210} label={`Punteggio ${name} nelle varie uscite, con la tendenza`} />}
-      {option && <p className="text-xs text-ink-2">Un punto per uscita; la linea tratteggiata è la tendenza. Tocca un punto per il giorno e il vento.</p>}
     </div>
   )
 }
-
-/** Your sessions without the wind on the water, to type it in one after the other. */

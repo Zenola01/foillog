@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { EChart } from '../components/EChart'
+import { IconBack, IconChevron } from '../components/icons'
+import { Leaderboard } from '../components/Leaderboard'
 import { LiveInfo } from '../components/LiveInfo'
 import { MapStage } from '../components/MapStage'
 import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { RequireAuth } from '../components/RequireAuth'
-import { btnGhost, card, LineKey, Segmented } from '../components/ui'
+import { card, LineKey, Segmented } from '../components/ui'
 import { detectFoil } from '../lib/analysis/foil'
 import { surestWind } from '../lib/analysis/wind'
 import { groupWind, keptWind, windGuess, windPerPoint } from '../lib/analysis/windShift'
@@ -28,7 +30,7 @@ const MAX_RIDERS = 8
 
 export default function DayPage() {
   return (
-    <RequireAuth why="La giornata mostra le uscite della crew in un certo giorno.">
+    <RequireAuth why="Entra per rivedere le giornate della crew">
       <Day />
     </RequireAuth>
   )
@@ -60,34 +62,44 @@ function Day() {
   const places = usePlaces(groups.map((g) => (g[0].spot ? null : g[0].preview[0])))
   const chosen = useMemo(() => (groups[place] ?? []).slice(0, MAX_RIDERS), [groups, place])
   const [from] = dayRange(day)
+  const today = dayKey(Date.now())
+  const round = 'press flex size-11 shrink-0 items-center justify-center rounded-full text-ink hover:bg-surface-2 disabled:opacity-30'
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="page-title">La giornata</h1>
-        <p className="text-sm text-ink-2 first-letter:uppercase">{fmtDate(from.getTime())}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={btnGhost} onClick={() => navigate(`/giornata/${shiftDay(day, -1)}`)} aria-label="Giorno prima">
-          Prima
+      <h1 className="page-title">La giornata</h1>
+      <div className="flex items-center rounded-full bg-surface p-1 sm:max-w-sm">
+        <button type="button" className={round} onClick={() => navigate(`/giornata/${shiftDay(day, -1)}`)} aria-label="Giorno prima">
+          <IconBack />
         </button>
-        <input
-          type="date"
-          value={day}
-          max={dayKey(Date.now())}
-          onChange={(e) => e.target.value && navigate(`/giornata/${e.target.value}`)}
-          aria-label="Scegli il giorno"
-          className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
-        />
-        <button type="button" className={btnGhost} onClick={() => navigate(`/giornata/${shiftDay(day, 1)}`)} aria-label="Giorno dopo">
-          Dopo
+        {/* The day is the calendar's button: the field lies over it, unseen. */}
+        <span className="relative min-w-0 flex-1 rounded-full py-2 text-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent-text)]">
+          <span className="block truncate font-display text-[19px] leading-tight font-semibold first-letter:uppercase">{fmtDate(from.getTime())}</span>
+          <input
+            type="date"
+            value={day}
+            max={today}
+            onChange={(e) => e.target.value && navigate(`/giornata/${e.target.value}`)}
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker()
+              } catch {
+                // An old browser opens it by itself, or takes the day from the keyboard.
+              }
+            }}
+            aria-label="Scegli il giorno"
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+          />
+        </span>
+        <button type="button" className={round} disabled={day >= today} onClick={() => navigate(`/giornata/${shiftDay(day, 1)}`)} aria-label="Giorno dopo">
+          <IconChevron />
         </button>
       </div>
 
       {error && <p className={`${card} p-4 text-sm text-critical`}>{error}</p>}
       {rows == null && !error && <p className="py-12 text-center text-ink-2">Carico le uscite…</p>}
       {rows?.length === 0 && (
-        <p className={`${card} p-4 text-sm text-ink-2`}>Nessuna uscita della crew in questo giorno. Prova un altro giorno con le frecce.</p>
+        <p className={`${card} p-4 text-sm text-ink-2`}>Nessuna uscita della crew in questo giorno.</p>
       )}
       {groups.length > 1 && (
         <Segmented
@@ -102,16 +114,19 @@ function Day() {
   )
 }
 
-const COLUMNS: { key: RecordKey | 'distance' | 'foil' | 'jibes'; label: string }[] = [
-  { key: 's2', label: 'Max 2 s' },
-  { key: 's10', label: 'Max 10 s' },
-  { key: 'm500', label: '500 m' },
-  { key: 'distance', label: 'Distanza' },
-  { key: 'foil', label: 'In foil' },
-  { key: 'jibes', label: 'Strambate' },
+type BoardKey = RecordKey | 'distance' | 'foil' | 'jibes'
+
+/** What the riders of the day can be ranked by. */
+const BOARDS: { value: BoardKey; label: string }[] = [
+  { value: 's2', label: '2 s' },
+  { value: 's10', label: '10 s' },
+  { value: 'm500', label: '500 m' },
+  { value: 'distance', label: 'Distanza' },
+  { value: 'foil', label: 'In foil' },
+  { value: 'jibes', label: 'Strambate' },
 ]
 
-function valueOf(s: SessionSummary, key: (typeof COLUMNS)[number]['key']): number | null {
+function valueOf(s: SessionSummary, key: BoardKey): number | null {
   if (key === 'distance') return s.distance
   if (key === 'foil') return s.foilShare
   if (key === 'jibes') return s.jibes ? s.jibesFoiled / s.jibes : null
@@ -123,7 +138,7 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
   const { update } = useSettings()
   const coarse = useMemo(isCoarsePointer, [])
   const [tracks, setTracks] = useState<(SessionData | null)[] | null>(null)
-  const [sortKey, setSortKey] = useState<(typeof COLUMNS)[number]['key']>('s10')
+  const [board, setBoard] = useState<BoardKey>('s10')
   const unit = settings.speedUnit
   const u = SPEED_SHORT[unit]
 
@@ -197,19 +212,13 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [tracks, colors, unit, coarse],
   )
-  const sorted = [...riders].sort((a, b) => (valueOf(b.row.summary, sortKey) ?? -1) - (valueOf(a.row.summary, sortKey) ?? -1))
-  const best = Object.fromEntries(
-    COLUMNS.map((c) => {
-      const vals = riders.map((r) => valueOf(r.row.summary, c.key)).filter((v): v is number => v != null)
-      return [c.key, vals.length > 1 ? Math.max(...vals) : null]
-    }),
-  )
-  const fmt = (key: (typeof COLUMNS)[number]['key'], s: SessionSummary) => {
-    const v = valueOf(s, key)
-    if (key === 'distance') return fmtDist(v, settings.distUnit)
-    if (key === 'foil') return fmtPct(v)
-    if (key === 'jibes') return s.jibes ? `${s.jibesFoiled}/${s.jibes}` : '–'
-    return v == null ? '–' : `${fmtSpeed(v, unit)}`
+  const sorted = [...riders].sort((a, b) => (valueOf(b.row.summary, board) ?? -1) - (valueOf(a.row.summary, board) ?? -1))
+  const written = (s: SessionSummary) => {
+    const v = valueOf(s, board)
+    if (board === 'distance') return fmtDist(v, settings.distUnit)
+    if (board === 'foil') return fmtPct(v)
+    if (board === 'jibes') return s.jibes ? `${s.jibesFoiled} su ${s.jibes}` : '–'
+    return fmtSpeed(v, unit)
   }
 
   return (
@@ -242,7 +251,7 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
                 windCurve={dayWind?.curve}
                 upDir={surestWind(winds)}
                 compareInfo={compareInfo}
-                overlay={loaded.length > 1 ? <LiveInfo riders={live} cursor={cursor} /> : undefined}
+                overlay={loaded.length > 1 && cursor != null ? <LiveInfo riders={live} cursor={cursor} /> : undefined}
                 fullscreen={full}
                 onFullscreen={stage.toggle}
                 bottomInset={inset}
@@ -261,62 +270,21 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
           after={
             wind && (
               <p className="px-1 text-sm text-ink-2">
-                Vento del modello meteo: {fmtSpeed(wind.speed, unit)} {u}, raffiche {fmtSpeed(wind.gust, unit)} {u}, da {compass(wind.dir)}
+                Modello meteo: {fmtSpeed(wind.speed, unit)} {u}, raffiche {fmtSpeed(wind.gust, unit)}, da {compass(wind.dir)}
               </p>
             )
           }
         />
 
         <div className="mt-4 space-y-4 lg:mt-0">
-          <div className={`${card} overflow-x-auto`}>
-            <table className="w-full min-w-[480px] text-sm">
-              <caption className="px-3 pt-3 text-left text-sm font-semibold">Classifica del giorno ({u})</caption>
-              <thead>
-                <tr className="text-xs text-ink-2">
-                  <th className="px-3 py-2 text-left font-medium">Rider</th>
-                  {COLUMNS.map((c) => (
-                    <th key={c.key} className="px-2 py-2 text-right font-medium">
-                      <button
-                        type="button"
-                        onClick={() => setSortKey(c.key)}
-                        aria-pressed={sortKey === c.key}
-                        className={`rounded px-1 ${sortKey === c.key ? 'text-ink underline underline-offset-4' : ''}`}
-                      >
-                        {c.label}
-                      </button>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((r) => (
-                  <tr key={r.row.id} className="border-t border-line">
-                    <td className="px-3 py-2">
-                      <span className="inline-flex items-center gap-2">
-                        <LineKey color={r.color} />
-                        <Link to={`/c/${r.row.id}`} className="font-medium">
-                          {r.name}
-                        </Link>
-                      </span>
-                    </td>
-                    {COLUMNS.map((c) => {
-                      const top = best[c.key] != null && valueOf(r.row.summary, c.key) === best[c.key]
-                      return (
-                        <td key={c.key} className={`px-2 py-2 text-right tabular ${top ? 'font-semibold text-ink' : ''}`}>
-                          {fmt(c.key, r.row.summary)}
-                          {top && <span className="sr-only"> (migliore)</span>}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="px-3 pb-3 text-xs text-ink-2">Tocca un'intestazione per ordinare; in grassetto il migliore di ogni colonna.</p>
+          <div className={`${card} space-y-4 p-3.5`}>
+            <p className="card-title">Classifica del giorno</p>
+            <Segmented compact label="Classifica per" value={board} onChange={setBoard} options={BOARDS} />
+            <Leaderboard rows={sorted.map((r) => ({ key: r.row.id, name: r.name, to: `/c/${r.row.id}`, value: valueOf(r.row.summary, board), text: written(r.row.summary), color: r.color }))} />
           </div>
           {tracks && loaded.length > 0 && (
-            <div className={`${card} p-3`}>
-              <p className="card-title">Velocità di tutti</p>
+            <div className={`${card} space-y-2 p-3.5`}>
+              <p className="card-title">Velocità ({u})</p>
               <EChart option={speedOpt} height={280} label="Velocità dei rider durante la giornata" />
             </div>
           )}

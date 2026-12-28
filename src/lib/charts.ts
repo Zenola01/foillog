@@ -58,13 +58,11 @@ function timeAxis(c: ThemeColors, relative: boolean) {
   }
 }
 
-function valueAxis(c: ThemeColors, name: string, extra: object = {}) {
+/** The numbers up the side, with the Italian comma. What they are, and their unit, is in the chart's title. */
+function valueAxis(c: ThemeColors, extra: object = {}) {
   return {
     type: 'value',
-    name,
-    nameGap: 10,
-    nameTextStyle: { color: c.muted, align: 'left' },
-    axisLabel: { color: c.muted },
+    axisLabel: { color: c.muted, formatter: (v: number) => fmtNum(v, Number.isInteger(v) ? 0 : 1) },
     splitLine: { lineStyle: { color: c.grid, width: 1, type: 'solid' } },
     ...extra,
   }
@@ -121,7 +119,7 @@ export function maneuverOption(p: { lines: ManeuverLine[]; seconds: number; unit
       axisLabel: { color: c.muted, hideOverlap: true, formatter: (v: number) => `${v > 0 ? '+' : ''}${v} s` },
       splitLine: { show: false },
     },
-    yAxis: valueAxis(c, '', { scale: true, min: p.yMin }),
+    yAxis: valueAxis(c, { scale: true, min: p.yMin }),
     tooltip: {
       ...tooltipBase(c),
       trigger: 'axis',
@@ -178,7 +176,7 @@ export function compareSpeedOption(
           .join('<br>'),
     },
     xAxis: timeAxis(c, relative),
-    yAxis: valueAxis(c, u, { min: 0 }),
+    yAxis: valueAxis(c, { min: 0 }),
     dataZoom: zoom(c, coarse, relative),
     series: sessions.map((s) => {
       const data: [number, number | null][] = []
@@ -201,7 +199,6 @@ export function compareSpeedOption(
   }
 }
 
-/** Best 10 s speed of each session over the season: one series, so no legend. */
 /** A line of numbers over the sessions: when, the value (m/s) and the wind typed in for that session (m/s). */
 export interface ProgressLine {
   name: string
@@ -230,7 +227,7 @@ export function progressLinesOption(lines: ProgressLine[], unit: SpeedUnit, c: T
       axisLabel: { color: c.muted, hideOverlap: true },
       splitLine: { show: false },
     },
-    yAxis: valueAxis(c, u, { scale: true }),
+    yAxis: valueAxis(c, { scale: true }),
     series: lines.map((l) => ({
       type: 'line',
       name: l.name,
@@ -274,7 +271,7 @@ export function scoreTrendOption(
       splitLine: { show: false },
     },
     // Close round the scores, in tens, never past 0 or 100.
-    yAxis: valueAxis(c, '', {
+    yAxis: valueAxis(c, {
       min: (v: { min: number }) => Math.max(0, Math.floor((v.min - 5) / 10) * 10),
       max: (v: { max: number }) => Math.min(100, Math.ceil((v.max + 5) / 10) * 10),
       minInterval: 5,
@@ -310,11 +307,12 @@ export function scoreTrendOption(
   }
 }
 
+/** Best 10 s speed of each session over the season: one series, so no legend. */
 export function progressOption(points: { t: number; v: number }[], unit: SpeedUnit, c: ThemeColors): EChartsCoreOption {
   const u = SPEED_SHORT[unit]
   return {
     animation: false,
-    grid: { left: 42, right: 16, top: 26, bottom: 30 },
+    grid: { left: 42, right: 16, top: 14, bottom: 30 },
     tooltip: {
       ...tooltipBase(c),
       trigger: 'item',
@@ -328,7 +326,7 @@ export function progressOption(points: { t: number; v: number }[], unit: SpeedUn
       axisLabel: { color: c.muted, hideOverlap: true },
       splitLine: { show: false },
     },
-    yAxis: valueAxis(c, u, { scale: true }),
+    yAxis: valueAxis(c, { scale: true }),
     series: [
       {
         type: 'line',

@@ -344,6 +344,57 @@ thead th {
   }
 }
 
+/* Your last session's water at the head of your list. On a phone it fills the top of the screen, edge to
+   edge under the status bar, and starts behind the row with the name of the page: 1rem of the page's own
+   padding, 2.75rem of that row and 1.25rem under it. Its padding is the room left round the track. */
+.water-hero {
+  position: relative;
+  margin-inline: -1rem;
+  margin-top: calc(-5rem - env(safe-area-inset-top));
+  height: calc(47svh + env(safe-area-inset-top));
+  min-height: 350px;
+}
+.water-hero-track {
+  padding: calc(5rem + env(safe-area-inset-top)) 2rem 6.25rem;
+}
+/* Before the first session: taller, with little under it, and from further off, so that the lake shows its shores. */
+.water-hero-first {
+  height: calc(54svh + env(safe-area-inset-top));
+}
+.water-hero-first .water-hero-track {
+  padding: calc(6rem + env(safe-area-inset-top)) 6.5rem 9rem;
+}
+/* Dark at the top for the status bar and the title, and down into the page at the bottom. */
+.water-hero-shade {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.62), transparent 34%, transparent 44%, rgba(0, 0, 0, 0.78) 84%, #000);
+}
+/* While it loads. */
+.water-hero.skeleton {
+  border-radius: 0;
+}
+@media (min-width: 768px) {
+  .water-hero {
+    margin: 0;
+    height: 300px;
+    min-height: 0;
+  }
+  .water-hero-first {
+    height: min(56svh, 520px);
+  }
+  .water-hero.skeleton {
+    border-radius: 1.5rem;
+  }
+  .water-hero-track {
+    padding: 1.5rem 2rem 6rem;
+  }
+  .water-hero-first .water-hero-track {
+    padding: 3rem 4rem 10rem;
+  }
+  .water-hero-shade {
+    background: linear-gradient(to bottom, transparent 40%, rgba(0, 0, 0, 0.8));
+  }
+}
+
 /* A value out of 100 as lit segments. */
 .led {
   height: 8px;
@@ -448,6 +499,12 @@ thead th {
 }
 .slide {
   transition: transform 0.26s cubic-bezier(0.3, 1.3, 0.5, 1), width 0.2s ease-out;
+}
+/* The pointer of the wind, turning to where it came from. */
+.swing {
+  transform-box: view-box;
+  transform-origin: center;
+  transition: transform 1.1s cubic-bezier(0.3, 1.35, 0.5, 1);
 }
 .track-draw {
   stroke-dasharray: 1;

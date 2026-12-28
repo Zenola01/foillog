@@ -5,7 +5,7 @@ import { lineOf } from '../lib/sessionLine'
 import type { Settings } from '../lib/settings'
 import { IconComment } from './icons'
 import { Avatar } from './RequireAuth'
-import { SessionLine } from './Scores'
+import { SessionPicture } from './Scores'
 
 /** The 🤙 button: optimistic, reverts if the server says no. */
 export function KudosButton({ s, userId }: { s: Pick<CloudSession, 'id' | 'kudos'>; userId: string }) {
@@ -49,7 +49,7 @@ export function FeedCard({ s, userId, settings }: { s: CloudSession; userId: str
   const name = s.profile?.display_name ?? 'Rider'
   const comments = s.comments[0]?.count ?? 0
   return (
-    <li className="[contain-intrinsic-size:auto_170px] [content-visibility:auto]">
+    <li className="[contain-intrinsic-size:auto_270px] [content-visibility:auto]">
       <div className="flex items-center gap-2">
         <Link to={`/rider/${s.user_id}`}>
           <Avatar name={name} size={26} />
@@ -61,8 +61,8 @@ export function FeedCard({ s, userId, settings }: { s: CloudSession; userId: str
           {s.visibility === 'private' && <span className="font-medium text-ink-2">, solo per te</span>}
         </p>
       </div>
-      <Link to={`/c/${s.id}`} className="press mt-2 flex items-center gap-3 rounded-2xl">
-        <SessionLine s={s} windSpeed={s.wind_speed} spot={s.spot?.name} line={(spot) => lineOf(s, spot)} settings={settings} />
+      <Link to={`/c/${s.id}`} className="press mt-2 block rounded-2xl">
+        <SessionPicture s={s} windSpeed={s.wind_speed} spot={s.spot?.name} line={(spot) => lineOf(s, spot)} settings={settings} />
       </Link>
       <div className="mt-2 flex items-center gap-2">
         <KudosButton s={s} userId={userId} />

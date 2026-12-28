@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { LIST_CREDIT } from '../components/CoastThumb'
+import { CoastThumb, LIST_CREDIT, PICTURE_CREDIT } from '../components/CoastThumb'
 import { FeedCard } from '../components/FeedCard'
 import { FileDrop } from '../components/FileDrop'
-import { IconShare, IconX, Logo } from '../components/icons'
+import { IconPlay, IconShare, IconX, Logo } from '../components/icons'
 import { ScoreHero, SessionLine } from '../components/Scores'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented, Skeleton } from '../components/ui'
 import { averageScores, lacksPerf, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
 import { feed, myCrews, type CloudSession } from '../lib/cloud'
 import { byDay } from '../lib/crewStats'
+import { demoPreview } from '../lib/demo'
 import { useHistory } from '../lib/history'
 import { useLibrary, type ImportJob } from '../lib/library'
 import { lineOf, ownTitle } from '../lib/sessionLine'
@@ -19,8 +20,7 @@ import { usePlace } from '../lib/places'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import type { SessionRecord } from '../lib/store'
 import type { SessionSummary } from '../lib/types'
-import { windText } from '../lib/polars'
-import { fmtShortDate, fmtTime, type SpeedUnit } from '../lib/units'
+import { fmtShortDate, fmtTime } from '../lib/units'
 
 const STATUS: Record<ImportJob['status'], string> = {
   reading: 'Lettura…',
@@ -36,12 +36,11 @@ const STATUS: Record<ImportJob['status'], string> = {
 const PAGE = 30
 
 /** How your latest session reads at the head of your list: as in the list, with its day. */
-function heroText(title: string, place: string | null | undefined, at: number, windSpeed: number | null | undefined, unit: SpeedUnit) {
+function heroText(title: string, place: string | null | undefined, at: number) {
   const own = ownTitle(title)
   const when = `${fmtShortDate(at)}, ${fmtTime(at)}`
   const heading = own || place || when
-  const about = [own && place, heading !== when && when, windSpeed != null && `vento ${windText(windSpeed, unit)}`]
-  return { heading, about: about.filter(Boolean).join(' · ') }
+  return { heading, about: [own && place, heading !== when && when].filter(Boolean).join(', ') }
 }
 
 const WEEKDAY = new Intl.DateTimeFormat('it-IT', { weekday: 'short' })
@@ -74,7 +73,6 @@ function DayMark({ at }: { at: number }) {
     </h2>
   )
 }
-
 
 /** A session in the list: from the crew's project, or kept on this device only. */
 type Entry = { at: number; row: CloudSession; rec?: undefined } | { at: number; rec: SessionRecord; row?: undefined }
@@ -152,9 +150,11 @@ export default function HomePage() {
     ]
     return byDay(entries, (e) => e.at)
   }, [rows, othersPerf, view, myLocal, local])
+  // The crew's project answers after this device: the head waits for it, or it would change under your eyes.
+  const waiting = !!user && loaded.mine == null && !listError
   // Your latest session with an overall score heads your own list.
   const latest = useMemo(() => {
-    if (view !== 'mine') return null
+    if (view !== 'mine' || waiting) return null
     for (const g of days) {
       for (const e of g.items) {
         const scores = e.row ? sessionScores(e.row.summary.perf, e.row.wind_speed) : sessionScores(e.rec.summary.perf, e.rec.windSpeed)
@@ -162,7 +162,7 @@ export default function HomePage() {
       }
     }
     return null
-  }, [view, days])
+  }, [view, waiting, days])
   // Your average scores over all your sessions, in the crew and on this device (not the examples);
   // those in the list are the freshest (brought up to date as they are worked out again).
   const history = useHistory(view === 'mine' ? userId : null)
@@ -202,18 +202,23 @@ export default function HomePage() {
     }
   }
 
+  // No session of your own yet: a picture and how to bring the first take the place of your list.
   const empty = sessions != null && myLocal.length === 0 && (!user || loaded.mine?.length === 0)
+  const welcome = view === 'mine' && empty
 
   return (
     <div className="space-y-5">
-      {empty && (
-        <p translate="no" className="flex items-center gap-2 font-display text-[21px] font-bold md:hidden">
-          <Logo className="h-7 w-7" />
-          FoilLog
-        </p>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h1 className="page-title">Uscite</h1>
+      {/* On a phone the picture at the head of your list starts behind this row, which lets taps through. */}
+      <div className={`pointer-events-none relative z-10 flex h-11 items-center justify-between gap-3 [&>*]:pointer-events-auto ${latest || welcome ? 'max-md:text-white' : ''}`}>
+        <h1 className="page-title">
+          {empty && (
+            <span translate="no" className="flex items-center gap-2 md:hidden">
+              <Logo className="h-8 w-8" />
+              FoilLog
+            </span>
+          )}
+          <span className={empty ? 'max-md:hidden' : ''}>Uscite</span>
+        </h1>
         <Segmented
           label="Quali uscite vedere"
           value={view}
@@ -228,40 +233,50 @@ export default function HomePage() {
         />
       </div>
 
+      <div className={view === 'mine' && !empty ? 'space-y-5 lg:grid lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0' : 'space-y-5'}>
+      {view === 'mine' && (
+        <div className={welcome ? '' : 'space-y-4 lg:sticky lg:top-4'}>
+          {waiting && <div className="water-hero skeleton" />}
+          {latest && (
+            <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block md:rounded-3xl">
+              <ScoreHero
+                scores={latest.scores}
+                average={average}
+                {...heroText((latest.e.row ?? latest.e.rec).title, latest.e.row?.spot?.name ?? latestPlace, latest.e.at)}
+                track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
+                windDir={(latest.e.row ?? latest.e.rec).summary.windDir}
+                windSpeed={latest.e.row ? latest.e.row.wind_speed : latest.e.rec.windSpeed}
+                unit={settings.speedUnit}
+              />
+            </Link>
+          )}
+          {welcome ? (
+            <Welcome
+              onFiles={onFiles}
+              note={user ? undefined : 'Le uscite restano su questo dispositivo.'}
+              busy={demoBusy}
+              onDemo={async () => {
+                setDemoBusy(true)
+                try {
+                  const [mine] = await importDemo()
+                  if (mine) navigate(`/s/${mine.id}`)
+                } finally {
+                  setDemoBusy(false)
+                }
+              }}
+            />
+          ) : (
+            <FileDrop onFiles={onFiles} />
+          )}
+        </div>
+      )}
+
+      <div className={`min-w-0 space-y-5 ${view === 'mine' ? 'lg:max-w-2xl' : ''}`}>
       {!persistent && (
         <p className="rounded-lg bg-surface-2 px-4 py-3 text-sm">
           Questo browser non permette di salvare dati: le uscite resteranno solo finché la pagina è aperta.
         </p>
       )}
-
-      <div className={view === 'mine' ? 'space-y-5 lg:grid lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0' : 'space-y-5'}>
-      {view === 'mine' && (
-        <div className="space-y-4 lg:sticky lg:top-4">
-          {latest && (
-            <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block rounded-3xl">
-              <ScoreHero
-                scores={latest.scores}
-                average={average}
-                {...heroText(
-                  (latest.e.row ?? latest.e.rec).title,
-                  latest.e.row?.spot?.name ?? latestPlace,
-                  latest.e.at,
-                  latest.e.row ? latest.e.row.wind_speed : latest.e.rec.windSpeed,
-                  settings.speedUnit,
-                )}
-                track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
-                windDir={(latest.e.row ?? latest.e.rec).summary.windDir}
-              />
-            </Link>
-          )}
-          <div className="space-y-2">
-            <FileDrop onFiles={onFiles} compact={!empty} />
-            <p className="px-1 text-xs text-ink-2">{user ? 'Le tue uscite vanno anche nel feed della crew.' : 'Le uscite restano su questo dispositivo.'}</p>
-          </div>
-        </div>
-      )}
-
-      <div className="min-w-0 space-y-5 lg:max-w-2xl">
       {jobs.length > 0 && (
         <div className={`${card} p-3`} aria-live="polite">
           <div className="mb-1 flex items-center justify-between">
@@ -293,11 +308,10 @@ export default function HomePage() {
       )}
 
       {view === 'feed' && ready && !user && (
-        <div className={`${card} space-y-2 p-4`}>
+        <div className={`${card} max-w-2xl space-y-2 p-4`}>
           <p className="font-display text-[19px] leading-tight font-semibold">Condividi le uscite con la tua crew</p>
           <p className="text-sm text-ink-2">
-            Con un account gratuito le tue uscite vanno nel feed degli amici, e vedi «La giornata» con il replay di tutti quelli che erano in
-            acqua.
+            Con un account gratuito vedi le uscite degli amici e il replay di chi era in acqua con te.
           </p>
           <Link to="/accedi?mode=signup" className={btnPrimary}>
             Crea un account
@@ -305,39 +319,30 @@ export default function HomePage() {
         </div>
       )}
       {view === 'feed' && user && crewCount === 0 && (
-        <div className={`${card} space-y-2 p-4`}>
+        <div className={`${card} max-w-2xl space-y-2 p-4`}>
           <p className="font-display text-[19px] leading-tight font-semibold">Non sei ancora in una crew</p>
-          <p className="text-sm text-ink-2">Creane una e manda il link agli amici, oppure apri il link d'invito che ti hanno mandato.</p>
+          <p className="text-sm text-ink-2">Creane una e manda il link agli amici, o apri quello che hai ricevuto.</p>
           <Link to="/crew" className={btnPrimary}>
             Vai alle crew
           </Link>
         </div>
       )}
 
-      {view === 'mine' && empty && <DemoCard busy={demoBusy} onDemo={async () => {
-        setDemoBusy(true)
-        try {
-          const [mine] = await importDemo()
-          if (mine) navigate(`/s/${mine.id}`)
-        } finally {
-          setDemoBusy(false)
-        }
-      }} />}
-
       {user && listError && <p className="rounded-lg bg-surface-2 px-4 py-3 text-sm text-critical">{listError}</p>}
       {user && rows == null && !listError && <Skeleton label={view === 'mine' ? 'Carico le tue uscite' : 'Carico il feed della crew'} />}
       {view === 'feed' && user && rows != null && days.length === 0 && !!crewCount && <p className="text-sm text-ink-2">Ancora nessuna uscita nella crew.</p>}
 
       {listed.map((g) => (
-        <section key={g.key} className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-2.5">
+        <section key={g.key} className={`grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-2.5 ${view === 'feed' ? 'pb-3' : ''}`}>
           <DayMark at={g.items[0].at} />
           <div className="min-w-0 space-y-3">
             {view === 'feed' && new Set(g.items.flatMap((e) => e.row?.user_id ?? [])).size > 1 && (
-              <Link to={`/giornata/${g.key}`} className={`${btnGhost} -ml-3`}>
-                La giornata
+              <Link to={`/giornata/${g.key}`} className={`${btnSecondary} w-full lg:w-auto`}>
+                <IconPlay width={18} height={18} />
+                Rivedi la giornata
               </Link>
             )}
-            <ul className={view === 'feed' ? 'space-y-3 divide-y divide-[var(--border)] [&>li+li]:pt-3' : 'space-y-3'}>
+            <ul className={view === 'feed' ? 'grid gap-x-5 gap-y-7 lg:grid-cols-2 lg:items-start' : 'space-y-3'}>
               {g.items.map((e) =>
                 e.rec ? (
                   <LocalCard
@@ -367,7 +372,7 @@ export default function HomePage() {
           </div>
         </section>
       ))}
-      {listed.length > 0 && <p className="px-1 text-xs text-muted">{LIST_CREDIT}.</p>}
+      {(welcome || listed.length > 0) && <p className="px-1 text-xs text-muted">{welcome ? PICTURE_CREDIT : LIST_CREDIT}.</p>}
       {user && more && rows && (
         <button
           type="button"
@@ -391,25 +396,35 @@ export default function HomePage() {
   )
 }
 
-function DemoCard({ busy, onDemo }: { busy: boolean; onDemo: () => void }) {
+/** Before the first session: the example's track drawing itself on its lake, and how to bring your own. */
+function Welcome({ onFiles, note, busy, onDemo }: { onFiles: (files: File[]) => void; note?: string; busy: boolean; onDemo: () => void }) {
+  const track = useMemo(demoPreview, [])
   return (
-    <div className={`${card} space-y-3 p-5`}>
-      <p className="font-display text-[19px] leading-tight font-semibold">Vuoi vedere come funziona?</p>
-      <p className="text-sm text-ink-2">
-        Carica due uscite di esempio sul Lago di Garda, la tua e quella di un amico nello stesso pomeriggio: potrai provare mappa, andature,
-        manovre e confronto prima di caricare i tuoi file. Gli esempi restano su questo dispositivo.
-      </p>
-      <button type="button" className={btnSecondary} disabled={busy} onClick={onDemo}>
-        {busy ? 'Preparo gli esempi…' : 'Prova con le uscite di esempio'}
-      </button>
-      <p className="text-sm text-ink-2">
-        Come esportare i file dal Vakaros e dall'Apple Watch? Trovi la guida in{' '}
-        <Link to="/impostazioni" className="font-medium text-accent">
-          Impostazioni
-        </Link>
-        .
-      </p>
-    </div>
+    <FileDrop
+      onFiles={onFiles}
+      more={
+        <>
+          <button type="button" className={`${btnSecondary} max-md:w-full md:ml-auto`} disabled={busy} onClick={onDemo}>
+            {busy ? 'Preparo l’esempio…' : 'Apri l’esempio sul Garda'}
+          </button>
+          <Link to="/impostazioni?guida=file" className={`${btnGhost} max-md:w-full`}>
+            Come esporto i miei file?
+          </Link>
+          {note && <p className="w-full text-xs text-ink-2 max-md:text-center">{note}</p>}
+        </>
+      }
+    >
+      <div className="water-hero water-hero-first">
+        <CoastThumb points={track} draw runner weight={2.2} className="water-hero-track size-full" />
+        <span aria-hidden className="water-hero-shade absolute inset-0" />
+        <div className="absolute inset-x-4 bottom-3 text-white md:inset-x-5 md:bottom-4">
+          <p className="font-display text-[36px] leading-none font-bold text-balance md:text-[44px]">Carica la tua prima uscita</p>
+          <p className="mt-2 text-[15px] leading-tight text-balance text-white/80">
+            GPX da Apple Watch, iPhone o Strava, VKX o CSV da Vakaros<span className="max-md:hidden">, anche trascinati qui</span>
+          </p>
+        </div>
+      </div>
+    </FileDrop>
   )
 }
 

@@ -8,7 +8,7 @@ import { createCrew, crewNameByCode, inviteLink, joinCrew, leaveCrew, myCrews, t
 
 export default function CrewPage() {
   return (
-    <RequireAuth why="Per creare la tua crew o entrare in quella dei tuoi amici con un invito.">
+    <RequireAuth why="Crea la tua crew o entra in quella degli amici">
       <Crews />
     </RequireAuth>
   )
@@ -22,6 +22,8 @@ function Crews() {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
+  // Already in a crew, making another or joining one is behind a button.
+  const [open, setOpen] = useState<'join' | 'create' | null>(null)
   const confirm = useConfirm()
 
   const load = useCallback(() => {
@@ -36,6 +38,7 @@ function Crews() {
     setError(null)
     try {
       await fn()
+      setOpen(null)
       load()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -46,17 +49,14 @@ function Crews() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="page-title">Crew</h1>
-        <p className="text-sm text-ink-2">Nella crew vedete le uscite gli uni degli altri. Si entra solo con il link d'invito.</p>
-      </div>
+      <h1 className="page-title">Crew</h1>
       {error && <p className="rounded-lg bg-surface-2 px-4 py-3 text-sm text-critical">{error}</p>}
       {crews == null && !error && <p className="text-ink-2">Caricamento…</p>}
 
       {crews?.map((c) => {
         const link = inviteLink(c.invite_code)
         return (
-          <section key={c.id} className={`${card} space-y-3 p-4`}>
+          <section key={c.id} className={`${card} max-w-2xl space-y-3 p-4`}>
             <div className="flex items-start gap-2">
               <h2 className="min-w-0 flex-1 font-display text-[24px] leading-tight font-bold">{c.name}</h2>
               <button
@@ -70,31 +70,31 @@ function Crews() {
                 Esci
               </button>
             </div>
-            <ul className="space-y-1.5">
+            <ul className="flex flex-wrap gap-x-3 gap-y-4">
               {c.members.map((m) => (
                 <li key={m.user_id}>
-                  <Link to={`/rider/${m.user_id}`} className="flex items-center gap-2.5">
-                    <Avatar name={m.profile?.display_name ?? '?'} size={30} />
-                    <span className="font-medium">{m.profile?.display_name ?? 'Rider'}</span>
-                    {m.role === 'owner' && <span className="text-xs text-ink-2">ha creato la crew</span>}
-                    {m.user_id === user?.id && <span className="text-xs text-ink-2">(tu)</span>}
+                  <Link to={`/rider/${m.user_id}`} className="press flex w-[4.5rem] flex-col items-center gap-1.5 rounded-xl">
+                    <Avatar name={m.profile?.display_name ?? '?'} size={60} />
+                    <span className="w-full truncate text-center font-display text-[16px] leading-tight font-semibold">
+                      {m.user_id === user?.id ? 'Tu' : (m.profile?.display_name ?? 'Rider')}
+                    </span>
                   </Link>
                 </li>
               ))}
             </ul>
-            <div className="rounded-lg bg-surface-2 p-3 text-sm">
-              <p className="font-medium">Invita gli amici</p>
-              <p className="text-ink-2">
-                Manda loro questo link: aprendolo creano l'account ed entrano nella crew. Codice <b className="tabular">{c.invite_code}</b>.
+            <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line pt-3">
+              <p>
+                <span className="block font-display text-[15px] leading-tight font-semibold text-ink-2">Codice d’invito</span>
+                <span className="font-display text-[26px] leading-tight font-bold tracking-wide tabular select-all">{c.invite_code}</span>
               </p>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2">
                 {typeof navigator.share === 'function' && (
                   <button
                     type="button"
                     className={btnPrimary}
                     onClick={() => navigator.share({ title: 'FoilLog', text: `Entra nella crew «${c.name}» su FoilLog`, url: link }).catch(() => {})}
                   >
-                    Condividi l'invito
+                    Invita
                   </button>
                 )}
                 <button
@@ -107,7 +107,7 @@ function Crews() {
                       .catch(() => setError('Non riesco a copiare: tieni premuto sul codice per copiarlo.'))
                   }
                 >
-                  {copied === c.id ? 'Link copiato ✓' : 'Copia il link'}
+                  {copied === c.id ? 'Link copiato' : 'Copia il link'}
                 </button>
               </div>
             </div>
@@ -115,60 +115,77 @@ function Crews() {
         )
       })}
 
-      <form
-        className={`${card} space-y-2 p-4`}
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (name.trim()) void run(async () => {
-            await createCrew(name)
-            setName('')
-          })
-        }}
-      >
-        <p className="font-display text-[19px] leading-tight font-semibold">{crews?.length ? 'Crea un’altra crew' : 'Crea la tua crew'}</p>
-        <div className="flex gap-2">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={60}
-            name="crewName"
-            autoComplete="off"
-            placeholder="Es. Barcola Wing…"
-            className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-base"
-          />
-          <button type="submit" className={btnPrimary} disabled={busy || !name.trim()}>
-            Crea
+      {!!crews?.length && open == null && (
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <button type="button" className={btnSecondary} onClick={() => setOpen('join')}>
+            Ho un codice
+          </button>
+          <button type="button" className={btnSecondary} onClick={() => setOpen('create')}>
+            Nuova crew
           </button>
         </div>
-      </form>
+      )}
 
-      <form
-        className={`${card} space-y-2 p-4`}
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (code.trim()) void run(async () => {
-            await joinCrew(code)
-            setCode('')
-          })
-        }}
-      >
-        <p className="font-display text-[19px] leading-tight font-semibold">Hai un codice d'invito?</p>
-        <div className="flex gap-2">
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            maxLength={12}
-            name="inviteCode"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Es. 4F2A9C1B…"
-            className="tabular min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-base"
-          />
-          <button type="submit" className={btnSecondary} disabled={busy || !code.trim()}>
-            Entra
-          </button>
-        </div>
-      </form>
+      {(crews?.length === 0 || open === 'create') && (
+        <form
+          className={`${card} max-w-2xl space-y-2 p-4`}
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!name.trim()) return
+            void run(async () => {
+              await createCrew(name)
+              setName('')
+            })
+          }}
+        >
+          <p className="font-display text-[19px] leading-tight font-semibold">{crews?.length ? 'Crea un’altra crew' : 'Crea la tua crew'}</p>
+          <div className="flex gap-2">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={60}
+              name="crewName"
+              autoComplete="off"
+              placeholder="Es. Barcola Wing…"
+              className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-base"
+            />
+            <button type="submit" className={btnPrimary} disabled={busy || !name.trim()}>
+              Crea
+            </button>
+          </div>
+        </form>
+      )}
+
+      {(crews?.length === 0 || open === 'join') && (
+        <form
+          className={`${card} max-w-2xl space-y-2 p-4`}
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!code.trim()) return
+            void run(async () => {
+              await joinCrew(code)
+              setCode('')
+            })
+          }}
+        >
+          <p className="font-display text-[19px] leading-tight font-semibold">Hai un codice d'invito?</p>
+          <div className="flex gap-2">
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              maxLength={12}
+              name="inviteCode"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Es. 4F2A9C1B…"
+              className="tabular min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-base"
+            />
+            <button type="submit" className={btnSecondary} disabled={busy || !code.trim()}>
+              Entra
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   )
 }

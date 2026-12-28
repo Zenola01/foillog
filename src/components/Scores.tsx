@@ -1,12 +1,12 @@
 import { sessionScores, type ScoreAverages, type SessionScores } from '../lib/analysis/scores'
 import { useCountUp, useSeen } from '../lib/motion'
 import { usePlace } from '../lib/places'
-import { windText } from '../lib/polars'
 import type { Settings } from '../lib/settings'
 import type { SessionPerf, SessionSummary } from '../lib/types'
+import type { SpeedUnit } from '../lib/units'
 import { CoastThumb } from './CoastThumb'
-import { IconChevron } from './icons'
-import { instrumentLabel, LedBar } from './ui'
+import { LedBar } from './ui'
+import { WindMark } from './Wind'
 
 const TICKS = 50
 /** One mark of the dial, in a 100×100 box: the k-th along a sweep from half past seven to half past four. */
@@ -94,7 +94,10 @@ function AverageKey({ sessions, className = '' }: { sessions: number; className?
   )
 }
 
-/** A session's scores with its track on the coast: the head of the list. */
+/**
+ * The head of your own list: the water of your last session, large, with its track drawing itself, and
+ * its scores under it. On a phone the picture fills the top of the screen, behind the name of the page.
+ */
 export function ScoreHero({
   scores,
   average,
@@ -102,36 +105,44 @@ export function ScoreHero({
   about,
   track,
   windDir,
+  windSpeed,
+  unit,
 }: {
   scores: SessionScores
   /** Over the rider's sessions, shown as green notches. */
   average?: ScoreAverages | null
   /** As in the list: the name the rider gave the session, else the spot, else the day. */
   heading: string
-  /** Under it: the spot, the day and the wind. */
+  /** Under it: the spot and the day. */
   about: string
   track: [number, number][]
   windDir: number | null | undefined
+  windSpeed: number | null | undefined
+  unit: SpeedUnit
 }) {
   const [ref, seen] = useSeen<HTMLDivElement>()
   const over = notchedOver(scores, average)
   return (
-    <div ref={ref} className="rounded-3xl bg-surface p-4">
-      {/* Headed like a session in the list, and with the arrow of one that opens. */}
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className={instrumentLabel}>La tua ultima uscita</p>
-          <p className="truncate font-display text-[22px] leading-tight font-semibold">{heading}</p>
-          {about && <p className="mt-0.5 truncate text-sm leading-tight text-ink-2">{about}</p>}
+    <div ref={ref} className="md:overflow-hidden md:rounded-3xl md:bg-surface">
+      <div className="water-hero">
+        <CoastThumb points={track} draw={seen} runner weight={2.2} className="water-hero-track size-full" />
+        <span aria-hidden className="water-hero-shade absolute inset-0" />
+        <div className="absolute inset-x-4 bottom-3 flex items-end gap-3 text-white">
+          <div className="min-w-0 flex-1">
+            <p className="sr-only">La tua ultima uscita</p>
+            <p className="line-clamp-2 font-display text-[32px] leading-[1.02] font-bold text-balance">{heading}</p>
+            {about && <p className="mt-1 truncate text-[15px] leading-tight text-white/80">{about}</p>}
+          </div>
+          <WindMark dir={windDir} speed={windSpeed} unit={unit} className="shrink-0 font-display text-[22px] leading-tight font-semibold" />
         </div>
-        <IconChevron aria-hidden width={20} height={20} className="mt-6 shrink-0 text-ink-2" />
       </div>
-      <div className="mt-2 flex items-center gap-2">
-        <ScoreDial value={scores.overall} mark={average?.overall} size={152} run={seen} />
-        <CoastThumb points={track} windDir={windDir} draw={seen} runner weight={1.6} className="h-[152px] min-w-0 flex-1 rounded-2xl" />
+      <div className="flex items-center gap-4 pt-3 md:p-4">
+        <ScoreDial value={scores.overall} mark={average?.overall} size={136} run={seen} />
+        <div className="min-w-0 flex-1">
+          <ScoreParts scores={scores} average={average} className="space-y-2" />
+          {over != null && <AverageKey sessions={over} className="mt-2.5" />}
+        </div>
       </div>
-      <ScoreParts scores={scores} average={average} className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5" />
-      {over != null && <AverageKey sessions={over} className="mt-2.5" />}
     </div>
   )
 }
@@ -172,48 +183,38 @@ function Climbing({ to, run }: { to: number; run: boolean }) {
   return <>{useCountUp(to, run)}</>
 }
 
-/** A session in a list: its track on the coast where it was sailed, where and when, the wind, and its overall score. Goes inside a link. */
-export function SessionLine({
-  s,
-  windSpeed,
-  spot,
-  line,
-  settings,
-}: {
+/** What a list says of a session: from its spot or place, what heads it and what goes under it. */
+type LineText = (spot: string | null) => { heading: string; about?: (string | false | null | undefined)[] }
+
+interface LineProps {
   s: { preview: [number, number][]; summary: SessionSummary }
   windSpeed: number | null | undefined
   /** The crew's spot. Without one, the place the session started from, once the map has named it. */
   spot: string | null | undefined
   /**
    * The text, from the spot or the place: the first line in large print (the name the rider gave the
-   * session, or else the spot or the time) and the line under the wind (the spot, the time, whose it is…).
+   * session, or else the spot or the time) and what goes under it (the spot, the time, whose it is…).
    */
-  line: (spot: string | null) => { heading: string; about?: (string | false | null | undefined)[] }
+  line: LineText
   settings: Settings
-}) {
+}
+
+/** A session in a list: its track on the coast where it was sailed, where and when, the wind, and its overall score. Goes inside a link. */
+export function SessionLine({ s, windSpeed, spot, line, settings }: LineProps) {
   const [ref, seen] = useSeen<HTMLSpanElement>()
   // Asked only once the card is on the screen.
   const place = usePlace(spot ? null : s.preview[0], seen)
   const { heading, about = [] } = line(spot || place)
-  const sum = s.summary
-  const score = sessionScores(sum.perf, windSpeed)?.overall
-  const rest = about.filter(Boolean).join(' · ')
+  const score = sessionScores(s.summary.perf, windSpeed)?.overall
+  const rest = about.filter(Boolean).join(', ')
   return (
     <>
       <span ref={ref} className="block h-[84px] w-[92px] shrink-0 overflow-hidden rounded-2xl">
-        <CoastThumb points={s.preview} windDir={sum.windDir} draw={seen} weight={1.4} className="size-full" />
+        <CoastThumb points={s.preview} draw={seen} weight={1.4} className="size-full" />
       </span>
       <span className="block min-w-0 flex-1">
         <span className="block truncate font-display text-[20px] leading-tight font-semibold">{heading}</span>
-        <span className="mt-0.5 block truncate text-sm leading-tight text-ink-2">
-          {windSpeed != null ? (
-            <>
-              vento <span className="font-semibold text-ink tabular">{windText(windSpeed, settings.speedUnit)}</span>
-            </>
-          ) : (
-            'vento non inserito'
-          )}
-        </span>
+        <WindMark dir={s.summary.windDir} speed={windSpeed} unit={settings.speedUnit} className="mt-0.5 font-display text-[16px] leading-tight font-semibold" />
         {rest && <span className="mt-0.5 block truncate text-sm leading-tight text-ink-2">{rest}</span>}
       </span>
       {score != null && (
@@ -223,5 +224,35 @@ export function SessionLine({
         </span>
       )}
     </>
+  )
+}
+
+/** A session in the feed: the same, over a wide picture of its water. Goes inside a link. */
+export function SessionPicture({ s, windSpeed, spot, line, settings }: LineProps) {
+  const [ref, seen] = useSeen<HTMLSpanElement>()
+  const place = usePlace(spot ? null : s.preview[0], seen)
+  const { heading, about = [] } = line(spot || place)
+  const score = sessionScores(s.summary.perf, windSpeed)?.overall
+  const rest = about.filter(Boolean).join(', ')
+  return (
+    <span ref={ref} className="relative block h-[186px] overflow-hidden rounded-2xl md:h-60">
+      <CoastThumb points={s.preview} draw={seen} weight={1.8} className="size-full px-6 pt-4 pb-[72px]" />
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-32 bg-linear-to-t from-black/85 via-black/50 to-transparent" />
+      <span className="absolute inset-x-3.5 bottom-2.5 flex items-end gap-3 text-white">
+        <span className="block min-w-0 flex-1">
+          <span className="block truncate font-display text-[23px] leading-tight font-bold">{heading}</span>
+          <span className="flex items-baseline gap-2.5 text-white/85">
+            <WindMark dir={s.summary.windDir} speed={windSpeed} unit={settings.speedUnit} className="font-display text-[17px] leading-tight font-semibold text-white" />
+            {rest && <span className="block min-w-0 truncate text-sm leading-tight">{rest}</span>}
+          </span>
+        </span>
+        {score != null && (
+          <span className="big-number shrink-0 text-[52px] leading-[0.86]">
+            <span className="sr-only">Punteggio </span>
+            <Climbing to={score} run={seen} />
+          </span>
+        )}
+      </span>
+    </span>
   )
 }

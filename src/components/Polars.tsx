@@ -5,17 +5,13 @@ import { bestCourses, courseAdvice, type CourseAdvice } from '../lib/analysis/sc
 import type { PastSession } from '../lib/history'
 import {
   bandName,
-  bandOfSpeed,
   bandRange,
   bandText,
   bestPolar,
   bestVmg,
   isPolarBand,
   MIN_SECTOR_SECONDS,
-  parseWind,
   WIND_BANDS,
-  windText,
-  windValue,
   type BestBin,
   type PolarBand,
 } from '../lib/polars'
@@ -23,7 +19,7 @@ import type { ThemeColors } from '../lib/theme'
 import type { CoursePerf, SessionPerf, WindBand } from '../lib/types'
 import { fmtNum, fmtShortDate, fmtSpeed, MS_TO_KN, SPEED_SHORT, toUnit, type SpeedUnit } from '../lib/units'
 import { PolarChart, type PolarLine } from './PolarChart'
-import { btnGhost, btnPrimary, btnSecondary, card, Segmented, StatTile, zones } from './ui'
+import { btnSecondary, card, CardTitle, Segmented, StatTile, zones } from './ui'
 
 const COURSE: Record<Course, string> = { up: 'Bolina', reach: 'Traverso', down: 'Poppa' }
 const calmBelow = (unit: SpeedUnit) => `${fmtNum(toUnit(WIND_BANDS[0].fromKn / MS_TO_KN, unit), unit === 'ms' ? 1 : 0)} ${SPEED_SHORT[unit]}`
@@ -78,140 +74,13 @@ export function useVsBest(band: WindBand | null, others: PastSession[] | null): 
   }, [band, others])
 }
 
-/** «(fascia 12–18 kn)», «(sotto 7 kn)» */
-export const bandNote = (band: WindBand, unit: SpeedUnit) => `(${band === 'calm' ? '' : 'fascia '}${bandRange(band, unit)} ${SPEED_SHORT[unit]})`
+/** What the dashed line of a session's polar is, behind the «?» of the card; nothing when there is none. */
+export const dashedNote = (vs: VsBest | null, who: Whose, unit: SpeedUnit) =>
+  vs?.best.length
+    ? ` Linea tratteggiata: ${who.the}, ${vs.count === 1 ? 'dall’altra uscita' : `angolo per angolo la più veloce delle altre ${vs.count} uscite`} con ${bandText(vs.band, unit)}.`
+    : ''
 
-/**
- * The mean wind on the water, typed in by the rider: it picks the best polar a session is
- * compared with. The weather model is shown beside it, never used in its place.
- */
-export function WindSpeedField({
-  speed,
-  unit,
-  editing,
-  onEdit,
-  onClose,
-  onSave,
-}: {
-  speed: number | null | undefined
-  unit: SpeedUnit
-  editing: boolean
-  /** Absent on a crewmate's session. */
-  onEdit?: () => void
-  onClose: () => void
-  onSave: (ms: number | null) => Promise<void>
-}) {
-  const band = bandOfSpeed(speed)
-  if (editing) {
-    return (
-      <WindSpeedForm
-        initial={speed ?? null}
-        unit={unit}
-        onCancel={onClose}
-        onSave={async (ms) => {
-          await onSave(ms)
-          onClose()
-        }}
-      />
-    )
-  }
-  return (
-    <div className="flex items-center gap-3">
-      <p className="min-w-0 flex-1 text-sm">
-        <span className="text-ink-2">Vento in acqua: </span>
-        {speed != null && band ? (
-          <>
-            <b>{windText(speed, unit)}</b> <span className="text-ink-2">{bandNote(band, unit)}</span>
-          </>
-        ) : (
-          <span className="text-ink-2">non inserito</span>
-        )}
-      </p>
-      {onEdit && (
-        <button type="button" className={btnGhost} onClick={onEdit}>
-          {speed != null ? 'Cambia' : 'Inserisci'}
-        </button>
-      )}
-    </div>
-  )
-}
-
-function WindSpeedForm({
-  initial,
-  unit,
-  onCancel,
-  onSave,
-}: {
-  initial: number | null
-  unit: SpeedUnit
-  onCancel: () => void
-  onSave: (ms: number | null) => Promise<void>
-}) {
-  const u = SPEED_SHORT[unit]
-  const [text, setText] = useState(initial != null ? windValue(initial, unit) : '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const ms = parseWind(text, unit)
-  const save = async (v: number | null) => {
-    setBusy(true)
-    setError(null)
-    try {
-      await onSave(v)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <form
-      className="space-y-2 rounded-lg bg-surface-2 p-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (ms != null) void save(ms)
-      }}
-    >
-      <label className="block text-sm">
-        <span className="font-semibold">Vento medio in acqua</span>
-        <span className="block text-xs text-ink-2">
-          Decide con quali uscite si confronta la polare:{' '}
-          {WIND_BANDS.map((b) => `${b.short.toLowerCase()} ${bandRange(b.id, unit)}`).join(', ')} {u}. Sotto {calmBelow(unit)} resta fuori.
-        </span>
-        <span className="mt-2 flex items-center gap-2">
-          <input
-            autoFocus
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            name="windSpeed"
-            autoComplete="off"
-            inputMode="decimal"
-            placeholder="es. 15…"
-            aria-label={`Vento medio in acqua (${u})`}
-            className="w-24 rounded-lg border border-line bg-surface px-3 py-2 text-base"
-          />
-          <span className="text-ink-2">{u}</span>
-        </span>
-      </label>
-      {text.trim() !== '' && ms == null && <p className="text-xs text-critical">Scrivi un numero, per esempio 15.</p>}
-      {error && <p className="text-sm text-critical">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className={btnPrimary} disabled={ms == null || busy}>
-          Salva
-        </button>
-        <button type="button" className={btnSecondary} disabled={busy} onClick={onCancel}>
-          Annulla
-        </button>
-        {initial != null && (
-          <button type="button" className={btnGhost} disabled={busy} onClick={() => void save(null)}>
-            Togli
-          </button>
-        )}
-      </div>
-    </form>
-  )
-}
-
-/** Under the session's polar: what the dashed line is, and the advice on the angle or the speed. */
+/** Under the session's polar: the advice on the angle or the speed, or why there is none. */
 export function VsBestSummary({
   vs,
   band,
@@ -235,7 +104,7 @@ export function VsBestSummary({
     if (!onEditWind) return note('Manca il vento medio in acqua: senza, questa polare non si confronta.')
     return (
       <div className="space-y-2 border-t border-line pt-3">
-        <p className="text-sm text-ink-2">Inserisci il vento medio che c’era in acqua: serve per confrontare questa polare con {who.the}.</p>
+        <p className="text-sm text-ink-2">Con il vento medio in acqua la confronti con {who.the}.</p>
         <button type="button" className={btnSecondary} onClick={onEditWind}>
           Inserisci il vento
         </button>
@@ -245,17 +114,11 @@ export function VsBestSummary({
   if (!vs) return note('Carico le altre uscite…')
   if (!vs.best.length) return note(`Nessun’altra uscita con ${bandText(band, unit)}: questa farà da riferimento per le prossime.`)
   return (
-    <div className="space-y-2 border-t border-line pt-3">
-      <Advice
-        courses={(['up', 'down'] as const).map((c) => courseAdvice(c, perf?.[c], vs.courses[c])).filter((x): x is CourseAdvice => x != null)}
-        who={who}
-        unit={unit}
-      />
-      <p className="text-xs text-ink-2">
-        Linea tratteggiata: {who.the},{' '}
-        {vs.count === 1 ? 'l’altra uscita' : `angolo per angolo la più veloce delle altre ${vs.count} uscite`} con {bandName(band).toLowerCase()}.
-      </p>
-    </div>
+    <Advice
+      courses={(['up', 'down'] as const).map((c) => courseAdvice(c, perf?.[c], vs.courses[c])).filter((x): x is CourseAdvice => x != null)}
+      who={who}
+      unit={unit}
+    />
   )
 }
 
@@ -266,7 +129,7 @@ export function VsBestSummary({
 function Advice({ courses, who, unit }: { courses: CourseAdvice[]; who: Whose; unit: SpeedUnit }) {
   if (!courses.length) return null
   return (
-    <ul className="space-y-1 text-sm">
+    <ul className="space-y-1 border-t border-line pt-3 text-sm">
       {courses.map(({ course, lack, mine, best, steer }) => (
         <li key={course}>
           <b>
@@ -320,31 +183,23 @@ export function BestPolarsCard({
     () => [{ name: 'Polare migliore', color: colors.series[0], bins: best.map((b) => ({ ...b, note: fmtShortDate(b.from.start) })) }],
     [best, colors],
   )
-  // The sessions the best sectors come from, the one holding most first.
-  const holders = useMemo(() => {
-    const m = new Map<string, { id: string; start: number; n: number }>()
-    for (const b of best) m.set(b.from.id, { ...b.from, n: (m.get(b.from.id)?.n ?? 0) + 1 })
-    return [...m.values()].sort((a, b) => b.n - a.n)
-  }, [best])
   const calm = sessions.filter((s) => s.band === 'calm').length
   const date = (h: { id: string; start: number }) => (
-    <Link key={h.id} to={`/c/${h.id}`} className="font-medium text-accent">
+    <Link key={h.id} to={`/c/${h.id}`} className="underline decoration-[var(--axis)] underline-offset-2">
       {fmtShortDate(h.start)}
     </Link>
   )
 
   return (
-    <div className={`${card} space-y-3 p-3`}>
-      <div>
-        <p className="card-title">Polari migliori</p>
-        <p className="text-xs text-ink-2">
-          Per ogni angolo dal vento, la velocità migliore in foil (90° percentile, {u}) tra le uscite con lo stesso vento. Tocca il grafico per i
-          numeri.
-        </p>
-      </div>
+    <div className={`${card} space-y-3 p-3.5`}>
+      <CardTitle
+        help={`Per ogni angolo dal vento, la velocità in foil (${u}) superata solo nel 10% del tempo: la migliore tra le uscite con lo stesso vento. Tocca il grafico per i numeri.${calm > 0 ? ` Sotto i ${calmBelow(unit)} le uscite restano fuori.` : ''}`}
+      >
+        Polari migliori
+      </CardTitle>
       <Segmented label="Intensità del vento" value={band} onChange={setPicked} options={WIND_BANDS.map((b) => ({ value: b.id, label: b.short }))} />
-      <p className="text-sm">
-        {bandName(band)}, {bandRange(band, unit)} {u}: {counts[band] === 0 ? 'nessuna uscita' : counts[band] === 1 ? '1 uscita' : `${counts[band]} uscite`}
+      <p className="text-sm text-ink-2">
+        {bandRange(band, unit)} {u}, {counts[band] === 0 ? 'nessuna uscita' : counts[band] === 1 ? '1 uscita' : `${counts[band]} uscite`}
       </p>
       {best.length ? (
         <>
@@ -353,25 +208,14 @@ export function BestPolarsCard({
             <StatTile label="VMG max su 10 s, bolina" value={fmtSpeed(vmg.up?.v, unit)} unit={u} sub={vmg.up && date(vmg.up)} />
             <StatTile label="VMG max su 10 s, poppa" value={fmtSpeed(vmg.down?.v, unit)} unit={u} sub={vmg.down && date(vmg.down)} />
           </div>
-          <p className="text-xs text-ink-2">
-            {holders.length === 1 ? 'Tutti gli angoli vengono da un’uscita: ' : 'Gli angoli migliori vengono da: '}
-            {holders.slice(0, 4).map((h, k) => (
-              <span key={h.id}>
-                {k > 0 && ', '}
-                {date(h)} ({h.n})
-              </span>
-            ))}
-            {holders.length > 4 && ` e altre ${holders.length - 4} uscite`}.
-          </p>
         </>
       ) : (
         counts[band] > 0 && (
           <p className="text-sm text-ink-2">
-            Ancora nessuna polare con {bandName(band).toLowerCase()}: servono tratti in foil di almeno {MIN_SECTOR_SECONDS} secondi allo stesso angolo dal vento.
+            Ancora nessuna polare: servono tratti in foil di almeno {MIN_SECTOR_SECONDS} secondi allo stesso angolo.
           </p>
         )
       )}
-      {calm > 0 && <p className="text-xs text-ink-2">{calm === 1 ? 'Un’uscita sotto' : `${calm} uscite sotto`} i {calmBelow(unit)} restano fuori.</p>}
       {footer}
     </div>
   )
