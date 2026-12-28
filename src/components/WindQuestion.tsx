@@ -1,12 +1,20 @@
-import { useEffect, useState } from 'react'
-import { useLibrary, type WindQuestion as Question } from '../lib/library'
+import { useEffect, useMemo, useState } from 'react'
+import { useAuth } from '../lib/auth'
+import { lastGear, sortGear, toSessionGear } from '../lib/gear'
+import { useGear } from '../lib/gearList'
+import { useHistory } from '../lib/history'
+import { useLibrary, type WindAnswer, type WindQuestion as Question } from '../lib/library'
 import { parseWind } from '../lib/polars'
 import { useSettings } from '../lib/settings'
 import { fmtShortDate, fmtTime, SPEED_SHORT, type SpeedUnit } from '../lib/units'
 import { CoastThumb } from './CoastThumb'
+import { GearChips } from './SessionGear'
 import { btnPrimary, btnSecondary, card } from './ui'
 
-/** While a file is imported: the wind on the water, asked before the session is kept, so that none is left without. */
+/**
+ * While a file is imported: the wind on the water and the gear, asked before the session is kept, so
+ * that none is left without.
+ */
 export function WindQuestionDialog() {
   const { windQuestion, answerWind } = useLibrary()
   const { settings } = useSettings()
@@ -14,10 +22,31 @@ export function WindQuestionDialog() {
   return <WindForm key={windQuestion.key} q={windQuestion} unit={settings.speedUnit} onAnswer={answerWind} />
 }
 
-function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswer: (ms: number | null) => void }) {
+function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswer: (answer: WindAnswer | null) => void }) {
   const [text, setText] = useState('')
   const ms = parseWind(text, unit)
   const u = SPEED_SHORT[unit]
+  const { items, error: gearError } = useGear()
+  const { sessions } = useLibrary()
+  const { user } = useAuth()
+  const history = useHistory(user?.id)
+  const choices = useMemo(() => sortGear((items ?? []).filter((g) => !g.retired).map(toSessionGear)), [items])
+  // Until the rider picks, the gear of the session before this one.
+  const last = useMemo(
+    () =>
+      lastGear(
+        [
+          ...(sessions ?? []).map((s) => ({ start: s.summary.start, gear: s.gear })),
+          ...(history ?? []).map((h) => ({ start: Date.parse(h.started_at), gear: h.gear })),
+        ],
+        q.start,
+        items ?? [],
+      ),
+    [sessions, history, q.start, items],
+  )
+  const [picked, setPicked] = useState<string[] | null>(null)
+  const chosen = picked ?? last.map((g) => g.id)
+  const toggle = (id: string) => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onAnswer(null)
@@ -31,10 +60,10 @@ function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswe
         role="dialog"
         aria-modal="true"
         aria-labelledby="wind-question"
-        className={`${card} safe-bottom w-full max-w-sm space-y-4 p-5 shadow-xl`}
+        className={`${card} safe-bottom max-h-full w-full max-w-sm space-y-4 overflow-y-auto overscroll-contain p-5 shadow-xl`}
         onSubmit={(e) => {
           e.preventDefault()
-          if (ms != null) onAnswer(ms)
+          if (ms != null) onAnswer({ windSpeed: ms, gear: choices.filter((g) => chosen.includes(g.id)) })
         }}
       >
         <div className="flex items-center gap-3">
@@ -71,6 +100,16 @@ function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswe
         </label>
         <p className="text-xs text-ink-2">Serve per i punteggi e per confrontarla con le uscite dallo stesso vento.</p>
         {text.trim() !== '' && ms == null && <p className="text-xs text-critical">Scrivi un numero, per esempio 15.</p>}
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Attrezzatura</p>
+          {items == null ? (
+            <p className={`text-xs ${gearError ? 'text-critical' : 'text-ink-2'}`}>{gearError ?? 'Carico la tua attrezzatura…'}</p>
+          ) : choices.length ? (
+            <GearChips choices={choices} picked={chosen} onToggle={toggle} />
+          ) : (
+            <p className="text-xs text-ink-2">La tua lista è vuota: aggiungi ali, tavole e foil nella pagina Attrezzatura, poi scegli qui cosa hai usato.</p>
+          )}
+        </div>
         <div className="flex justify-end gap-2">
           <button type="button" className={btnSecondary} onClick={() => onAnswer(null)}>
             Non importare

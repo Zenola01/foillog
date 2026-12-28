@@ -4,7 +4,7 @@ import { haversine } from './geo'
 import type { SessionData, SessionRecord } from './store'
 import { supabase } from './supabase'
 import { decodeTrackFile, encodeTrackFile } from './trackCodec'
-import type { GearItem, ModelWind, PolarPoint, SessionGear, SessionPerf, SessionSummary } from './types'
+import type { GearItem, ModelWind, Note, PolarPoint, SessionGear, SessionPerf, SessionSummary } from './types'
 
 // Everything that talks to the crew's Supabase project. Row-level security decides what each
 // query returns, so these functions simply ask for "everything" and get what the rider may see.
@@ -214,6 +214,7 @@ export interface HistoryRow {
   windDir: number | null
   vmgUp: number | null
   vmgDown: number | null
+  duration: number
   foilTime: number
   distance: number
   s10: number | null
@@ -226,7 +227,7 @@ export async function historyOf(userId: string): Promise<HistoryRow[]> {
     await supabase
       .from('sessions')
       .select(
-        'id, started_at, wind_speed, gear, polar:summary->polar, windDir:summary->windDir, vmgUp:summary->bestVmgUp, vmgDown:summary->bestVmgDown, foilTime:summary->foilTime, distance:summary->distance, s10:summary->records->s10, perf:summary->perf',
+        'id, started_at, wind_speed, gear, polar:summary->polar, windDir:summary->windDir, vmgUp:summary->bestVmgUp, vmgDown:summary->bestVmgDown, duration:summary->duration, foilTime:summary->foilTime, distance:summary->distance, s10:summary->records->s10, perf:summary->perf',
       )
       .eq('user_id', userId)
       .order('started_at', { ascending: false }),
@@ -299,6 +300,40 @@ export async function loadGear(userId: string): Promise<GearItem[]> {
 
 export async function saveGear(userId: string, gear: GearItem[]): Promise<void> {
   check(await supabase.from('profiles').update({ gear }).eq('id', userId))
+}
+
+// ─── Notes: the rider's own, which no crewmate can read
+
+interface NoteRow {
+  id: string
+  title: string
+  body: string
+  created_at: string
+  updated_at: string
+}
+
+export async function loadNotes(userId: string): Promise<Note[]> {
+  const rows = check(
+    await supabase.from('notes').select('id, title, body, created_at, updated_at').eq('user_id', userId).order('updated_at', { ascending: false }),
+  ) as NoteRow[]
+  return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, createdAt: Date.parse(r.created_at), updatedAt: Date.parse(r.updated_at) }))
+}
+
+export async function saveNote(userId: string, n: Note): Promise<void> {
+  check(
+    await supabase.from('notes').upsert({
+      id: n.id,
+      user_id: userId,
+      title: n.title,
+      body: n.body,
+      created_at: new Date(n.createdAt).toISOString(),
+      updated_at: new Date(n.updatedAt).toISOString(),
+    }),
+  )
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  check(await supabase.from('notes').delete().eq('id', id))
 }
 
 // ─── Kudos and comments

@@ -33,13 +33,13 @@ describe('gear', () => {
     expect(lastGear(past, 50, list)).toEqual([])
   })
 
-  it('adds up sessions, time on the foil and the best speed for each piece', () => {
+  it('adds up sessions, time on the water and on the foil and the best speed for each piece', () => {
     const use = gearUse([
-      { gear: [wing5, board], start: 100, foilTime: 1800, distance: 20_000, s10: 10 },
-      { gear: [wing5], start: 200, foilTime: 600, distance: 5000, s10: 12 },
-      { gear: null, start: 300, foilTime: 900, distance: 9000, s10: 13 },
+      { gear: [wing5], start: 200, duration: 2400, foilTime: 600, distance: 5000, s10: 12 },
+      { gear: [wing5, board], start: 100, duration: 3600, foilTime: 1800, distance: 20_000, s10: 10 },
+      { gear: null, start: 300, duration: 1200, foilTime: 900, distance: 9000, s10: 13 },
     ])
-    expect(use.get('w5')).toEqual({ sessions: 2, foilTime: 2400, distance: 25_000, best10s: 12, last: 200 })
+    expect(use.get('w5')).toEqual({ sessions: 2, duration: 6000, foilTime: 2400, distance: 25_000, best10s: 12, first: 100, last: 200 })
     expect(use.get('b')?.sessions).toBe(1)
     expect(use.has('m')).toBe(false)
   })

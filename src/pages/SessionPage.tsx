@@ -35,7 +35,7 @@ import { bandOfSpeed } from '../lib/polars'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import { getSessionData, type SessionData, type SessionRecord } from '../lib/store'
 import { useTheme, type ThemeColors } from '../lib/theme'
-import type { SessionAnalysis, SideStats, WindEstimate, WindSource } from '../lib/types'
+import type { RecordKey, SessionAnalysis, SideStats, WindEstimate, WindSource } from '../lib/types'
 import {
   compass,
   fmtDate,
@@ -68,8 +68,18 @@ const WIND_SOURCE: Record<WindSource, string> = {
 /** A tack sailed higher than the other by this much (deg) or more, beside the crew's wind, is told. */
 const HABIT_SHOWN = 2
 
+/** The best speeds under the top one (2 s): over a time, then over a distance; the longer ones zoom out more. */
+const RECORD_TILES: { key: RecordKey; label: string; pad?: number }[] = [
+  { key: 's5', label: 'Max su 5 s' },
+  { key: 's10', label: 'Max su 10 s' },
+  { key: 'm100', label: 'Max su 100 m' },
+  { key: 'm200', label: 'Max su 200 m' },
+  { key: 'm500', label: 'Max su 500 m', pad: 3000 },
+  { key: 'nm', label: 'Max su 1 miglio', pad: 3000 },
+]
+
 const deg = (x: number) => `${Math.round(norm360(x)) % 360}°`
-/** «Adri», «Adri e Marco», «Adri, Marco e Gio». */
+/** «Anna», «Anna e Bruno», «Anna, Bruno e Carla». */
 const listNames = (names: string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`)
 
 /**
@@ -629,24 +639,24 @@ export function SessionView({
               unit={u}
               onClick={a.records.s2 ? () => focusRecord(a.records.s2!.i0, a.records.s2!.i1) : undefined}
             />
-            <StatTile
-              label="Max su 10 s"
-              value={sp(sum.records.s10)}
-              unit={u}
-              sub={`5×10 s: ${sp(sum.records.s5x10)} ${u}`}
-              onClick={a.records.s10 ? () => focusRecord(a.records.s10!.i0, a.records.s10!.i1) : undefined}
-            />
-            <StatTile
-              label="Max su 500 m"
-              value={sp(sum.records.m500)}
-              unit={u}
-              sub={`1 miglio: ${sp(sum.records.nm)} ${u}`}
-              onClick={a.records.m500 ? () => focusRecord(a.records.m500!.i0, a.records.m500!.i1, 3000) : undefined}
-            />
+            {/* Two by two on a phone: 5 s and 10 s, 100 m and 200 m, 500 m and the mile. */}
+            {RECORD_TILES.map(({ key, label, pad }) => {
+              const r = a.records[key]
+              return (
+                <StatTile
+                  key={key}
+                  label={label}
+                  value={sp(sum.records[key])}
+                  unit={u}
+                  sub={key === 's10' ? `5×10 s: ${sp(sum.records.s5x10)} ${u}` : undefined}
+                  onClick={r ? () => focusRecord(r.i0, r.i1, pad) : undefined}
+                />
+              )
+            })}
             <StatTile label="Distanza" value={fmtDist(sum.distance, settings.distUnit)} sub={`in foil ${fmtDist(sum.foilDistance, settings.distUnit)}`} />
             <StatTile label="Durata" value={fmtDuration(sum.duration)} sub={`in movimento ${fmtDuration(sum.movingTime)}`} />
             <StatTile label="In foil" share={sum.foilShare} value={fmtPct(sum.foilShare)} sub={`${fmtDuration(sum.foilTime)}, ${sum.takeoffs} decolli`} />
-            <StatTile label="Media in foil" value={sp(sum.avgFoilSpeed)} unit={u} sub={`100 m: ${sp(sum.records.m100)} ${u}`} />
+            <StatTile label="Media in foil" value={sp(sum.avgFoilSpeed)} unit={u} />
             <StatTile
               label="Strambate in foil"
               share={sum.jibes ? sum.jibesFoiled / sum.jibes : undefined}

@@ -7,6 +7,7 @@
 --   · vedi le uscite (e i profili) di chi è in almeno una crew con te, più le tue;
 --   · un'uscita «solo per me» la vedi solo tu;
 --   · modifichi e cancelli solo le cose tue;
+--   · gli appunti li vedi solo tu, nemmeno la crew;
 --   · in una crew si entra solo con il codice d'invito.
 
 -- ─────────────────────────────────────────── Tabelle
@@ -91,6 +92,18 @@ create table if not exists public.comments (
   created_at timestamptz not null default now()
 );
 create index if not exists comments_session_idx on public.comments (session_id, created_at);
+
+-- Added in December 2026: the rider's own notes (manoeuvres, mistakes to work on…), seen by nobody
+-- else, not even the crew.
+create table if not exists public.notes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  title text not null default '' check (char_length(title) <= 120),
+  body text not null default '' check (char_length(body) <= 20000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists notes_user_idx on public.notes (user_id, updated_at desc);
 
 -- Added in October 2026 (gear, and the mean wind on the water in m/s, typed in by the rider for
 -- the polars): re-running the file adds them to databases created before.
@@ -217,6 +230,7 @@ alter table public.spots enable row level security;
 alter table public.sessions enable row level security;
 alter table public.kudos enable row level security;
 alter table public.comments enable row level security;
+alter table public.notes enable row level security;
 
 drop policy if exists "profiles: crewmates" on public.profiles;
 create policy "profiles: crewmates" on public.profiles
@@ -283,13 +297,17 @@ drop policy if exists "comments: delete own" on public.comments;
 create policy "comments: delete own" on public.comments
   for delete to authenticated using (user_id = auth.uid());
 
+drop policy if exists "notes: own" on public.notes;
+create policy "notes: own" on public.notes
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
 -- ─────────────────────────────────────────── Permessi espliciti
 -- Since 2026 Supabase no longer exposes new tables to its API automatically: grant exactly what
 -- the app needs, to signed-in users only. Nothing is granted to anonymous visitors.
 
 grant usage on schema public to authenticated;
 revoke all on public.profiles, public.crews, public.crew_members, public.spots, public.sessions, public.kudos,
-  public.comments from anon;
+  public.comments, public.notes from anon;
 grant select, update on public.profiles to authenticated;
 grant select, update on public.crews to authenticated;
 grant select, delete on public.crew_members to authenticated;
@@ -297,6 +315,7 @@ grant select, insert, update on public.spots to authenticated;
 grant select, insert, update, delete on public.sessions to authenticated;
 grant select, insert, delete on public.kudos to authenticated;
 grant select, insert, delete on public.comments to authenticated;
+grant select, insert, update, delete on public.notes to authenticated;
 
 revoke execute on function public.shares_crew(uuid), public.is_crew_member(uuid), public.can_see_session(uuid),
   public.can_see_track(text), public.create_crew(text), public.join_crew(text), public.crew_name_by_code(text),

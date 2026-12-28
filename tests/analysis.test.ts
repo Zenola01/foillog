@@ -42,10 +42,21 @@ describe('speed records', () => {
   it('a steady 20 kn run gives 20 kn on every record', () => {
     const tr = simTrack({ windFrom: 0, legs: [{ twa: 90, seconds: 300, kn: 20 }], noiseM: 0 })
     const a = analyzeTrack(tr, null, { foilOnKn: 7 })
-    for (const key of ['s2', 's10', 's5x10', 'm100', 'm500', 'nm'] as const) {
+    for (const key of ['s2', 's5', 's10', 's5x10', 'm100', 'm200', 'm500', 'nm'] as const) {
       expect(kn(a.summary.records[key])).toBeCloseTo(20, 0)
     }
     expect(kn(a.summary.records.s10)).toBeGreaterThan(19.8)
+  })
+
+  it('a burst counts more on the short windows than on the long ones', () => {
+    // 60 s at 20 kn, 6 s at 30 kn, then 60 s at 20 kn again.
+    const tr = simTrack({ windFrom: 0, legs: [{ twa: 90, seconds: 60, kn: 20 }, { twa: 90, seconds: 6, kn: 30 }, { twa: 90, seconds: 60, kn: 20 }], noiseM: 0 })
+    const r = analyzeTrack(tr, null, { foilOnKn: 7 }).summary.records
+    expect(kn(r.s5)).toBeCloseTo(30, 0)
+    expect(kn(r.s2)).toBeGreaterThanOrEqual(kn(r.s5) - 0.1)
+    expect(kn(r.s5)).toBeGreaterThan(kn(r.s10) + 1)
+    expect(kn(r.m100)).toBeGreaterThan(kn(r.m200))
+    expect(kn(r.m200)).toBeGreaterThan(kn(r.m500))
   })
 
   it('uses device speed when the file has it', () => {

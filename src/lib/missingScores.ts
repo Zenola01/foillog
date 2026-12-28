@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { lacksPolar } from './analysis/pointsOfSail'
 import { lacksPerf } from './analysis/scores'
+import { lacksRecords } from './analysis/speed'
 import { loadTrack, updateSession, type CloudSession } from './cloud'
 import { crewWindsOf } from './crewWind'
 import { analyzeInWorker } from './engine'
@@ -21,8 +22,9 @@ export function useMissingScores(rows: CloudSession[] | null, local: SessionReco
   const { foilOnKn } = useSettings().settings
   const { updateSession: updateLocal, mirror } = useLibrary()
   useEffect(() => {
-    // Older polars are brought up to date the same way: the best polars come from the summaries.
-    const old = (s: SessionSummary) => lacksPerf(s) || lacksPolar(s)
+    // Older polars and records are brought up to date the same way: the best polars and the records
+    // come from the summaries.
+    const old = (s: SessionSummary) => lacksPerf(s) || lacksPolar(s) || lacksRecords(s)
     const crew = (rows ?? []).filter((r) => old(r.summary) && !tried.has(r.id))
     const device = local.filter((s) => old(s.summary) && !tried.has(s.id))
     if (!crew.length && !device.length) return

@@ -4,7 +4,7 @@ import type { SessionSummary } from '../src/lib/types'
 
 const summary = (s2: number | null, distance = 1000): SessionSummary =>
   ({
-    records: { s2, s10: s2 ? s2 - 1 : null, s5x10: null, m100: null, m500: null, nm: null },
+    records: { s2, s5: null, s10: s2 ? s2 - 1 : null, s5x10: null, m100: null, m200: null, m500: null, nm: null },
     distance,
     foilTime: 600,
     jibes: 4,

@@ -41,10 +41,13 @@ export const currentGear = (gear: SessionGear[], list: GearItem[]): SessionGear[
 
 export interface GearUse {
   sessions: number
+  /** Time on the water (s), session by session from the first fix to the last. */
+  duration: number
   foilTime: number
   distance: number
   /** Best 10 s speed (m/s). */
   best10s: number | null
+  first: number
   last: number
 }
 
@@ -52,6 +55,7 @@ export interface GearUse {
 export interface GearSession {
   gear?: SessionGear[] | null
   start: number
+  duration: number
   foilTime: number
   distance: number
   s10: number | null
@@ -62,12 +66,14 @@ export function gearUse(items: GearSession[]): Map<string, GearUse> {
   const use = new Map<string, GearUse>()
   for (const it of items) {
     for (const g of it.gear ?? []) {
-      const u = use.get(g.id) ?? { sessions: 0, foilTime: 0, distance: 0, best10s: null, last: 0 }
+      const u = use.get(g.id) ?? { sessions: 0, duration: 0, foilTime: 0, distance: 0, best10s: null, first: Infinity, last: 0 }
       use.set(g.id, {
         sessions: u.sessions + 1,
+        duration: u.duration + it.duration,
         foilTime: u.foilTime + it.foilTime,
         distance: u.distance + it.distance,
         best10s: it.s10 != null && (u.best10s == null || it.s10 > u.best10s) ? it.s10 : u.best10s,
+        first: Math.min(u.first, it.start),
         last: Math.max(u.last, it.start),
       })
     }

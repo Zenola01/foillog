@@ -5,6 +5,7 @@ import { windText } from '../lib/polars'
 import type { Settings } from '../lib/settings'
 import type { SessionPerf, SessionSummary } from '../lib/types'
 import { CoastThumb } from './CoastThumb'
+import { IconChevron } from './icons'
 import { instrumentLabel, LedBar } from './ui'
 
 const TICKS = 50
@@ -97,14 +98,18 @@ function AverageKey({ sessions, className = '' }: { sessions: number; className?
 export function ScoreHero({
   scores,
   average,
-  caption,
+  heading,
+  about,
   track,
   windDir,
 }: {
   scores: SessionScores
   /** Over the rider's sessions, shown as green notches. */
   average?: ScoreAverages | null
-  caption: string
+  /** As in the list: the name the rider gave the session, else the spot, else the day. */
+  heading: string
+  /** Under it: the spot, the day and the wind. */
+  about: string
   track: [number, number][]
   windDir: number | null | undefined
 }) {
@@ -112,8 +117,16 @@ export function ScoreHero({
   const over = notchedOver(scores, average)
   return (
     <div ref={ref} className="rounded-3xl bg-surface p-4">
-      <p className={instrumentLabel}>{caption}</p>
-      <div className="mt-1 flex items-center gap-2">
+      {/* Headed like a session in the list, and with the arrow of one that opens. */}
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className={instrumentLabel}>La tua ultima uscita</p>
+          <p className="truncate font-display text-[22px] leading-tight font-semibold">{heading}</p>
+          {about && <p className="mt-0.5 truncate text-sm leading-tight text-ink-2">{about}</p>}
+        </div>
+        <IconChevron aria-hidden width={20} height={20} className="mt-6 shrink-0 text-ink-2" />
+      </div>
+      <div className="mt-2 flex items-center gap-2">
         <ScoreDial value={scores.overall} mark={average?.overall} size={152} run={seen} />
         <CoastThumb points={track} windDir={windDir} draw={seen} runner weight={1.6} className="h-[152px] min-w-0 flex-1 rounded-2xl" />
       </div>
@@ -172,20 +185,19 @@ export function SessionLine({
   /** The crew's spot. Without one, the place the session started from, once the map has named it. */
   spot: string | null | undefined
   /**
-   * The text, from the spot or the place: the first line in large print (the spot, or else the name or
-   * the time), the line under the wind (the time, whose it is…) and after it the name the rider gave the
-   * session, when the spot heads it.
+   * The text, from the spot or the place: the first line in large print (the name the rider gave the
+   * session, or else the spot or the time) and the line under the wind (the spot, the time, whose it is…).
    */
-  line: (spot: string | null) => { heading: string; about?: (string | false | null | undefined)[]; note?: string | false | null }
+  line: (spot: string | null) => { heading: string; about?: (string | false | null | undefined)[] }
   settings: Settings
 }) {
   const [ref, seen] = useSeen<HTMLSpanElement>()
   // Asked only once the card is on the screen.
   const place = usePlace(spot ? null : s.preview[0], seen)
-  const { heading, about = [], note } = line(spot || place)
+  const { heading, about = [] } = line(spot || place)
   const sum = s.summary
   const score = sessionScores(sum.perf, windSpeed)?.overall
-  const rest = [...about, note].filter(Boolean).join(' · ')
+  const rest = about.filter(Boolean).join(' · ')
   return (
     <>
       <span ref={ref} className="block h-[84px] w-[92px] shrink-0 overflow-hidden rounded-2xl">

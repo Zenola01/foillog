@@ -76,9 +76,11 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
   const five = bestNTimeWindows(tr, 10, 5, seg)
   const records: Record<RecordKey, SpeedRecord | null> = {
     s2: bestTimeWindow(tr, 2, seg),
+    s5: bestTimeWindow(tr, 5, seg),
     s10: bestTimeWindow(tr, 10, seg),
     s5x10: five ? { v: five.v, i0: five.windows[0].i0, i1: five.windows[0].i1 } : null,
     m100: bestDistanceWindow(tr, 100, seg),
+    m200: bestDistanceWindow(tr, 200, seg),
     m500: bestDistanceWindow(tr, 500, seg),
     nm: bestDistanceWindow(tr, 1852, seg),
   }

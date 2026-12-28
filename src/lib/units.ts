@@ -60,6 +60,7 @@ export function fmtClockDuration(s: number): string {
 
 const dateFmt = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const shortDateFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' })
+const dayYearFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })
 const timeFmt = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' })
 const timeSecFmt = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
@@ -68,6 +69,8 @@ const safe = (f: Intl.DateTimeFormat) => (ms: number) => (Number.isFinite(ms) ? 
 
 export const fmtDate = safe(dateFmt)
 export const fmtShortDate = safe(shortDateFmt)
+/** «3 mar 2026». */
+export const fmtDayYear = safe(dayYearFmt)
 export const fmtTime = safe(timeFmt)
 export const fmtTimeSec = safe(timeSecFmt)
 

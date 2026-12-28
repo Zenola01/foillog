@@ -12,14 +12,15 @@ import { feed, myCrews, type CloudSession } from '../lib/cloud'
 import { byDay } from '../lib/crewStats'
 import { useHistory } from '../lib/history'
 import { useLibrary, type ImportJob } from '../lib/library'
-import { lineOf } from '../lib/sessionLine'
+import { lineOf, ownTitle } from '../lib/sessionLine'
 import { useMissingScores } from '../lib/missingScores'
 import { useOthersPerf } from '../lib/othersNumbers'
 import { usePlace } from '../lib/places'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import type { SessionRecord } from '../lib/store'
 import type { SessionSummary } from '../lib/types'
-import { fmtShortDate } from '../lib/units'
+import { windText } from '../lib/polars'
+import { fmtShortDate, fmtTime, type SpeedUnit } from '../lib/units'
 
 const STATUS: Record<ImportJob['status'], string> = {
   reading: 'Lettura…',
@@ -33,6 +34,15 @@ const STATUS: Record<ImportJob['status'], string> = {
 }
 
 const PAGE = 30
+
+/** How your latest session reads at the head of your list: as in the list, with its day. */
+function heroText(title: string, place: string | null | undefined, at: number, windSpeed: number | null | undefined, unit: SpeedUnit) {
+  const own = ownTitle(title)
+  const when = `${fmtShortDate(at)}, ${fmtTime(at)}`
+  const heading = own || place || when
+  const about = [own && place, heading !== when && when, windSpeed != null && `vento ${windText(windSpeed, unit)}`]
+  return { heading, about: about.filter(Boolean).join(' · ') }
+}
 
 const WEEKDAY = new Intl.DateTimeFormat('it-IT', { weekday: 'short' })
 const MONTH = new Intl.DateTimeFormat('it-IT', { month: 'short' })
@@ -232,7 +242,13 @@ export default function HomePage() {
               <ScoreHero
                 scores={latest.scores}
                 average={average}
-                caption={[`Ultima uscita, ${fmtShortDate(latest.e.at)}`, latest.e.row?.spot?.name ?? latestPlace].filter(Boolean).join(' · ')}
+                {...heroText(
+                  (latest.e.row ?? latest.e.rec).title,
+                  latest.e.row?.spot?.name ?? latestPlace,
+                  latest.e.at,
+                  latest.e.row ? latest.e.row.wind_speed : latest.e.rec.windSpeed,
+                  settings.speedUnit,
+                )}
                 track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
                 windDir={(latest.e.row ?? latest.e.rec).summary.windDir}
               />

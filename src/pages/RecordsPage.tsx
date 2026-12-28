@@ -27,8 +27,11 @@ import { fmtDist, fmtDuration, fmtPct, fmtShortDate, fmtSpeed, SPEED_SHORT, type
 
 const RECORDS: { key: RecordKey; label: string }[] = [
   { key: 's2', label: 'Velocità max (2 s)' },
+  { key: 's5', label: 'Max su 5 s' },
   { key: 's10', label: 'Max su 10 s' },
   { key: 's5x10', label: '5×10 s' },
+  { key: 'm100', label: 'Max su 100 m' },
+  { key: 'm200', label: 'Max su 200 m' },
   { key: 'm500', label: 'Max su 500 m' },
   { key: 'nm', label: 'Max su 1 miglio' },
 ]
@@ -143,6 +146,10 @@ function Records({ userId }: { userId?: string }) {
               {' '}
               <Link to="/attrezzatura" className="font-medium text-accent">
                 La tua attrezzatura
+              </Link>
+              {' · '}
+              <Link to="/attrezzatura/usura" className="font-medium text-accent">
+                Usura
               </Link>
             </>
           )}
@@ -365,7 +372,10 @@ function AddPolars({ rows, onDone }: { rows: CloudSession[]; onDone: () => void 
   )
 }
 
-/** Sessions without days to group them by: the spot (or whose it is, at a spot) heads each, then the date. */
+/**
+ * Sessions without days to group them by: the name the rider gave it heads each (or the spot, or whose it
+ * is at a spot), then the spot under a name, and the date.
+ */
 function SessionList({ rows, settings, showName }: { rows: CloudSession[]; settings: Settings; showName?: boolean }) {
   if (!rows.length) return null
   return (
@@ -375,8 +385,8 @@ function SessionList({ rows, settings, showName }: { rows: CloudSession[]; setti
           const date = fmtShortDate(Date.parse(r.started_at))
           const own = ownTitle(r.title)
           const line = (spot: string | null) => {
-            const heading = showName ? (r.profile?.display_name ?? 'Rider') : spot || own || date
-            return { heading, about: [heading !== date && date], note: heading !== own && own }
+            const heading = showName ? (r.profile?.display_name ?? 'Rider') : own || spot || date
+            return { heading, about: [showName ? own : own && spot, heading !== date && date] }
           }
           return (
             <li key={r.id} className="press rounded-2xl [contain-intrinsic-size:auto_84px] [content-visibility:auto]">

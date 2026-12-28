@@ -1,9 +1,12 @@
-import type { SpeedRecord, Track } from '../types'
+import type { SessionSummary, SpeedRecord, Track } from '../types'
 import { segmentIds } from './series'
 
 // Speed records follow the GPS speed-sailing conventions: best average over a time window
-// (2 s, 10 s, five non-overlapping 10 s runs) or over a distance (100 m, 500 m, 1 nautical mile).
-// Windows never span a data gap.
+// (2 s, 5 s, 10 s, five non-overlapping 10 s runs) or over a distance (100 m, 200 m, 500 m,
+// 1 nautical mile). Windows never span a data gap.
+
+/** Whether a stored summary was made before the best 5 s and 200 m were kept: it is analysed again. */
+export const lacksRecords = (s: SessionSummary) => s.records.s5 === undefined || s.records.m200 === undefined
 
 function timeWindows(tr: Track, seconds: number, seg: Int32Array, visit: (r: SpeedRecord) => void) {
   const { t, dist } = tr

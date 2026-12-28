@@ -151,6 +151,17 @@ describe('supabase schema', () => {
     await expect(as(A, () => db.query(`update public.sessions set wind_speed = -3 where id = $1`, [S_CREW]))).rejects.toThrow(/check/)
   })
 
+  it('keeps notes to the one who writes them, hidden even from the crew', async () => {
+    await as(A, () => db.query(`insert into public.notes (title, body) values ('Strambate', 'Guardare avanti')`))
+    expect(await as(A, () => rows(`select user_id, title, body from public.notes`))).toEqual([{ user_id: A, title: 'Strambate', body: 'Guardare avanti' }])
+    // B shares a crew with A, and still sees none of them.
+    expect(await as(B, () => rows(`select * from public.notes`))).toEqual([])
+    const changed = await as(B, () => db.query(`update public.notes set body = 'x'`))
+    expect(changed.affectedRows).toBe(0)
+    await expect(as(B, () => db.query(`insert into public.notes (user_id, body) values ($1, 'x')`, [A]))).rejects.toThrow(/row-level security/)
+    await expect(as(null, () => rows(`select * from public.notes`))).rejects.toThrow(/permission denied/)
+  })
+
   it('gives anonymous visitors nothing', async () => {
     await expect(as(null, () => rows(`select * from public.sessions`))).rejects.toThrow(/permission denied/)
     await expect(as(null, () => rows(`select public.crew_name_by_code('X')`))).rejects.toThrow(/permission denied/)

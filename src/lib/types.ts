@@ -69,7 +69,7 @@ export interface SpeedRecord {
   i1: number
 }
 
-export type RecordKey = 's2' | 's10' | 's5x10' | 'm100' | 'm500' | 'nm'
+export type RecordKey = 's2' | 's5' | 's10' | 's5x10' | 'm100' | 'm200' | 'm500' | 'nm'
 
 export interface Flight {
   i0: number
@@ -212,6 +212,15 @@ export interface GearItem {
   size: string
   /** No longer used: kept for old sessions, left out when picking. */
   retired?: boolean
+}
+
+/** One of the rider's notes: things to remember on the water, seen by nobody else. */
+export interface Note {
+  id: string
+  title: string
+  body: string
+  createdAt: number
+  updatedAt: number
 }
 
 /** What a session keeps of each piece of gear, so it still reads right after the list changes. */

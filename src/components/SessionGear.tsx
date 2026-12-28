@@ -74,36 +74,7 @@ export function SessionGear({
           : poi qui scegli cosa hai usato.
         </p>
       ) : (
-        GEAR_KINDS.map((k) => {
-          const of = choices.filter((g) => g.kind === k.id)
-          if (!of.length) return null
-          return (
-            <div key={k.id} role="group" aria-label={k.plural}>
-              <p className="mb-1.5 text-xs text-ink-2">{k.plural}</p>
-              <div className="flex flex-wrap gap-2">
-                {of.map((g) => {
-                  const on = draft.includes(g.id)
-                  return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      role="checkbox"
-                      aria-checked={on}
-                      onClick={() => toggle(g.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
-                        on ? 'border-transparent bg-accent-btn text-on-accent' : 'border-line bg-surface text-ink hover:bg-surface-2'
-                      }`}
-                    >
-                      {on && <span aria-hidden>✓</span>}
-                      {g.name.trim() || k.name}
-                      {sizeText(g) && <span className={on ? 'text-on-accent/70' : 'text-ink-2'}>{sizeText(g)}</span>}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })
+        <GearChips choices={choices} picked={draft} onToggle={toggle} />
       )}
       {error && <p className="text-sm text-critical">{error}</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -126,4 +97,38 @@ export function SessionGear({
       </div>
     </div>
   )
+}
+
+/** The gear to pick from, kind by kind: each piece switches on and off. */
+export function GearChips({ choices, picked, onToggle }: { choices: Gear[]; picked: string[]; onToggle: (id: string) => void }) {
+  return GEAR_KINDS.map((k) => {
+    const of = choices.filter((g) => g.kind === k.id)
+    if (!of.length) return null
+    return (
+      <div key={k.id} role="group" aria-label={k.plural}>
+        <p className="mb-1.5 text-xs text-ink-2">{k.plural}</p>
+        <div className="flex flex-wrap gap-2">
+          {of.map((g) => {
+            const on = picked.includes(g.id)
+            return (
+              <button
+                key={g.id}
+                type="button"
+                role="checkbox"
+                aria-checked={on}
+                onClick={() => onToggle(g.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition ${
+                  on ? 'border-transparent bg-accent-btn text-on-accent' : 'border-line bg-surface text-ink hover:bg-surface-2'
+                }`}
+              >
+                {on && <span aria-hidden>✓</span>}
+                {g.name.trim() || k.name}
+                {sizeText(g) && <span className={on ? 'text-on-accent/70' : 'text-ink-2'}>{sizeText(g)}</span>}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
+  })
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { legHeel } from '../src/lib/analysis/heel'
 import { legMade, legPool } from '../src/lib/analysis/bestLegs'
 import { progressLinesOption } from '../src/lib/charts'
-import { lineOf, ownTitle } from '../src/lib/sessionLine'
+import { fileTitle, lineOf, ownTitle } from '../src/lib/sessionLine'
 import { niceTicks, quantile, rankValues, spread } from '../src/lib/stats'
 import type { ThemeColors } from '../src/lib/theme'
 import type { Leg, Track } from '../src/lib/types'
@@ -86,8 +86,17 @@ describe('a session in a list', () => {
   const start = Date.UTC(2026, 8, 7, 7, 41)
   const time = fmtTime(start)
 
-  it('is headed by the spot, then the name it was given, then the time', () => {
-    expect(lineOf({ title: 'Prima con la 5', summary: { start } }, 'Torbole')).toEqual({ heading: 'Torbole', about: [time], note: 'Prima con la 5' })
+  it('takes the name in the file only when somebody chose it', () => {
+    expect(fileTitle('  Bora a Torbole ', start)).toBe('Bora a Torbole')
+    // What an app made up leaves the spot at the top.
+    for (const name of [undefined, '', 'Uscita', 'Activity', 'Morning Kitesurf', 'Kitesurf serale', 'Lunch Windsurf', '6f1c2b3a-1d2e-4f5a-9b8c-7d6e5f4a3b2c'])
+      expect(ownTitle(fileTitle(name, start))).toBe('')
+  })
+
+  it('is headed by the name it was given, then the spot, then the time', () => {
+    // A name of its own goes on top, the spot under it.
+    expect(lineOf({ title: 'Prima con la 5', summary: { start } }, 'Torbole')).toEqual({ heading: 'Prima con la 5', about: ['Torbole', time] })
+    expect(lineOf({ title: 'Uscita del 7 set, 09:41', summary: { start } }, 'Torbole')).toEqual({ heading: 'Torbole', about: ['', time] })
     expect(lineOf({ title: 'Prima con la 5', summary: { start } }, null).heading).toBe('Prima con la 5')
     const made = lineOf({ title: 'Uscita del 7 set, 09:41', summary: { start } }, null, 'esempio')
     expect(made.heading).toBe(time)

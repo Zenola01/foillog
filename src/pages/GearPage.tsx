@@ -1,13 +1,12 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useConfirm } from '../components/Confirm'
+import { IconChevron } from '../components/icons'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from '../components/ui'
-import { useAuth } from '../lib/auth'
-import { gearLabel, gearUse, GEAR_KINDS, kindInfo, sortGear, type GearSession, type GearUse } from '../lib/gear'
+import { gearLabel, GEAR_KINDS, kindInfo, sortGear, type GearUse } from '../lib/gear'
 import { useGear } from '../lib/gearList'
-import { useHistory } from '../lib/history'
-import { useLibrary } from '../lib/library'
-import { myName, useSettings } from '../lib/settings'
+import { useGearUse } from '../lib/gearUse'
+import { useSettings } from '../lib/settings'
 import type { GearItem, GearKind } from '../lib/types'
 import { fmtDuration, fmtShortDate, fmtSpeed, SPEED_SHORT, type SpeedUnit } from '../lib/units'
 
@@ -16,25 +15,14 @@ type GearFields = Pick<GearItem, 'kind' | 'name' | 'size'>
 /** /attrezzatura — wings, boards and foils, picked later on each session. */
 export default function GearPage() {
   const { items, save, inAccount, error: listError } = useGear()
-  const { user } = useAuth()
-  const { sessions } = useLibrary()
   const { settings } = useSettings()
   const confirm = useConfirm()
-  const history = useHistory(user?.id)
   const [error, setError] = useState<string | null>(null)
   // «Aggiungi attrezzatura» in the settings opens the form straight away.
   const [params] = useSearchParams()
   const [adding, setAdding] = useState(params.has('aggiungi'))
 
-  // How much each item was used: your crew sessions, or the ones on this device when signed out.
-  const use = useMemo(() => {
-    const src: GearSession[] = user
-      ? (history ?? []).map((h) => ({ gear: h.gear, start: Date.parse(h.started_at), foilTime: h.foilTime ?? 0, distance: h.distance ?? 0, s10: h.s10 }))
-      : (sessions ?? [])
-          .filter((s) => !s.demo && s.rider === myName(settings))
-          .map((s) => ({ gear: s.gear, start: s.summary.start, foilTime: s.summary.foilTime, distance: s.summary.distance, s10: s.summary.records.s10 }))
-    return gearUse(src)
-  }, [user, history, sessions, settings])
+  const use = useGearUse() ?? new Map<string, GearUse>()
 
   const store = async (next: GearItem[]) => {
     setError(null)
@@ -93,9 +81,15 @@ export default function GearPage() {
           />
         </div>
       ) : (
-        <button type="button" className={btnPrimary} onClick={() => setAdding(true)}>
-          Aggiungi attrezzatura
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={btnPrimary} onClick={() => setAdding(true)}>
+            Aggiungi attrezzatura
+          </button>
+          <Link to="/attrezzatura/usura" className={btnSecondary}>
+            Usura
+            <IconChevron width={16} height={16} />
+          </Link>
+        </div>
       )}
       {error && <p className="text-sm text-critical">{error}</p>}
 

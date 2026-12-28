@@ -5,6 +5,7 @@ import { demoFiles, demoModelWind, demoStartTime } from './demo'
 import { analyzeInWorker, importInWorker, type ImportResult } from './engine'
 import { fetchModelWind } from './openMeteo'
 import { myName, useSettings } from './settings'
+import { fileTitle } from './sessionLine'
 import { simplifyTrack } from './simplify'
 import {
   deleteAll,
@@ -15,8 +16,7 @@ import {
   saveSession,
   type SessionRecord,
 } from './store'
-import type { ModelWind } from './types'
-import { fmtShortDate, fmtTime } from './units'
+import type { ModelWind, SessionGear } from './types'
 
 export interface ImportJob {
   key: string
@@ -30,7 +30,7 @@ export interface ImportJob {
   shareError?: string
 }
 
-/** A session just analysed, waiting for the rider to say what wind there was before it is kept. */
+/** A session just analysed, waiting for the rider to say what wind there was (and the gear) before it is kept. */
 export interface WindQuestion {
   key: string
   /** The file it came from, and which of the files being imported it is. */
@@ -41,13 +41,19 @@ export interface WindQuestion {
   windDir: number | null
 }
 
+/** What the rider says about a session being imported: the mean wind on the water (m/s) and the gear. */
+export interface WindAnswer {
+  windSpeed: number
+  gear: SessionGear[]
+}
+
 interface LibraryValue {
   sessions: SessionRecord[] | null
   jobs: ImportJob[]
   /** The wind asked for the session being imported; answered with `answerWind`. */
   windQuestion: WindQuestion | null
-  /** The mean wind on the water (m/s), or null not to import the session. */
-  answerWind: (ms: number | null) => void
+  /** The wind and the gear, or null not to import the session. */
+  answerWind: (answer: WindAnswer | null) => void
   persistent: boolean
   importFiles: (files: File[]) => Promise<SessionRecord[]>
   importDemo: () => Promise<SessionRecord[]>
@@ -70,23 +76,13 @@ interface LibraryValue {
 
 const Ctx = createContext<LibraryValue | null>(null)
 
-const GENERIC_NAMES = /^(uscita|activity|track|traccia|workout|allenamento|untitled|senza titolo|esempio.*)$/i
-
-function defaultTitle(imp: ImportResult): string {
-  const name = imp.name?.trim()
-  const machineMade = !!name && (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i.test(name) || /\b(activity|workout|attività)\b/i.test(name))
-  if (name && !GENERIC_NAMES.test(name) && !machineMade) return name
-  const t = imp.track.t[0]
-  return `Uscita del ${fmtShortDate(t)}, ${fmtTime(t)}`
-}
-
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings()
   const { user, profile } = useAuth()
   const [sessions, setSessions] = useState<SessionRecord[] | null>(null)
   const [jobs, setJobs] = useState<ImportJob[]>([])
   const [windQuestion, setWindQuestion] = useState<WindQuestion | null>(null)
-  const windAnswer = useRef<((ms: number | null) => void) | null>(null)
+  const windAnswer = useRef<((answer: WindAnswer | null) => void) | null>(null)
   const [cloudVersion, setCloudVersion] = useState(0)
   // Signed in, your own sessions carry your crew name.
   const riderName = profile?.display_name ?? myName(settings)
@@ -102,7 +98,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   /**
    * Analyses an imported track and stores it as a new session (or returns the existing copy). With
-   * `askWind`, the rider says what wind there was before it is kept; no answer, and it is not kept.
+   * `askWind`, the rider says what wind there was and what gear before it is kept; no answer, and it is not kept.
    */
   const createSession = useCallback(
     async (
@@ -114,7 +110,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         demo?: boolean
         title?: string
         windSpeed?: number
-        askWind?: (q: Pick<WindQuestion, 'start' | 'preview' | 'windDir'>) => Promise<number | null>
+        askWind?: (q: Pick<WindQuestion, 'start' | 'preview' | 'windDir'>) => Promise<WindAnswer | null>
       },
     ): Promise<{ rec: SessionRecord; duplicate: boolean } | { rec: null; duplicate: false }> => {
       const existing = (await listSessions()).find(
@@ -133,10 +129,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const analysis = await analyzeInWorker(imp.track, imp.wind, { foilOnKn: settings.foilOnKn, modelWind })
       const preview = simplifyTrack(imp.track.lat, imp.track.lon)
       let windSpeed = o.windSpeed
+      let gear: SessionGear[] | undefined
       if (o.askWind) {
         const answer = await o.askWind({ start: imp.track.t[0], preview, windDir: analysis.summary.windDir ?? null })
         if (answer == null) return { rec: null, duplicate: false }
-        windSpeed = answer
+        windSpeed = answer.windSpeed
+        if (answer.gear.length) gear = answer.gear
       }
       const rec: SessionRecord = {
         id: crypto.randomUUID(),
@@ -144,13 +142,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         fileName: o.fileName,
         format: imp.format,
         device: imp.device,
-        title: o.title ?? defaultTitle(imp),
+        title: o.title ?? fileTitle(imp.name, imp.track.t[0]),
         rider: o.rider,
         notes: '',
         foilOnKn: settings.foilOnKn,
         windOverride: null,
         modelWind,
         windSpeed,
+        gear,
         summary: analysis.summary,
         preview,
         warnings: imp.warnings,
@@ -173,7 +172,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           setJob(q.key, { status: 'analyzing' })
           const imp = await importInWorker(q.file.name, buf, q.file.lastModified)
           const askWind = (about: Pick<WindQuestion, 'start' | 'preview' | 'windDir'>) =>
-            new Promise<number | null>((resolve) => {
+            new Promise<WindAnswer | null>((resolve) => {
               setJob(q.key, { status: 'wind' })
               windAnswer.current = resolve
               setWindQuestion({ key: q.key, name: q.file.name, of: [k + 1, queued.length], ...about })
@@ -231,11 +230,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return created
   }, [createSession, refresh, riderName])
 
-  const answerWind = useCallback((ms: number | null) => {
-    const answer = windAnswer.current
+  const answerWind = useCallback((answer: WindAnswer | null) => {
+    const resolve = windAnswer.current
     windAnswer.current = null
     setWindQuestion(null)
-    answer?.(ms)
+    resolve?.(answer)
   }, [])
 
   const updateSession = useCallback(

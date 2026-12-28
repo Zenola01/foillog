@@ -179,7 +179,7 @@ function Picker({ initial, onConfirm }: { initial: string[]; onConfirm: (ids: st
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{it.rider}</span>
                       <span className="block truncate text-sm text-ink-2">
-                        {[placeOf.get(it.id) || ownTitle(it.title), fmtTime(it.start), it.windSpeed != null && `vento ${windText(it.windSpeed, unit)}`].filter(Boolean).join(' · ')}
+                        {[ownTitle(it.title) || placeOf.get(it.id), fmtTime(it.start), it.windSpeed != null && `vento ${windText(it.windSpeed, unit)}`].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                   </label>
@@ -570,8 +570,11 @@ function CompareTable({ series, settings, sameTime }: { series: Shown[]; setting
     { label: 'Distanza', get: (x) => x.a.summary.distance, fmt: (v) => fmtDist(v, settings.distUnit), better: 'max', shown: (v) => distWritten(v, settings.distUnit) },
     { label: 'In foil', get: (x) => x.a.summary.foilShare, fmt: (v) => fmtPct(v), better: 'max' },
     { label: 'Velocità max (2 s)', get: (x) => x.a.summary.records.s2, fmt: sp, better: 'max' },
+    { label: 'Max su 5 s', get: (x) => x.a.summary.records.s5, fmt: sp, better: 'max' },
     { label: 'Max su 10 s', get: (x) => x.a.summary.records.s10, fmt: sp, better: 'max' },
     { label: '5×10 s', get: (x) => x.a.summary.records.s5x10, fmt: sp, better: 'max' },
+    { label: 'Max su 100 m', get: (x) => x.a.summary.records.m100, fmt: sp, better: 'max' },
+    { label: 'Max su 200 m', get: (x) => x.a.summary.records.m200, fmt: sp, better: 'max' },
     { label: 'Max su 500 m', get: (x) => x.a.summary.records.m500, fmt: sp, better: 'max' },
     { label: 'Media in foil', get: (x) => x.a.summary.avgFoilSpeed, fmt: sp, better: 'max' },
     { label: 'Strambate in foil', get: (x) => ratio(x.a.summary.jibesFoiled, x.a.summary.jibes), fmt: (v) => fmtPct(v), better: 'max' },
