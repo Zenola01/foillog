@@ -143,12 +143,18 @@ describe('supabase schema', () => {
     await expect(as(A, () => db.query(`update public.profiles set gear = '{}' where id = $1`, [A]))).rejects.toThrow(/check/)
   })
 
-  it('stores the wind on the water and the gear of a session', async () => {
-    await as(A, () => db.query(`update public.sessions set wind_speed = 8.2, gear = $1 where id = $2`, [JSON.stringify([{ id: 'g1' }]), S_CREW]))
-    expect(await as(B, () => rows(`select wind_speed, gear from public.sessions where id = $1`, [S_CREW]))).toEqual([
-      { wind_speed: 8.2, gear: [{ id: 'g1' }] },
+  it('stores the wind on the water, the gear and the water of a session', async () => {
+    // Nothing said of the water yet.
+    expect(await as(B, () => rows(`select water from public.sessions where id = $1`, [S_CREW]))).toEqual([{ water: {} }])
+    const water = { waves: 1.5, crossWaves: true, seaweed: true }
+    await as(A, () =>
+      db.query(`update public.sessions set wind_speed = 8.2, gear = $1, water = $2 where id = $3`, [JSON.stringify([{ id: 'g1' }]), JSON.stringify(water), S_CREW]),
+    )
+    expect(await as(B, () => rows(`select wind_speed, gear, water from public.sessions where id = $1`, [S_CREW]))).toEqual([
+      { wind_speed: 8.2, gear: [{ id: 'g1' }], water },
     ])
     await expect(as(A, () => db.query(`update public.sessions set wind_speed = -3 where id = $1`, [S_CREW]))).rejects.toThrow(/check/)
+    await expect(as(A, () => db.query(`update public.sessions set water = '[]' where id = $1`, [S_CREW]))).rejects.toThrow(/check/)
   })
 
   it('keeps notes to the one who writes them, hidden even from the crew', async () => {

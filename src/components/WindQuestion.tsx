@@ -6,14 +6,16 @@ import { useHistory } from '../lib/history'
 import { useLibrary, type WindAnswer, type WindQuestion as Question } from '../lib/library'
 import { parseWind } from '../lib/polars'
 import { useSettings } from '../lib/settings'
+import type { WaterState } from '../lib/types'
 import { fmtShortDate, fmtTime, SPEED_SHORT, type SpeedUnit } from '../lib/units'
 import { CoastThumb } from './CoastThumb'
 import { GearChips } from './SessionGear'
 import { btnPrimary, btnSecondary, card } from './ui'
+import { WaterFields } from './WaterFields'
 
 /**
- * While a file is imported: the wind on the water and the gear, asked before the session is kept, so
- * that none is left without.
+ * While a file is imported: the wind on the water, the gear and the water (waves, current, seaweed),
+ * asked before the session is kept, so that none is left without.
  */
 export function WindQuestionDialog() {
   const { windQuestion, answerWind } = useLibrary()
@@ -24,6 +26,7 @@ export function WindQuestionDialog() {
 
 function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswer: (answer: WindAnswer | null) => void }) {
   const [text, setText] = useState('')
+  const [water, setWater] = useState<WaterState>({})
   const ms = parseWind(text, unit)
   const u = SPEED_SHORT[unit]
   const { items, error: gearError } = useGear()
@@ -63,7 +66,7 @@ function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswe
         className={`${card} safe-bottom max-h-full w-full max-w-sm space-y-4 overflow-y-auto overscroll-contain p-5 shadow-xl`}
         onSubmit={(e) => {
           e.preventDefault()
-          if (ms != null) onAnswer({ windSpeed: ms, gear: choices.filter((g) => chosen.includes(g.id)) })
+          if (ms != null) onAnswer({ windSpeed: ms, gear: choices.filter((g) => chosen.includes(g.id)), water })
         }}
       >
         <div className="flex items-center gap-3">
@@ -109,6 +112,10 @@ function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswe
           ) : (
             <p className="text-xs text-ink-2">La tua lista è vuota: aggiungi ali, tavole e foil nella pagina Attrezzatura, poi scegli qui cosa hai usato.</p>
           )}
+        </div>
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Acqua</p>
+          <WaterFields value={water} onChange={setWater} />
         </div>
         <div className="flex justify-end gap-2">
           <button type="button" className={btnSecondary} onClick={() => onAnswer(null)}>

@@ -19,12 +19,20 @@ const legs: SimLeg[] = [
 ]
 const summary = analyzeTrack(simTrack({ windFrom: 270, legs, noiseM: 0 }), null, { foilOnKn: 7, windOverride: 270 }).summary
 
-const note = (kind: Note['kind'], title: string, body: string, updatedAt: number): Note => ({ id: title, kind, title, body, createdAt: updatedAt, updatedAt })
+const note = (kind: Note['kind'], title: string, body: string, updatedAt: number): Note => ({ id: title, kind, title, body, photos: [], createdAt: updatedAt, updatedAt })
 
 const input = (o: Partial<ExportInput> = {}): ExportInput => ({
   rider: 'Anna',
   sessions: [
-    { title: 'Prima con l’ala nuova', place: 'Spiaggia del porto', notes: 'Raffiche forti.\nMare formato.', windSpeed: kn(15), gear: [foil, wing, board], summary },
+    {
+      title: 'Prima con l’ala nuova',
+      place: 'Spiaggia del porto',
+      notes: 'Raffiche forti.\nMare formato.',
+      windSpeed: kn(15),
+      gear: [foil, wing, board],
+      water: { waves: 1.5, crossWaves: true, strongCurrent: true, seaweed: true },
+      summary,
+    },
     { title: `Uscita del ${fmtDayYear(T0 - 86_400_000)}`, place: null, notes: '', windSpeed: null, gear: [], summary: { ...summary, start: T0 - 86_400_000, perf: null } },
   ],
   gear: [foil, old, wing, board],
@@ -41,6 +49,7 @@ describe('the file for NotebookLM', () => {
 
   it('says whose it is, when it was made and how to read it', () => {
     expect(text.startsWith('# FoilLog: uscite e appunti di Anna\n')).toBe(true)
+    expect(text).toContain('l’altezza delle onde (a mezzo metro), la corrente e le alghe sono scritti dal rider')
     expect(text).toContain(`Esportato da FoilLog il ${fmtDayYear(T0 + 3_600_000)} alle ${fmtTime(T0 + 3_600_000)}. Velocità in nodi, distanze in chilometri.`)
     expect(text).toContain('I punteggi vanno da 1 a 100')
     expect(exportText(input({ rider: '' })).startsWith('# FoilLog: uscite e appunti\n')).toBe(true)
@@ -55,6 +64,7 @@ describe('the file for NotebookLM', () => {
     expect(session.startsWith(`### ${fmtDayYear(T0)}, ${fmtTime(T0)} · Spiaggia del porto\n`)).toBe(true)
     expect(session).toContain('- Titolo: Prima con l’ala nuova\n')
     expect(session).toContain('- Vento: 15 kn in acqua, da O (270°)\n')
+    expect(session).toContain('- Acqua: onde 1,5 m, da una direzione diversa dal vento; corrente forte; tante alghe\n')
     expect(session).toContain('- Attrezzatura: Unit 5 m², Sky 85 L, HA 1100 cm²\n')
     expect(session).toMatch(/- Durata \d+ min, distanza [\d,]+ km, in foil \d+% /)
     expect(session).toMatch(/- Velocità massima su 5 s [\d,]+ kn, su 10 s [\d,]+ kn/)
@@ -69,6 +79,7 @@ describe('the file for NotebookLM', () => {
     const older = text.slice(text.lastIndexOf('### ', text.indexOf('## Appunti')))
     expect(older).not.toContain('Titolo')
     expect(older).toContain('- Vento: da O (270°)\n')
+    expect(older).toContain('- Acqua: non inserita\n')
     expect(older).toContain('- Attrezzatura: non scelta\n')
     expect(older).not.toContain('Bolina')
     expect(older).not.toContain('Punteggi')

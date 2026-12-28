@@ -93,6 +93,7 @@ export function Segmented<T extends string | number>({
   onChange,
   label,
   compact = false,
+  track = 'bg-surface-2',
 }: {
   /** Null: none chosen yet. */
   value: T | null
@@ -101,11 +102,13 @@ export function Segmented<T extends string | number>({
   label: string
   /** Tighter, for four or more options on a phone. */
   compact?: boolean
+  /** The ground under the options: another one where the box around is already surface-2. */
+  track?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const marker = useSlidingMarker(box, '[aria-checked="true"]', `${value}/${options.map((o) => o.label).join()}`)
   return (
-    <div ref={box} role="radiogroup" aria-label={label} className="relative inline-flex max-w-full rounded-full bg-surface-2 p-1">
+    <div ref={box} role="radiogroup" aria-label={label} className={`relative inline-flex max-w-full rounded-full p-1 ${track}`}>
       {marker && <span aria-hidden className="slide absolute top-1 bottom-1 left-0 rounded-full bg-ink" style={{ width: marker.w, transform: `translateX(${marker.x}px)` }} />}
       {options.map((o) => (
         <button

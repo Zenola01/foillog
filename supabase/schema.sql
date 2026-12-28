@@ -115,6 +115,8 @@ alter table public.notes add column if not exists photos jsonb not null default 
 alter table public.profiles add column if not exists gear jsonb not null default '[]' check (jsonb_typeof(gear) = 'array');
 alter table public.sessions add column if not exists gear jsonb not null default '[]' check (jsonb_typeof(gear) = 'array');
 alter table public.sessions add column if not exists wind_speed double precision check (wind_speed > 0 and wind_speed < 40);
+-- The water as the rider says it was ({waves, crossWaves, strongCurrent, seaweed}), added at the end of December 2026.
+alter table public.sessions add column if not exists water jsonb not null default '{}' check (jsonb_typeof(water) = 'object');
 -- The wind strength first came as one of four ranges; the typed-in speed above replaced it.
 alter table public.sessions drop column if exists wind_band;
 

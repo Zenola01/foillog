@@ -12,6 +12,7 @@ import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { SailTab } from '../components/SailTab'
 import { ScoreCard } from '../components/Scores'
 import { SessionGear } from '../components/SessionGear'
+import { WaterField } from '../components/WaterFields'
 import { TogetherBanner } from '../components/TogetherBanner'
 import { btnGhost, btnPrimary, btnSecondary, card, instrumentLabel, SlidingTabs, StatTile, zones } from '../components/ui'
 import { VideoTab } from '../components/VideoTab'
@@ -48,6 +49,7 @@ import {
   fmtTimeSec,
   SPEED_SHORT,
 } from '../lib/units'
+import { hasWater } from '../lib/water'
 
 type Tab = 'andature' | 'virate' | 'strambate' | 'video'
 const TABS: { id: Tab; label: string }[] = [
@@ -604,6 +606,7 @@ export function SessionView({
                   onSave={(ms) => onUpdate({ windSpeed: ms })}
                 />
               )}
+              {(!readOnly || hasWater(rec.water)) && <WaterField water={rec.water} onSave={readOnly ? undefined : (water) => onUpdate({ water })} />}
               {lowConfidence && (
                 <div className="rounded-lg bg-surface-2 p-3 text-sm">
                   <p>

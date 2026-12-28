@@ -218,6 +218,16 @@ export interface GearItem {
 export type NoteKind = 'manovre' | 'andature' | 'setting' | 'meteo' | 'spot' | 'altro'
 
 /** One of the rider's notes: things to remember on the water, seen by nobody else. */
+/** The water of a session, as the rider says it was: it goes with the rest to NotebookLM. */
+export interface WaterState {
+  /** Height of the waves (m), in half metres; 3 means 3 or more. Missing when not said. */
+  waves?: number
+  /** The waves came from another direction than the wind. */
+  crossWaves?: boolean
+  strongCurrent?: boolean
+  seaweed?: boolean
+}
+
 /** A photo in a note. The picture is kept apart: on this device, and in the account's «note-photos». */
 export interface NotePhoto {
   id: string

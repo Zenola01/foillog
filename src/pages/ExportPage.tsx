@@ -56,6 +56,7 @@ export default function ExportPage() {
         notes: r.notes,
         windSpeed: r.wind_speed,
         gear: currentGear(r.gear ?? [], gear),
+        water: r.water,
         summary: r.summary,
       })),
       ...local.map((s, k) => ({
@@ -64,6 +65,7 @@ export default function ExportPage() {
         notes: s.notes,
         windSpeed: s.windSpeed,
         gear: currentGear(s.gear ?? [], gear),
+        water: s.water,
         summary: s.summary,
       })),
     ]

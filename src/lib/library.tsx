@@ -16,7 +16,8 @@ import {
   saveSession,
   type SessionRecord,
 } from './store'
-import type { ModelWind, SessionGear } from './types'
+import type { ModelWind, SessionGear, WaterState } from './types'
+import { hasWater, waterState } from './water'
 
 export interface ImportJob {
   key: string
@@ -41,10 +42,11 @@ export interface WindQuestion {
   windDir: number | null
 }
 
-/** What the rider says about a session being imported: the mean wind on the water (m/s) and the gear. */
+/** What the rider says about a session being imported: the mean wind on the water (m/s), the gear and the water. */
 export interface WindAnswer {
   windSpeed: number
   gear: SessionGear[]
+  water: WaterState
 }
 
 interface LibraryValue {
@@ -130,11 +132,13 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       const preview = simplifyTrack(imp.track.lat, imp.track.lon)
       let windSpeed = o.windSpeed
       let gear: SessionGear[] | undefined
+      let water: WaterState | undefined
       if (o.askWind) {
         const answer = await o.askWind({ start: imp.track.t[0], preview, windDir: analysis.summary.windDir ?? null })
         if (answer == null) return { rec: null, duplicate: false }
         windSpeed = answer.windSpeed
         if (answer.gear.length) gear = answer.gear
+        if (hasWater(answer.water)) water = waterState(answer.water)
       }
       const rec: SessionRecord = {
         id: crypto.randomUUID(),
@@ -150,6 +154,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         modelWind,
         windSpeed,
         gear,
+        water,
         summary: analysis.summary,
         preview,
         warnings: imp.warnings,

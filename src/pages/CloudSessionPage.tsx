@@ -34,6 +34,7 @@ import type { SessionData } from '../lib/store'
 import { useTheme } from '../lib/theme'
 import type { SessionAnalysis } from '../lib/types'
 import { fmtDate, fmtDist, fmtTime } from '../lib/units'
+import { waterState } from '../lib/water'
 import { SessionView } from './SessionPage'
 
 export default function CloudSessionPage() {
@@ -180,6 +181,7 @@ function CloudSessionLoader({ id }: { id: string }) {
         if ('windOverride' in patch) p.wind_override = patch.windOverride ?? null
         if ('windSpeed' in patch) p.wind_speed = patch.windSpeed ?? null
         if (patch.gear !== undefined) p.gear = patch.gear
+        if (patch.water !== undefined) p.water = waterState(patch.water)
         await updateSession(row.id, p)
         await library.mirror(row.id, patch)
         await reload()

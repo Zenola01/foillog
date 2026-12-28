@@ -1,5 +1,5 @@
 import { clear, createStore, del, get, set, values, type UseStore } from 'idb-keyval'
-import type { InstrumentWind, ModelWind, SessionGear, SessionSummary, SourceFormat, Track } from './types'
+import type { InstrumentWind, ModelWind, SessionGear, SessionSummary, SourceFormat, Track, WaterState } from './types'
 
 /** What the session list needs; the heavy track lives separately in SessionData. */
 export interface SessionRecord {
@@ -18,6 +18,8 @@ export interface SessionRecord {
   /** Mean wind on the water as the rider typed it in (m/s): it picks the best polar to compare with. */
   windSpeed?: number | null
   gear?: SessionGear[]
+  /** Waves, current and seaweed, as the rider said at import or later. */
+  water?: WaterState
   summary: SessionSummary
   /** Simplified track for thumbnails, [lat, lon]. */
   preview: [number, number][]

@@ -6,7 +6,8 @@ import { notePhotos } from './notePhotos'
 import type { SessionData, SessionRecord } from './store'
 import { supabase } from './supabase'
 import { decodeTrackFile, encodeTrackFile } from './trackCodec'
-import type { GearItem, ModelWind, Note, NotePhoto, PolarPoint, SessionGear, SessionPerf, SessionSummary } from './types'
+import type { GearItem, ModelWind, Note, NotePhoto, PolarPoint, SessionGear, SessionPerf, SessionSummary, WaterState } from './types'
+import { waterState } from './water'
 
 // Everything that talks to the crew's Supabase project. Row-level security decides what each
 // query returns, so these functions simply ask for "everything" and get what the rider may see.
@@ -47,6 +48,8 @@ export interface CloudSession {
   /** Mean wind on the water as the rider typed it in (m/s). */
   wind_speed: number | null
   gear: SessionGear[] | null
+  /** Waves, current and seaweed as the rider said ({} when nothing). */
+  water: WaterState | null
   created_at: string
   profile: { display_name: string } | null
   spot: { id: string; name: string } | null
@@ -65,7 +68,7 @@ export interface Comment {
 // Profiles are embedded through user_id explicitly: kudos and comments also link sessions and
 // profiles (many-to-many), and an unqualified embed is rejected as ambiguous.
 const SESSION_FIELDS =
-  'id, user_id, title, started_at, ended_at, visibility, spot_id, device, format, notes, summary, center_lat, center_lon, preview, track_path, wind_override, model_wind, wind_speed, gear, created_at, profile:profiles!user_id(display_name), spot:spots(id, name), kudos(user_id), comments(count)'
+  'id, user_id, title, started_at, ended_at, visibility, spot_id, device, format, notes, summary, center_lat, center_lon, preview, track_path, wind_override, model_wind, wind_speed, gear, water, created_at, profile:profiles!user_id(display_name), spot:spots(id, name), kudos(user_id), comments(count)'
 
 /** Spots closer than this to a session's centre are taken as its spot. */
 const SPOT_RADIUS_M = 3000
@@ -156,6 +159,7 @@ export async function shareSession(rec: SessionRecord, data: SessionData, userId
     model_wind: rec.modelWind,
     wind_speed: rec.windSpeed ?? null,
     gear: rec.gear ?? [],
+    water: waterState(rec.water),
   }
   const saved = check(await supabase.from('sessions').upsert(row, { onConflict: 'user_id,started_at' }).select('id').single()) as { id: string }
   const path = `${userId}/${saved.id}.json.gz`
@@ -245,7 +249,7 @@ export async function getSession(id: string): Promise<CloudSession | null> {
   return check(await supabase.from('sessions').select(SESSION_FIELDS).eq('id', id).maybeSingle()) as unknown as CloudSession | null
 }
 
-export type SessionPatch = Partial<Pick<CloudSession, 'title' | 'notes' | 'visibility' | 'spot_id' | 'wind_override' | 'wind_speed' | 'gear'>> & {
+export type SessionPatch = Partial<Pick<CloudSession, 'title' | 'notes' | 'visibility' | 'spot_id' | 'wind_override' | 'wind_speed' | 'gear' | 'water'>> & {
   summary?: SessionSummary
 }
 
@@ -410,6 +414,7 @@ export function asRecord(s: CloudSession): SessionRecord {
     modelWind: s.model_wind,
     windSpeed: s.wind_speed ?? null,
     gear: s.gear ?? [],
+    water: waterState(s.water),
     summary: s.summary,
     preview: s.preview,
     warnings: [],

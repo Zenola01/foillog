@@ -3,8 +3,9 @@ import { gearLabel, GEAR_KINDS, kindInfo, sortGear } from './gear'
 import { byKind } from './noteKinds'
 import { windText } from './polars'
 import { ownTitle } from './sessionLine'
-import type { GearItem, Note, RecordKey, SessionGear, SessionSummary } from './types'
+import type { GearItem, Note, RecordKey, SessionGear, SessionSummary, WaterState } from './types'
 import { compass, fmtDayYear, fmtDist, fmtDuration, fmtNum, fmtPct, fmtSpeed, fmtTime, SPEED_LABEL, SPEED_SHORT, type DistUnit, type SpeedUnit } from './units'
+import { waterText } from './water'
 
 // A text file of the rider's sessions, gear and notes, for an assistant that answers from its sources
 // (NotebookLM) or any other: what the app shows, written out so that it can be read without the app.
@@ -19,6 +20,8 @@ export interface ExportSession {
   windSpeed: number | null | undefined
   /** As it reads now: renamed items take their new name. */
   gear: SessionGear[]
+  /** Waves, current and seaweed, as the rider said. */
+  water?: WaterState | null
   summary: SessionSummary
 }
 
@@ -56,7 +59,7 @@ export function exportText(o: ExportInput): string {
     `# FoilLog: uscite e appunti${o.rider ? ` di ${o.rider}` : ''}`,
     '',
     `Esportato da FoilLog il ${fmtDayYear(o.now)} alle ${fmtTime(o.now)}. Velocità in ${SPEED_LABEL[o.speedUnit]}, distanze in ${o.distUnit === 'nm' ? 'miglia nautiche' : 'chilometri'}.`,
-    'Il vento in acqua è quello medio scritto dal rider; la direzione è quella da cui soffia. Il VMG è la velocità guadagnata verso il vento in bolina o sottovento in poppa; l’angolo è quello rispetto al vento.',
+    'Il vento in acqua (quello medio), l’altezza delle onde (a mezzo metro), la corrente e le alghe sono scritti dal rider; la direzione del vento è quella da cui soffia. Il VMG è la velocità guadagnata verso il vento in bolina o sottovento in poppa; l’angolo è quello rispetto al vento.',
     'I punteggi vanno da 1 a 100 rispetto a quello che quel vento permetteva: contano soprattutto il VMG in bolina e in poppa e quello guadagnato nelle virate e nelle strambate.',
   ]
 
@@ -82,6 +85,7 @@ export function exportText(o: ExportInput): string {
       m.modelWindSpeed != null && `modello meteo ${sp(m.modelWindSpeed)}${m.modelGust != null ? `, raffiche ${sp(m.modelGust)}` : ''}`,
     ].filter(Boolean)
     out.push(`- Vento: ${wind.length ? wind.join('; ') : 'non noto'}`)
+    out.push(`- Acqua: ${waterText(s.water) ?? 'non inserita'}`)
     out.push(`- Attrezzatura: ${s.gear.length ? sortGear(s.gear).map(gearLabel).join(', ') : 'non scelta'}`)
     out.push(
       `- ${[
