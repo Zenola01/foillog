@@ -4,6 +4,8 @@ import { useConfirm } from '../components/Confirm'
 import { IconChevron } from '../components/icons'
 import { btnPrimary, btnSecondary, card, CardTitle, Segmented } from '../components/ui'
 import { useAuth } from '../lib/auth'
+import { deleteAccount } from '../lib/cloud'
+import { forgetAccount } from '../lib/forget'
 import { GEAR_KINDS } from '../lib/gear'
 import { useGear } from '../lib/gearList'
 import { useLibrary } from '../lib/library'
@@ -28,10 +30,13 @@ function gearSummary(items: GearItem[]): string {
 
 export default function SettingsPage() {
   const { settings, update } = useSettings()
-  const { sessions, removeAll, reanalyzeAll } = useLibrary()
+  const { sessions, removeAll, reanalyzeAll, forgetClouds } = useLibrary()
   const { user, profile, signOut, rename } = useAuth()
   const { items: gear } = useGear()
   const [accountError, setAccountError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  /** How the deletion of the account went. */
+  const [deleted, setDeleted] = useState<{ ok: boolean; text: string } | null>(null)
   const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState(settings.riderName)
@@ -96,7 +101,7 @@ export default function SettingsPage() {
                   <Link to="/crew" className={btnSecondary}>
                     Le tue crew
                   </Link>
-                  <button type="button" className={btnSecondary} onClick={() => signOut()}>
+                  <button type="button" className={btnSecondary} onClick={() => signOut().then(forgetAccount)}>
                     Esci
                   </button>
                 </div>
@@ -258,37 +263,64 @@ export default function SettingsPage() {
 
           <section className={`${card} space-y-3 p-4 text-sm`}>
             <h2 className="card-title">I tuoi dati</h2>
-            <p className="text-ink-2">
-              Su questo dispositivo ci sono {sessions?.length ?? 0} uscite. Quelle condivise con la crew stanno anche sul server della crew
-              (Supabase) e le vedono solo i membri delle tue crew. Per stimare il vento, FoilLog invia a Open-Meteo la zona (arrotondata a circa
-              1 km) e l'orario dell'uscita; per il nome del posto, invia a OpenStreetMap e Open-Meteo il punto di partenza arrotondato a circa
-              200 m.
-            </p>
-            <button
-              type="button"
-              className={`${btnSecondary} text-critical`}
-              disabled={!sessions?.length}
-              onClick={async () => {
-                if (await confirm('Eliminare tutte le uscite da questo dispositivo? Quelle condivise restano nella crew.', { confirmLabel: 'Elimina', danger: true }))
-                  await removeAll()
-              }}
-            >
-              Elimina le uscite da questo dispositivo
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/privacy" className={btnSecondary}>
+                Privacy e crediti
+              </Link>
+              <button
+                type="button"
+                className={`${btnSecondary} text-critical!`}
+                disabled={!sessions?.length}
+                onClick={async () => {
+                  if (await confirm('Eliminare tutte le uscite da questo dispositivo? Quelle condivise restano nella crew.', { confirmLabel: 'Elimina', danger: true }))
+                    await removeAll()
+                }}
+              >
+                Elimina le uscite da questo dispositivo
+              </button>
+              {user && (
+                <button
+                  type="button"
+                  className={`${btnSecondary} text-critical!`}
+                  disabled={deleting}
+                  onClick={async () => {
+                    if (
+                      !(await confirm(
+                        'Eliminare per sempre il tuo account? Spariscono dal server le uscite, l’attrezzatura, i commenti, gli appunti e le foto. Restano solo le uscite importate su questo dispositivo.',
+                        { confirmLabel: 'Elimina tutto', danger: true },
+                      ))
+                    )
+                      return
+                    setDeleting(true)
+                    setDeleted(null)
+                    try {
+                      await deleteAccount(user.id)
+                      await forgetClouds()
+                      await signOut()
+                      await forgetAccount()
+                      setDeleted({ ok: true, text: 'Account eliminato.' })
+                    } catch (e) {
+                      setDeleted({ ok: false, text: e instanceof Error ? e.message : String(e) })
+                    } finally {
+                      setDeleting(false)
+                    }
+                  }}
+                >
+                  {deleting ? 'Elimino…' : 'Elimina il tuo account'}
+                </button>
+              )}
+            </div>
+            {deleted && (
+              <p role="status" className={deleted.ok ? 'text-ink-2' : 'text-critical'}>
+                {deleted.text}
+              </p>
+            )}
           </section>
 
-          <section className="space-y-1 px-1 pb-4 text-xs text-ink-2">
-            <p>
-              FoilLog, versione {VERSION}
-              {__APP_COMMIT__ && ` (${__APP_COMMIT__})`}
-            </p>
-            <p>
-              Mappe © <a href="https://www.openstreetmap.org/copyright" className="underline">OpenStreetMap</a>, tiles{' '}
-              <a href="https://openfreemap.org" className="underline">OpenFreeMap</a>. Vento:{' '}
-              <a href="https://open-meteo.com" className="underline">Open-Meteo</a> (CC BY 4.0). Località:{' '}
-              <a href="https://nominatim.org" className="underline">Nominatim</a>, altitudini Open-Meteo. Grafici: Apache ECharts. Mappe: MapLibre.
-            </p>
-          </section>
+          <p className="px-1 pb-4 text-xs text-ink-2">
+            FoilLog, versione {VERSION}
+            {__APP_COMMIT__ && ` (${__APP_COMMIT__})`}
+          </p>
         </div>
       </div>
     </div>

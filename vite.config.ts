@@ -1,8 +1,14 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { execSync } from 'node:child_process'
-import { defineConfig } from 'vite'
+import { appendFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { POLICY } from './policy.ts'
+import { OWNER } from './src/config.ts'
+
+if (process.env.GITHUB_ACTIONS && !(OWNER.name && OWNER.email)) throw new Error('Nella pagina Privacy mancano il nome e il contatto di chi gestisce il sito: src/config.ts')
 
 /** A line from git about the commit being built, or empty outside a repository. */
 const git = (args: string) => {
@@ -11,6 +17,34 @@ const git = (args: string) => {
   } catch {
     return ''
   }
+}
+
+/** The security policy in the page itself: GitHub Pages cannot send it beside. Not in development, where Vite adds scripts of its own. */
+const policy: Plugin = {
+  name: 'policy',
+  apply: 'build',
+  transformIndexHtml: (html) => html.replace('<meta charset="UTF-8" />', `$&\n    <meta http-equiv="Content-Security-Policy" content="${POLICY}" />`),
+}
+
+const LICENCES = 'licenze.txt'
+/** What Vite's list of licences leaves out: the fonts, the service worker's library, and two notices the licences ask for. */
+const otherLicences: Plugin = {
+  name: 'other-licences',
+  apply: 'build',
+  closeBundle() {
+    const text = (file: string) => readFileSync(join('node_modules', file), 'utf8').trim()
+    appendFileSync(
+      join(this.environment.config.build.outDir, LICENCES),
+      [
+        '',
+        `## Barlow, Barlow Condensed (OFL-1.1)\n\n${text('@fontsource/barlow/LICENSE')}`,
+        `## workbox (MIT)\n\n${text('workbox-core/LICENSE')}`,
+        `## echarts, NOTICE\n\n${text('echarts/NOTICE')}`,
+        '## mediabunny, source code\n\nhttps://github.com/Vanilagy/mediabunny',
+        '',
+      ].join('\n\n'),
+    )
+  },
 }
 
 // Served from https://<user>.github.io/foillog/
@@ -25,6 +59,8 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    policy,
+    otherLicences,
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon-180x180.png'],
@@ -55,5 +91,6 @@ export default defineConfig({
   ],
   build: {
     chunkSizeWarningLimit: 1500,
+    license: { fileName: LICENCES },
   },
 })

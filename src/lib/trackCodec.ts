@@ -2,6 +2,7 @@ import type { InstrumentWind, Track } from './types'
 
 // Compact storage format for a processed track: integer columns (quantised, delta-encoded where
 // values change slowly), JSON, then gzip. A 25-minute 5 Hz session comes to about 100 KB.
+// The heart rate is left out: it says something of the rider's health, so it stays on their device.
 
 interface Packed {
   v: 1
@@ -19,7 +20,6 @@ interface Packed {
   dist: number[]
   /** Indices with a data gap before them. */
   gaps: number[]
-  hr?: (number | null)[]
   /** Tenths of a degree. */
   hdg?: (number | null)[]
   roll?: (number | null)[]
@@ -68,7 +68,6 @@ export function packTrack(tr: Track, wind: InstrumentWind | null): Packed {
     crs: quant(tr.crs, 10),
     dist: encodeDelta(tr.dist, 100),
     gaps,
-    hr: quantOpt(tr.hr, 1),
     hdg: quantOpt(tr.hdg, 10),
     roll: quantOpt(tr.roll, 10),
     pitch: quantOpt(tr.pitch, 10),
@@ -89,7 +88,7 @@ export function unpackTrack(p: Packed): { track: Track; wind: InstrumentWind | n
       crs: unquant(p.crs, 10),
       dist: decodeDelta(p.dist, 100),
       gap,
-      hr: unquantOpt(p.hr, 1),
+      hr: null,
       hdg: unquantOpt(p.hdg, 10),
       roll: unquantOpt(p.roll, 10),
       pitch: unquantOpt(p.pitch, 10),
@@ -100,18 +99,25 @@ export function unpackTrack(p: Packed): { track: Track; wind: InstrumentWind | n
   }
 }
 
-export async function encodeTrackFile(tr: Track, wind: InstrumentWind | null): Promise<Blob> {
-  const json = new Blob([JSON.stringify(packTrack(tr, wind))])
-  return new Response(json.stream().pipeThrough(new CompressionStream('gzip'))).blob()
-}
+const write = (p: Packed): Promise<Blob> => new Response(new Blob([JSON.stringify(p)]).stream().pipeThrough(new CompressionStream('gzip'))).blob()
 
-export async function decodeTrackFile(blob: Blob): Promise<{ track: Track; wind: InstrumentWind | null }> {
+async function read(file: Blob): Promise<Packed> {
   let text: string
   try {
-    text = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    text = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text()
   } catch {
     // Already decompressed on the way (served with Content-Encoding: gzip).
-    text = await blob.text()
+    text = await file.text()
   }
-  return unpackTrack(JSON.parse(text) as Packed)
+  return JSON.parse(text) as Packed
+}
+
+export const encodeTrackFile = (tr: Track, wind: InstrumentWind | null) => write(packTrack(tr, wind))
+
+export const decodeTrackFile = async (file: Blob) => unpackTrack(await read(file))
+
+/** A file from when the heart rate was kept too: the same without it, or null if it has none. */
+export async function withoutHeartRate(file: Blob): Promise<Blob | null> {
+  const { hr, ...rest } = (await read(file)) as Packed & { hr?: unknown }
+  return hr ? write(rest) : null
 }

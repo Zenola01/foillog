@@ -18,10 +18,7 @@ import { Segmented } from './ui'
 // MapLibre 6 looks for its worker next to its own module, which no longer exists once bundled.
 setWorkerUrl(workerUrl)
 
-/**
- * Satellite pictures: Esri World Imagery, free with its credit for a project like this one (no fee, no
- * adverts, well under a million tiles a month).
- */
+/** Satellite pictures: Esri World Imagery, credited in the words of its own service. */
 const SATELLITE: StyleSpecification = {
   version: 8,
   sources: {
@@ -30,7 +27,7 @@ const SATELLITE: StyleSpecification = {
       tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
       tileSize: 256,
       maxzoom: 19,
-      attribution: 'Immagini © Esri, Maxar, Earthstar Geographics e la comunità GIS',
+      attribution: 'Foto satellitari Esri, Vantor, Earthstar Geographics e la comunità GIS (Powered by <a href="https://www.esri.com" target="_blank" rel="noreferrer">Esri</a>)',
     },
   },
   layers: [{ id: 'satellite', type: 'raster', source: 'satellite' }],

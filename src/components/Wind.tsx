@@ -19,6 +19,15 @@ export function WindMark({ dir, speed, unit, className = '' }: { dir: number | n
   )
 }
 
+/** Whose the weather model's wind is: its licence wants the link beside the data. */
+export function ModelCredit() {
+  return (
+    <a href="https://open-meteo.com/" target="_blank" rel="noreferrer" className="underline">
+      Open-Meteo
+    </a>
+  )
+}
+
 /** One mark every 5° round the rim. */
 const STEP = 5
 const RIM = Array.from({ length: 360 / STEP }, (_, k) => {

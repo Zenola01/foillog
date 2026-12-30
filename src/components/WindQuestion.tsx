@@ -73,6 +73,7 @@ function WindForm({ q, unit, onAnswer }: { q: Question; unit: SpeedUnit; onAnswe
           <div className="relative -mx-4">
             <CoastThumb points={q.preview} windDir={q.windDir} weight={2} className="h-36 w-full px-8 pt-4 pb-14" />
             <span aria-hidden className="absolute inset-0 bg-linear-to-t from-black/80 via-black/25 to-transparent" />
+            <span className="absolute top-2 left-4 text-[11px] leading-none text-white/75">Foto Esri</span>
             <div className="absolute inset-x-4 bottom-3 text-white">
               <p id="wind-question" className="font-display text-[26px] leading-tight font-bold">
                 Che vento c’era?

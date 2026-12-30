@@ -9,6 +9,7 @@ import { SessionLine } from '../components/Scores'
 import { ScoreTrends } from '../components/ScoreTrends'
 import { TopSpeeds } from '../components/TopSpeeds'
 import { btnGhost, btnSecondary, card, CardTitle, Segmented, StatTile, zones } from '../components/ui'
+import { ModelCredit } from '../components/Wind'
 import { lacksPerf, MIN_COURSE_SECONDS, MIN_TURNS, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
 import { progressLinesOption, progressOption, type ProgressLine } from '../lib/charts'
@@ -227,11 +228,16 @@ function EnterWind({ rows, unit, onSaved }: { rows: CloudSession[]; unit: SpeedU
         {n === 1 ? 'Un’uscita è fuori' : `${n} uscite sono fuori`} dalle polari: manca il vento in acqua.
       </p>
       {open ? (
-        <ul className="divide-y divide-[var(--border)]">
-          {rows.map((r) => (
-            <WindRow key={r.id} row={r} unit={unit} onSaved={onSaved} />
-          ))}
-        </ul>
+        <>
+          <ul className="divide-y divide-[var(--border)]">
+            {rows.map((r) => (
+              <WindRow key={r.id} row={r} unit={unit} onSaved={onSaved} />
+            ))}
+          </ul>
+          <p className="text-xs text-ink-2">
+            Modello meteo: <ModelCredit />
+          </p>
+        </>
       ) : (
         <button type="button" className={btnSecondary} onClick={() => setOpen(true)}>
           Inserisci il vento

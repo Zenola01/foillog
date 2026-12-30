@@ -64,6 +64,11 @@ In Supabase servono:
 - Authentication, OAuth Server: acceso, con «Authorization Path» `/` e «Allow Dynamic OAuth Apps»;
 - Edge Functions: la funzione `foillog`, con «Verify JWT with legacy secret» spento, perché chi entra lo controlla lei.
 
+## Privacy e sicurezza
+
+- `OWNER` in `src/config.ts`: nome e contatto di chi gestisce il sito, mostrati nella pagina Privacy. Finché mancano, GitHub non lo pubblica.
+- `policy.ts`: i soli servizi esterni con cui la pagina può parlare. Uno nuovo va aggiunto lì e nella pagina Privacy.
+
 ## Struttura del codice
 
 | Cartella | Cosa contiene |

@@ -89,7 +89,7 @@ describe('supabase schema', () => {
   it('lets a rider create a crew and a friend join it with the code', async () => {
     const crew = await as(A, () => rows(`select * from public.create_crew('Barcola')`))
     code = crew[0].invite_code as string
-    expect(code).toMatch(/^[0-9A-F]{8}$/)
+    expect(code).toMatch(/^[0-9A-F]{12}$/)
     expect(await as(B, () => rows(`select * from public.crews`))).toHaveLength(0)
     expect(await as(B, () => rows(`select public.crew_name_by_code($1) as n`, [code.toLowerCase()]))).toEqual([{ n: 'Barcola' }])
     await as(B, () => rows(`select * from public.join_crew($1)`, [code]))
@@ -271,9 +271,133 @@ describe('supabase schema', () => {
     await expect(as(null, () => rows(`select public.crew_name_by_code('X')`))).rejects.toThrow(/permission denied/)
   })
 
+  it('shows a spot to who added it, to their crew and to who can see a session sailed there', async () => {
+    const names = async (user: string) => (await as(user, () => rows(`select name from public.spots order by name`))).map((r) => r.name)
+    const sailedAt = (id: string, spot: string) => as(A, () => db.query(`update public.sessions set spot_id = $1 where id = $2`, [spot, id]))
+    const SISTIANA = '40000000-0000-4000-8000-000000000003'
+    await as(C, () => db.query(`insert into public.spots (id, name, lat, lon) values ($1, 'Sistiana', 45.77, 13.63)`, [SISTIANA]))
+    expect(await names(B)).toEqual(['Barcola', 'Grado'])
+    expect(await names(C)).toEqual(['Sistiana'])
+    // On a session for its rider alone it stays theirs; on one for the crew, B sees it too.
+    await sailedAt(S_PRIVATE, SISTIANA)
+    expect(await names(A)).toEqual(['Barcola', 'Grado', 'Sistiana'])
+    expect(await names(B)).toEqual(['Barcola', 'Grado'])
+    await sailedAt(S_CREW, SISTIANA)
+    expect(await names(B)).toEqual(['Barcola', 'Grado', 'Sistiana'])
+  })
+
+  it('takes the heart rate out of what was shared before it stayed on the device', async () => {
+    await as(A, () => db.query(`update public.sessions set summary = '{"avgHr": 140, "maxHr": 171, "distance": 9}' where id = $1`, [S_CREW]))
+    await db.exec(schema)
+    expect(await rows(`select summary from public.sessions where id = $1`, [S_CREW])).toEqual([{ summary: { distance: 9 } }])
+  })
+
   it('hides the crew again after leaving it', async () => {
     await as(B, () => db.query(`delete from public.crew_members where user_id = $1`, [B]))
     expect(await as(B, () => rows(`select id from public.sessions`))).toEqual([])
     expect(await as(B, () => rows(`select * from public.crews`))).toEqual([])
+  })
+
+  describe('looking after a crew', () => {
+    const crew = async () => (await rows(`select id, invite_code from public.crews where name = 'Barcola'`))[0] as { id: string; invite_code: string } | undefined
+    const join = (user: string, invite: string) => as(user, () => rows(`select * from public.join_crew($1)`, [invite]))
+    const leave = (user: string) => as(user, () => db.query(`delete from public.crew_members where user_id = $1`, [user]))
+    const renew = async (user: string, by = as) => {
+      const { id } = (await crew())!
+      return by(user, () => rows(`select public.renew_invite($1)`, [id]))
+    }
+    const remove = async (user: string, member: string) => {
+      const { id } = (await crew())!
+      return as(user, () => rows(`select public.remove_member($1, $2)`, [id, member]))
+    }
+
+    it('takes the short codes given out before', async () => {
+      await db.query(`update public.crews set invite_code = '4F2A9C1B'`)
+      await join(B, '4f2a9c1b')
+      expect(await as(B, () => rows(`select name from public.crews`))).toEqual([{ name: 'Barcola' }])
+    })
+
+    it('lets only its owner change the code, and the old one stops working', async () => {
+      const before = (await crew())!.invite_code
+      await expect(renew(B)).rejects.toThrow(/gestisce/)
+      await expect(renew(C)).rejects.toThrow(/gestisce/)
+      await expect(renew(A, asApp)).rejects.toThrow(/gestisce/)
+      expect((await as(B, () => db.query(`update public.crews set invite_code = 'MINE'`))).affectedRows).toBe(0)
+      await renew(A)
+      expect((await crew())!.invite_code).toMatch(/^[0-9A-F]{12}$/)
+      await expect(join(C, before)).rejects.toThrow(/non valido/)
+    })
+
+    it('lets only its owner take somebody out, who cannot come back with the code they had', async () => {
+      const before = (await crew())!.invite_code
+      await expect(remove(B, A)).rejects.toThrow(/gestisce/)
+      expect((await as(B, () => db.query(`delete from public.crew_members where user_id = $1`, [A]))).affectedRows).toBe(0)
+      // The owner leaves like anybody else.
+      await expect(remove(A, A)).rejects.toThrow(/gestisce/)
+      await remove(A, B)
+      expect(await as(B, () => rows(`select id from public.sessions`))).toEqual([])
+      await expect(join(B, before)).rejects.toThrow(/non valido/)
+    })
+
+    it('passes to who has been in it longest when its owner leaves, and goes with the last one', async () => {
+      const { invite_code } = (await crew())!
+      await join(C, invite_code)
+      await join(B, invite_code)
+      await leave(A)
+      expect(await rows(`select user_id, role from public.crew_members order by joined_at`)).toEqual([
+        { user_id: C, role: 'owner' },
+        { user_id: B, role: 'member' },
+      ])
+      await expect(renew(A)).rejects.toThrow(/gestisce/)
+      await renew(C)
+      await leave(C)
+      await leave(B)
+      expect(await crew()).toBeUndefined()
+    })
+  })
+
+  describe('an account deleted by its rider', () => {
+    const gone = (user: string, by = as) => by(user, async () => (await rows(`select public.delete_account() as gone`))[0].gone)
+
+    it('waits for its tracks and photos to be deleted', async () => {
+      expect(await gone(A)).toBe(false)
+      expect(await as(A, () => rows(`select title from public.sessions`))).toHaveLength(2)
+    })
+
+    it('goes with all that was theirs, and leaves the crew and the spots to the others', async () => {
+      const [{ invite_code }] = await as(A, () => rows(`select * from public.create_crew('Muggia')`))
+      await as(B, () => rows(`select * from public.join_crew($1)`, [invite_code]))
+      await as(B, () => session('10000000-0000-4000-8000-000000000005', B, 'crew', 10))
+      for (const s of [S_CREW, '10000000-0000-4000-8000-000000000005']) {
+        await as(A, () => db.query(`insert into public.comments (session_id, body) values ($1, 'Bella')`, [s]))
+        await as(A, () => db.query(`insert into public.kudos (session_id) values ($1)`, [s]))
+      }
+      await expect(gone(A, asApp)).rejects.toThrow(/accesso/)
+      await expect(as(null, () => rows(`select public.delete_account()`))).rejects.toThrow(/permission denied/)
+
+      // As the app does, through the Storage API.
+      await as(A, () => db.query(`delete from storage.objects`))
+      expect(await gone(A)).toBe(true)
+      for (const [table, whose] of [
+        ['auth.users', 'id'],
+        ['public.profiles', 'id'],
+        ['public.sessions', 'user_id'],
+        ['public.comments', 'user_id'],
+        ['public.kudos', 'user_id'],
+        ['public.notes', 'user_id'],
+        ['public.crew_members', 'user_id'],
+      ]) {
+        expect(await rows(`select 1 from ${table} where ${whose} = $1`, [A]), table).toEqual([])
+      }
+      expect(await rows(`select c.name, m.user_id, m.role from public.crews c join public.crew_members m on m.crew_id = c.id`)).toEqual([
+        { name: 'Muggia', user_id: B, role: 'owner' },
+      ])
+      expect(await as(B, () => rows(`select title from public.sessions`))).toEqual([{ title: 'Uscita' }])
+      expect(await rows(`select name, created_by from public.spots order by name`)).toEqual([
+        { name: 'Barcola', created_by: null },
+        { name: 'Grado', created_by: null },
+        { name: 'Sistiana', created_by: C },
+      ])
+    })
   })
 })

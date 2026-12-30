@@ -9,6 +9,7 @@ import { MapView, TrailToggle, type MapTrack } from '../components/MapView'
 import { ReplayBar, useReplay } from '../components/ReplayBar'
 import { RequireAuth } from '../components/RequireAuth'
 import { card, LineKey, Segmented } from '../components/ui'
+import { ModelCredit } from '../components/Wind'
 import { detectFoil } from '../lib/analysis/foil'
 import { surestWind } from '../lib/analysis/wind'
 import { groupWind, keptWind, windGuess, windPerPoint } from '../lib/analysis/windShift'
@@ -270,7 +271,7 @@ function DayView({ rows, settings }: { rows: CloudSession[]; settings: Settings 
           after={
             wind && (
               <p className="px-1 text-sm text-ink-2">
-                Modello meteo: {fmtSpeed(wind.speed, unit)} {u}, raffiche {fmtSpeed(wind.gust, unit)}, da {compass(wind.dir)}
+                Modello meteo (<ModelCredit />): {fmtSpeed(wind.speed, unit)} {u}, raffiche {fmtSpeed(wind.gust, unit)}, da {compass(wind.dir)}
               </p>
             )
           }

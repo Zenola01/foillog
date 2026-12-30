@@ -8,7 +8,9 @@
 --   · un'uscita «solo per me» la vedi solo tu;
 --   · modifichi e cancelli solo le cose tue;
 --   · gli appunti li vedi solo tu, nemmeno la crew;
---   · in una crew si entra solo con il codice d'invito;
+--   · in una crew si entra solo con il codice d'invito; chi la gestisce può cambiarlo e togliere una persona;
+--   · uno spot lo vede chi l'ha aggiunto, con la sua crew, e chi può vedere un'uscita fatta lì;
+--   · chi elimina il suo account porta via tutto ciò che ha caricato;
 --   · un'app collegata al tuo account (Claude) legge le tue uscite, la tua attrezzatura e i tuoi
 --     appunti: non cambia nulla e non vede la crew.
 
@@ -23,8 +25,8 @@ create table if not exists public.profiles (
 create table if not exists public.crews (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 60),
-  invite_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)),
-  created_by uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  invite_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
+  created_by uuid default auth.uid() references public.profiles (id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -122,6 +124,15 @@ alter table public.sessions add column if not exists water jsonb not null defaul
 -- The wind strength first came as one of four ranges; the typed-in speed above replaced it.
 alter table public.sessions drop column if exists wind_band;
 
+-- At the end of December 2026 the invite codes became longer, so that nobody can guess one (those given
+-- out before still work), and a crew stopped going away with the account of who had made it.
+alter table public.crews alter column invite_code set default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
+alter table public.crews alter column created_by drop not null;
+alter table public.crews drop constraint if exists crews_created_by_fkey;
+alter table public.crews add constraint crews_created_by_fkey foreign key (created_by) references public.profiles (id) on delete set null;
+-- The heart rate, which says something of a rider's health, stays on their device since then.
+update public.sessions set summary = summary - 'avgHr' - 'maxHr' where summary ?| array['avgHr', 'maxHr'];
+
 -- ─────────────────────────────────────────── Funzioni
 -- They run as the owner (security definer) so the policies can look at crew membership
 -- without recursing into their own rules. Every name is schema-qualified (search_path = '').
@@ -153,6 +164,14 @@ returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select exists (select 1 from public.crew_members where crew_id = crew and user_id = auth.uid());
+$$;
+
+-- Who looks after a crew: whoever made it, then whoever has been in it longest (see after_leaving_crew).
+create or replace function public.owns_crew(crew uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.crew_members where crew_id = crew and user_id = auth.uid() and role = 'owner');
 $$;
 
 create or replace function public.can_see_session(sid uuid)
@@ -221,6 +240,85 @@ as $$
   select name from public.crews where invite_code = upper(trim(code)) and public.in_person();
 $$;
 
+-- A new invite code: the old one, and the links that carry it, stop working.
+create or replace function public.renew_invite(crew uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.in_person() or not public.owns_crew(crew) then
+    raise exception 'Può farlo solo chi gestisce la crew';
+  end if;
+  update public.crews set invite_code = default where id = crew;
+end;
+$$;
+
+-- Takes somebody out of a crew. The invite code changes with it, or they could come back.
+create or replace function public.remove_member(crew uuid, member uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.in_person() or not public.owns_crew(crew) or member = auth.uid() then
+    raise exception 'Può farlo solo chi gestisce la crew';
+  end if;
+  delete from public.crew_members where crew_id = crew and user_id = member;
+  update public.crews set invite_code = default where id = crew;
+end;
+$$;
+
+-- A crew left by who looked after it passes to who has been in it longest; left by everybody, it goes.
+create or replace function public.after_leaving_crew()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.crew_members where crew_id = old.crew_id) then
+    delete from public.crews where id = old.crew_id;
+  elsif not exists (select 1 from public.crew_members where crew_id = old.crew_id and role = 'owner') then
+    update public.crew_members set role = 'owner'
+    where crew_id = old.crew_id
+      and user_id = (select user_id from public.crew_members where crew_id = old.crew_id order by joined_at, user_id limit 1);
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists on_crew_left on public.crew_members;
+create trigger on_crew_left
+  after delete on public.crew_members
+  for each row execute function public.after_leaving_crew();
+-- The crews left that way before the trigger was there.
+delete from public.crews c where not exists (select 1 from public.crew_members m where m.crew_id = c.id);
+update public.crew_members m set role = 'owner'
+where not exists (select 1 from public.crew_members o where o.crew_id = m.crew_id and o.role = 'owner')
+  and m.user_id = (select f.user_id from public.crew_members f where f.crew_id = m.crew_id order by f.joined_at, f.user_id limit 1);
+
+-- Deletes the account of who calls it, with all that hangs from it: profile, sessions, comments, notes,
+-- places in the crews. False, and nothing done, while they still have tracks or photos: those are the
+-- app's to delete, because from here only their rows would go and not the files.
+create or replace function public.delete_account()
+returns boolean
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if auth.uid() is null or not public.in_person() then
+    raise exception 'Serve l''accesso';
+  end if;
+  if not has_table_privilege('auth.users', 'delete') then
+    raise exception 'Il database non lascia eliminare gli account';
+  end if;
+  if exists (
+    select 1 from storage.objects
+    where bucket_id in ('tracks', 'note-photos') and (storage.foldername(name))[1] = auth.uid()::text
+  ) then
+    return false;
+  end if;
+  delete from auth.users where id = auth.uid();
+  return true;
+end;
+$$;
+
 -- A profile for every new account, named from the sign-up form.
 create or replace function public.handle_new_user()
 returns trigger
@@ -262,7 +360,7 @@ create policy "crews: members" on public.crews
   for select to authenticated using (public.is_crew_member(id));
 drop policy if exists "crews: owner renames" on public.crews;
 create policy "crews: owner renames" on public.crews
-  for update to authenticated using (created_by = auth.uid()) with check (created_by = auth.uid());
+  for update to authenticated using (public.owns_crew(id)) with check (public.owns_crew(id));
 
 drop policy if exists "members: same crew" on public.crew_members;
 create policy "members: same crew" on public.crew_members
@@ -271,9 +369,11 @@ drop policy if exists "members: leave" on public.crew_members;
 create policy "members: leave" on public.crew_members
   for delete to authenticated using (user_id = auth.uid());
 
+-- The rules of the sessions hold in here too: those found are the ones the rider may see.
 drop policy if exists "spots: read" on public.spots;
 create policy "spots: read" on public.spots
-  for select to authenticated using (true);
+  for select to authenticated
+  using (public.shares_crew(created_by) or exists (select 1 from public.sessions s where s.spot_id = spots.id));
 drop policy if exists "spots: add" on public.spots;
 create policy "spots: add" on public.spots
   for insert to authenticated with check (created_by = auth.uid());
@@ -335,13 +435,15 @@ grant select, insert, delete on public.kudos to authenticated;
 grant select, insert, delete on public.comments to authenticated;
 grant select, insert, update, delete on public.notes to authenticated;
 
-revoke execute on function public.in_person(), public.shares_crew(uuid), public.is_crew_member(uuid),
+revoke execute on function public.in_person(), public.shares_crew(uuid), public.is_crew_member(uuid), public.owns_crew(uuid),
   public.can_see_session(uuid), public.can_see_track(text), public.create_crew(text), public.join_crew(text),
-  public.crew_name_by_code(text), public.handle_new_user() from public, anon;
-revoke execute on function public.handle_new_user() from authenticated;
-grant execute on function public.in_person(), public.shares_crew(uuid), public.is_crew_member(uuid),
+  public.crew_name_by_code(text), public.renew_invite(uuid), public.remove_member(uuid, uuid), public.delete_account(),
+  public.handle_new_user(), public.after_leaving_crew() from public, anon;
+revoke execute on function public.handle_new_user(), public.after_leaving_crew() from authenticated;
+grant execute on function public.in_person(), public.shares_crew(uuid), public.is_crew_member(uuid), public.owns_crew(uuid),
   public.can_see_session(uuid), public.can_see_track(text), public.create_crew(text), public.join_crew(text),
-  public.crew_name_by_code(text) to authenticated;
+  public.crew_name_by_code(text), public.renew_invite(uuid), public.remove_member(uuid, uuid), public.delete_account()
+  to authenticated;
 
 -- ─────────────────────────────────────────── Archivio delle tracce
 

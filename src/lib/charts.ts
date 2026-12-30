@@ -218,7 +218,7 @@ export function progressLinesOption(lines: ProgressLine[], unit: SpeedUnit, c: T
       ...tooltipBase(c),
       trigger: 'item',
       formatter: (p: { seriesName: string; value: [number, number, number | null] }) =>
-        `<b style="font-size:15px">${fmtNum(p.value[1])} ${u}</b> ${p.seriesName.toLowerCase()}<br><span style="color:${c.ink2}">${new Date(p.value[0]).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}${p.value[2] != null ? `, vento ${windOf(p.value[2])}` : ''}</span>`,
+        `<b style="font-size:15px">${fmtNum(p.value[1])} ${u}</b> ${esc(p.seriesName.toLowerCase())}<br><span style="color:${c.ink2}">${new Date(p.value[0]).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}${p.value[2] != null ? `, vento ${windOf(p.value[2])}` : ''}</span>`,
     },
     xAxis: {
       type: 'time',

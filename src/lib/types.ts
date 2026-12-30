@@ -312,8 +312,9 @@ export interface SessionSummary {
   downwindAngle: number | null
   bestVmgUp: number | null
   bestVmgDown: number | null
-  avgHr: number | null
-  maxHr: number | null
+  /** Not on the crew's copy. */
+  avgHr?: number | null
+  maxHr?: number | null
   /**
    * The polar, so the best one over many sessions comes from the summaries alone. Missing on
    * sessions analysed before it was kept; null without a wind direction.

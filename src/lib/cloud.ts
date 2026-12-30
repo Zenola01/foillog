@@ -1,11 +1,11 @@
-import { createStore, del, get, set, type UseStore } from 'idb-keyval'
+import { clear, createStore, del, get, set, type UseStore } from 'idb-keyval'
 import { friendlyError } from './auth'
 import { haversine } from './geo'
 import { noteKind } from './noteKinds'
 import { notePhotos } from './notePhotos'
-import type { SessionData, SessionRecord } from './store'
+import { getSessionData, listSessions, type SessionData, type SessionRecord } from './store'
 import { supabase } from './supabase'
-import { decodeTrackFile, encodeTrackFile } from './trackCodec'
+import { decodeTrackFile, encodeTrackFile, withoutHeartRate } from './trackCodec'
 import type { GearItem, ModelWind, Note, NotePhoto, PolarPoint, SessionGear, SessionPerf, SessionSummary, WaterState } from './types'
 import { waterState } from './water'
 
@@ -16,8 +16,8 @@ export interface Crew {
   id: string
   name: string
   invite_code: string
-  created_by: string
-  members: { user_id: string; role: string; profile: { display_name: string } | null }[]
+  /** The «owner» looks after the crew: changes the invite code and takes people out. */
+  members: { user_id: string; role: 'owner' | 'member'; profile: { display_name: string } | null }[]
 }
 
 export interface Spot {
@@ -86,7 +86,7 @@ export async function myCrews(): Promise<Crew[]> {
   return check(
     await supabase
       .from('crews')
-      .select('id, name, invite_code, created_by, members:crew_members(user_id, role, profile:profiles!user_id(display_name))')
+      .select('id, name, invite_code, members:crew_members(user_id, role, profile:profiles!user_id(display_name))')
       .order('created_at'),
   ) as unknown as Crew[]
 }
@@ -105,6 +105,16 @@ export async function crewNameByCode(code: string): Promise<string | null> {
 
 export async function leaveCrew(crewId: string, userId: string): Promise<void> {
   check(await supabase.from('crew_members').delete().eq('crew_id', crewId).eq('user_id', userId))
+}
+
+/** For the crew's owner. The invite code changes too, or they could come back with it. */
+export async function removeMember(crewId: string, userId: string): Promise<void> {
+  check(await supabase.rpc('remove_member', { crew: crewId, member: userId }))
+}
+
+/** For the crew's owner: the links sent so far stop working. */
+export async function renewInvite(crewId: string): Promise<void> {
+  check(await supabase.rpc('renew_invite', { crew: crewId }))
 }
 
 // ─── Spots
@@ -132,6 +142,11 @@ export async function createSpot(name: string, lat: number, lon: number): Promis
 
 // ─── Sessions
 
+/** The numbers as they go to the server: the heart rate stays on the device (see trackCodec). */
+function sharedSummary({ avgHr: _avg, maxHr: _max, ...rest }: SessionSummary): SessionSummary {
+  return rest
+}
+
 /** Uploads a session (row + compressed track). Re-sharing the same session updates it. */
 export async function shareSession(rec: SessionRecord, data: SessionData, userId: string): Promise<string> {
   const s = rec.summary
@@ -146,7 +161,7 @@ export async function shareSession(rec: SessionRecord, data: SessionData, userId
     device: rec.device ?? null,
     format: rec.format,
     notes: rec.notes,
-    summary: s,
+    summary: sharedSummary(s),
     distance_m: s.distance,
     max_2s: s.records.s2,
     max_10s: s.records.s10,
@@ -167,7 +182,6 @@ export async function shareSession(rec: SessionRecord, data: SessionData, userId
   const up = await supabase.storage.from('tracks').upload(path, blob, { upsert: true, contentType: 'application/gzip' })
   if (up.error) throw new Error(friendlyError(up.error))
   check(await supabase.from('sessions').update({ track_path: path }).eq('id', saved.id))
-  await set(saved.id, data, trackCache())
   return saved.id
 }
 
@@ -256,6 +270,7 @@ export type SessionPatch = Partial<Pick<CloudSession, 'title' | 'notes' | 'visib
 export async function updateSession(id: string, patch: SessionPatch): Promise<void> {
   const extra = patch.summary
     ? {
+        summary: sharedSummary(patch.summary),
         distance_m: patch.summary.distance,
         max_2s: patch.summary.records.s2,
         max_10s: patch.summary.records.s10,
@@ -280,9 +295,14 @@ let cacheDb: UseStore | null = null
 const trackCache = () => (cacheDb ??= createStore('foillog-cloud-tracks', 'tracks'))
 
 export async function loadTrack(s: Pick<CloudSession, 'id' | 'track_path'>): Promise<SessionData> {
+  // Imported on this device: the original, the only copy with the heart rate.
+  const own = (await listSessions()).find((x) => x.cloudId === s.id)
+  const original = own && (await getSessionData(own.id))
+  if (original) return original
   try {
     const cached = await get<SessionData>(s.id, trackCache())
-    if (cached) return cached
+    // One kept here from when the heart rate was shared may still have it.
+    if (cached) return { ...cached, track: { ...cached.track, hr: null } }
   } catch {
     // No IndexedDB here: download every time.
   }
@@ -296,6 +316,34 @@ export async function loadTrack(s: Pick<CloudSession, 'id' | 'track_path'>): Pro
     // Not cached; fine.
   }
   return data
+}
+
+const CLEANED = 'foillog-heart-rate-out'
+
+/** Until the end of 2026 the heart rate went up with the track: takes it out of the rider's own, once on each device. */
+export async function takeOutHeartRates(userId: string): Promise<void> {
+  if (localStorage.getItem(CLEANED) === userId) return
+  // The Vakaros has none.
+  const rows = check(await supabase.from('sessions').select('track_path').eq('user_id', userId).neq('format', 'vkx').not('track_path', 'is', null))
+  const tracks = supabase.storage.from('tracks')
+  for (const { track_path: path } of rows as { track_path: string }[]) {
+    const { data: file, error } = await tracks.download(path)
+    // A file that is not there any more has nothing to take out; anything else, and it is for the next time.
+    if (error && !(await tracks.exists(path)).data) continue
+    if (error) throw new Error(friendlyError(error))
+    const without = await withoutHeartRate(file)
+    if (without) check(await tracks.upload(path, without, { upsert: true, contentType: 'application/gzip' }))
+  }
+  localStorage.setItem(CLEANED, userId)
+}
+
+/** For who signs out: the crew's tracks go from this device. */
+export async function forgetTracks(): Promise<void> {
+  try {
+    await clear(trackCache())
+  } catch {
+    // No IndexedDB here: nothing was kept.
+  }
 }
 
 // ─── Gear (kept in the profile, so every device sees the same list)
@@ -375,6 +423,32 @@ export async function removeNotePhotos(userId: string, photos: NotePhoto[]): Pro
   if (!photos.length) return
   const r = await supabase.storage.from(PHOTOS).remove(photos.map((p) => photoPath(userId, p)))
   if (r.error) console.warn('Foto non rimosse dall’archivio', r.error)
+}
+
+// ─── The account
+
+/** Empties the rider's folder in a bucket: a thousand files at a time at most. */
+async function emptyFolder(bucket: string, userId: string): Promise<void> {
+  const files = supabase.storage.from(bucket)
+  for (;;) {
+    const { data, error } = await files.list(userId, { limit: 1000 })
+    if (error) throw new Error(friendlyError(error))
+    if (!data.length) return
+    const gone = await files.remove(data.map((f) => `${userId}/${f.name}`))
+    if (gone.error) throw new Error(friendlyError(gone.error))
+    if (!gone.data.length) throw new Error('Non riesco a eliminare i file dal server: riprova tra poco.')
+  }
+}
+
+/** Deletes the rider's account, with all they ever uploaded. */
+export async function deleteAccount(userId: string): Promise<void> {
+  // The database answers false while there are files left. Asked before touching them, it also tells
+  // whether it can be done at all, so that nothing is lost by halves.
+  const gone = async () => check(await supabase.rpc('delete_account')) as boolean
+  if (await gone()) return
+  await emptyFolder('tracks', userId)
+  await emptyFolder(PHOTOS, userId)
+  if (!(await gone())) throw new Error('Non riesco a eliminare tutti i file dal server: riprova tra poco.')
 }
 
 // ─── Kudos and comments

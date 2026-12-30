@@ -4,7 +4,7 @@ import { useConfirm } from '../components/Confirm'
 import { Avatar, RequireAuth } from '../components/RequireAuth'
 import { btnGhost, btnPrimary, btnSecondary, card } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { createCrew, crewNameByCode, inviteLink, joinCrew, leaveCrew, myCrews, type Crew } from '../lib/cloud'
+import { createCrew, crewNameByCode, inviteLink, joinCrew, leaveCrew, myCrews, removeMember, renewInvite, type Crew } from '../lib/cloud'
 
 export default function CrewPage() {
   return (
@@ -24,6 +24,8 @@ function Crews() {
   const [copied, setCopied] = useState<string | null>(null)
   // Already in a crew, making another or joining one is behind a button.
   const [open, setOpen] = useState<'join' | 'create' | null>(null)
+  /** The crew its owner is changing: who is in it, and the invite code. */
+  const [managing, setManaging] = useState<string | null>(null)
   const confirm = useConfirm()
 
   const load = useCallback(() => {
@@ -55,15 +57,23 @@ function Crews() {
 
       {crews?.map((c) => {
         const link = inviteLink(c.invite_code)
+        const mine = c.members.some((m) => m.user_id === user?.id && m.role === 'owner')
+        const changing = mine && managing === c.id
+        const after = c.members.length === 1 ? ' Resta vuota, quindi viene eliminata.' : mine ? ' La gestirà chi c’è da più tempo.' : ''
         return (
           <section key={c.id} className={`${card} max-w-2xl space-y-3 p-4`}>
             <div className="flex items-start gap-2">
               <h2 className="min-w-0 flex-1 font-display text-[24px] leading-tight font-bold">{c.name}</h2>
+              {mine && (
+                <button type="button" className={btnGhost} aria-pressed={changing} onClick={() => setManaging(changing ? null : c.id)}>
+                  {changing ? 'Fatto' : 'Gestisci'}
+                </button>
+              )}
               <button
                 type="button"
                 className={`${btnGhost} text-critical`}
                 onClick={async () => {
-                  if (await confirm(`Uscire dalla crew «${c.name}»? Non vedrai più le loro uscite.`, { confirmLabel: 'Esci', danger: true }))
+                  if (await confirm(`Uscire dalla crew «${c.name}»? Non vedrai più le loro uscite.${after}`, { confirmLabel: 'Esci', danger: true }))
                     void run(() => leaveCrew(c.id, user!.id))
                 }}
               >
@@ -79,6 +89,25 @@ function Crews() {
                       {m.user_id === user?.id ? 'Tu' : (m.profile?.display_name ?? 'Rider')}
                     </span>
                   </Link>
+                  {changing && m.user_id !== user?.id && (
+                    <button
+                      type="button"
+                      className={`${btnGhost} w-full text-critical`}
+                      disabled={busy}
+                      onClick={async () => {
+                        const who = m.profile?.display_name ?? 'questa persona'
+                        if (
+                          await confirm(`Togliere ${who} dalla crew «${c.name}»? Cambia anche il codice d’invito, così non può rientrare con quello vecchio.`, {
+                            confirmLabel: 'Togli',
+                            danger: true,
+                          })
+                        )
+                          void run(() => removeMember(c.id, m.user_id))
+                      }}
+                    >
+                      Togli
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -88,6 +117,19 @@ function Crews() {
                 <span className="font-display text-[26px] leading-tight font-bold tracking-wide tabular select-all">{c.invite_code}</span>
               </p>
               <div className="flex flex-wrap gap-2">
+                {changing && (
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    disabled={busy}
+                    onClick={async () => {
+                      if (await confirm('Cambiare il codice d’invito? Quello di adesso e i link già mandati smettono di funzionare.', { confirmLabel: 'Cambia' }))
+                        void run(() => renewInvite(c.id))
+                    }}
+                  >
+                    Cambia codice
+                  </button>
+                )}
                 {typeof navigator.share === 'function' && (
                   <button
                     type="button"
@@ -173,7 +215,7 @@ function Crews() {
             <input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              maxLength={12}
+              maxLength={20}
               name="inviteCode"
               autoComplete="off"
               spellCheck={false}

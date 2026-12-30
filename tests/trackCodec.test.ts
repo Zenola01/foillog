@@ -36,4 +36,13 @@ describe('track storage format', () => {
     expect(b.summary.records.s10).toBeCloseTo(a.summary.records.s10!, 2)
     expect(b.maneuvers.length).toBe(a.maneuvers.length)
   })
+
+  it('leaves the heart rate out: it stays on the rider\'s device', async () => {
+    const tr = simTrack({ windFrom: 270, legs: [{ twa: 55, seconds: 20, kn: 16 }], hz: 1 }, true)
+    tr.hr = Float32Array.from(tr.t, () => 143)
+    const blob = await encodeTrackFile(tr, null)
+    const text = await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    expect(text).not.toContain('"hr"')
+    expect((await decodeTrackFile(blob)).track.hr).toBeNull()
+  })
 })

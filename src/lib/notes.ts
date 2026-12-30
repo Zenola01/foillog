@@ -50,6 +50,9 @@ export async function sendPhotos(userId: string, n: Note, had: NotePhoto[]): Pro
   return sent.length === n.photos.length ? n : { ...n, photos: sent }
 }
 
+/** Signed out, this device keeps the pictures of its own notes and nothing else. */
+export const forgetPictures = () => cleanPictures(readLocal().map((n) => n.photos))
+
 type Loaded = { userId: string; notes: Note[]; error?: undefined } | { userId: string; notes?: undefined; error: string }
 
 export function useNotes() {
@@ -84,9 +87,8 @@ export function useNotes() {
     }
   }, [userId])
 
-  // Signed out, this device keeps the pictures of its own notes and nothing else.
   useEffect(() => {
-    if (ready && !userId) void cleanPictures(readLocal().map((n) => n.photos))
+    if (ready && !userId) void forgetPictures()
   }, [ready, userId])
 
   const mine = userId && loaded?.userId === userId ? loaded : null

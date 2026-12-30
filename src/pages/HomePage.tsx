@@ -335,7 +335,7 @@ export default function HomePage() {
           </div>
         </section>
       ))}
-      {(welcome || listed.length > 0) && <p className="px-1 text-xs text-muted">{welcome ? PICTURE_CREDIT : LIST_CREDIT}.</p>}
+      {(welcome || latest || listed.length > 0) && <p className="px-1 text-xs text-muted">{welcome ? PICTURE_CREDIT : LIST_CREDIT}.</p>}
       {user && more && rows && (
         <button
           type="button"

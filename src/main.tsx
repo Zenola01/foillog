@@ -9,8 +9,17 @@ import App from './App.tsx'
 const request = new URLSearchParams(location.search).get('authorization_id')
 if (request) history.replaceState(null, '', `${location.pathname}#/appunti/claude/consenti?${new URLSearchParams({ authorization_id: request })}`)
 
+// Inside a page of another site, a tap meant for that page could land on a button here: there FoilLog is only a link to itself.
+const framed = window.top !== window.self
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {framed ? (
+      <a href={location.href} target="_blank" rel="noreferrer">
+        Apri FoilLog
+      </a>
+    ) : (
+      <App />
+    )}
   </StrictMode>,
 )

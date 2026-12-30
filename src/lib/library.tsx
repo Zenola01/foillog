@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useAuth } from './auth'
-import { shareSession } from './cloud'
+import { shareSession, takeOutHeartRates } from './cloud'
 import { demoFiles, demoModelWind, demoStartTime } from './demo'
 import { analyzeInWorker, importInWorker, type ImportResult } from './engine'
 import { fetchModelWind } from './openMeteo'
@@ -72,6 +72,8 @@ interface LibraryValue {
   removeByCloudId: (cloudId: string) => Promise<void>
   /** The crew copy was removed: keep the session on this device only. */
   forgetCloud: (cloudId: string) => Promise<string | null>
+  /** The rider's account was deleted, and the crew copies with it: the sessions stay on this device only. */
+  forgetClouds: () => Promise<void>
   /** Increases whenever something was shared, so crew lists reload. */
   cloudVersion: number
 }
@@ -94,6 +96,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh()
   }, [refresh])
+  useEffect(() => {
+    // Offline, or something in the way: the next time the app opens.
+    if (userId) takeOutHeartRates(userId).catch((e) => console.warn('Battito non ancora tolto dalle tracce caricate', e))
+  }, [userId])
 
   const setJob = (key: string, patch: Partial<ImportJob>) =>
     setJobs((js) => js.map((j) => (j.key === key ? { ...j, ...patch } : j)))
@@ -326,6 +332,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [refresh],
   )
 
+  const forgetClouds = useCallback(async () => {
+    for (const { cloudId, ...rest } of await listSessions()) if (cloudId) await saveSession(rest)
+    await refresh()
+  }, [refresh])
+
   const value = useMemo<LibraryValue>(
     () => ({
       sessions,
@@ -344,6 +355,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       mirror,
       removeByCloudId,
       forgetCloud,
+      forgetClouds,
       cloudVersion,
     }),
     [
@@ -361,6 +373,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       mirror,
       removeByCloudId,
       forgetCloud,
+      forgetClouds,
       cloudVersion,
     ],
   )

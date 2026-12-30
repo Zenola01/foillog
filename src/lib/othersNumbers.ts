@@ -1,4 +1,4 @@
-import { createStore, get, set, type UseStore } from 'idb-keyval'
+import { clear, createStore, get, set, type UseStore } from 'idb-keyval'
 import { useEffect, useState } from 'react'
 import { lacksOwnWind, lacksPerf, perfKey } from './analysis/scores'
 import { loadTrack, type CloudSession } from './cloud'
@@ -17,6 +17,16 @@ interface OthersNumbers {
 
 /** Since the app started, so that coming back to the list asks for nothing twice. */
 const asked = new Map<string, Promise<OthersNumbers>>()
+
+/** For who signs out: what was worked out from the others' sessions goes from this device. */
+export async function forgetNumbers(): Promise<void> {
+  asked.clear()
+  try {
+    await clear(othersStore())
+  } catch {
+    // No IndexedDB here: nothing was kept.
+  }
+}
 
 /** Worked out from the track the first time, then kept on this device. */
 function othersNumbers(r: CloudSession, foilOnKn: number): Promise<OthersNumbers> {

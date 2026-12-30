@@ -5,7 +5,7 @@ import { prefersReducedMotion, useInView } from '../lib/motion'
 const tileUrl = (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
 
 /** Whose the satellite pictures are. */
-export const PICTURE_CREDIT = 'Immagini satellitari © Esri, Maxar, Earthstar Geographics e la comunità GIS'
+export const PICTURE_CREDIT = 'Foto satellitari Esri, Vantor, Earthstar Geographics e la comunità GIS (Powered by Esri)'
 /** Under a list of sessions: the pictures, and the names of the places they started from. */
 export const LIST_CREDIT = `${PICTURE_CREDIT}; località © OpenStreetMap`
 

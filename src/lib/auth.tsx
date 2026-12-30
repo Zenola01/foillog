@@ -20,12 +20,15 @@ interface AuthValue {
 
 const Ctx = createContext<AuthValue | null>(null)
 
+/** Characters in a new password; those chosen when six were enough still work. */
+export const MIN_PASSWORD = 8
+
 /** Supabase and network errors, in words a rider understands. */
 export function friendlyError(e: unknown): string {
   const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e)
   if (/invalid login credentials/i.test(msg)) return 'Email o password non corretti.'
   if (/already registered|already exists/i.test(msg)) return 'Esiste già un account con questa email: usa «Entra».'
-  if (/password should be at least|weak password/i.test(msg)) return 'La password deve avere almeno 6 caratteri.'
+  if (/password should be at least|weak password/i.test(msg)) return `La password deve avere almeno ${MIN_PASSWORD} caratteri.`
   if (/unable to validate email|invalid email|email address .* is invalid/i.test(msg)) return 'Controlla l’indirizzo email.'
   if (/rate limit|too many/i.test(msg)) return 'Troppi tentativi: riprova tra qualche minuto.'
   if (/column .* does not exist|could not find the (.* column|function)/i.test(msg))

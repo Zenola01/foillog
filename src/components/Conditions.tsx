@@ -8,7 +8,7 @@ import { compass, fmtSpeed, SPEED_SHORT, type SpeedUnit } from '../lib/units'
 import { waterState, waveLabel } from '../lib/water'
 import { btnGhost, btnPrimary, btnSecondary, card, StatTile, zones } from './ui'
 import { WaterFields } from './WaterFields'
-import { WindRose } from './Wind'
+import { ModelCredit, WindRose } from './Wind'
 import { WindDial } from './WindDial'
 import { WindInput } from './WindInput'
 
@@ -120,7 +120,7 @@ export function Conditions({
       )}
       {model && (
         <p className="text-xs text-ink-2">
-          Modello meteo: {fmtSpeed(model.speed, unit)} {u}, raffiche {fmtSpeed(model.gust, unit)}, da {compass(model.dir)}
+          Modello meteo (<ModelCredit />): {fmtSpeed(model.speed, unit)} {u}, raffiche {fmtSpeed(model.gust, unit)}, da {compass(model.dir)}
         </p>
       )}
     </div>

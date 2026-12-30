@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { btnPrimary, card, Segmented } from '../components/ui'
-import { useAuth } from '../lib/auth'
+import { MIN_PASSWORD, useAuth } from '../lib/auth'
 
 export default function LoginPage() {
   const { user, signIn, signUp } = useAuth()
@@ -62,12 +62,12 @@ export default function LoginPage() {
           <input required name="email" spellCheck={false} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" className={input} />
         </label>
         <label className="block text-sm">
-          <span className="text-ink-2">Password{mode === 'signup' ? ' (almeno 6 caratteri)' : ''}</span>
+          <span className="text-ink-2">Password{mode === 'signup' ? ` (almeno ${MIN_PASSWORD} caratteri)` : ''}</span>
           <input
             required
             name="password"
             type="password"
-            minLength={6}
+            minLength={mode === 'signup' ? MIN_PASSWORD : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
@@ -80,7 +80,21 @@ export default function LoginPage() {
         </button>
       </form>
       <p className="px-1 text-xs text-ink-2">
-        Password dimenticata? Chiedi a chi ha creato la crew: può reimpostarla dalla pagina del progetto su Supabase.
+        {mode === 'signup' ? (
+          <>
+            Dai 14 anni in su. Che cosa conserva FoilLog e chi lo vede:{' '}
+            <Link to="/privacy" target="_blank" className="underline">
+              Privacy
+            </Link>
+          </>
+        ) : (
+          <>
+            Password dimenticata? Scrivi a{' '}
+            <Link to="/privacy" className="underline">
+              chi gestisce FoilLog
+            </Link>
+          </>
+        )}
       </p>
     </div>
   )
