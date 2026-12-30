@@ -9,7 +9,7 @@ import { card, Segmented } from './ui'
 const count = (n: number) => (n === 1 ? 'Un’uscita' : `${n} uscite`)
 
 const ASPECTS: { key: keyof SessionScores; label: string }[] = [
-  { key: 'overall', label: 'Overall' },
+  { key: 'overall', label: 'Totale' },
   { key: 'up', label: 'Bolina' },
   { key: 'down', label: 'Poppa' },
   { key: 'tack', label: 'Virate' },

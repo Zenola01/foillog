@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CoastThumb, LIST_CREDIT, PICTURE_CREDIT } from '../components/CoastThumb'
+import { DayStamp } from '../components/DayStamp'
 import { FeedCard } from '../components/FeedCard'
 import { FileDrop } from '../components/FileDrop'
 import { IconPlay, IconShare, IconX, Logo } from '../components/icons'
-import { ScoreHero, SessionLine } from '../components/Scores'
+import { LastSession, SessionLine } from '../components/Scores'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented, Skeleton } from '../components/ui'
 import { averageScores, lacksPerf, sessionScores } from '../lib/analysis/scores'
 import { useAuth } from '../lib/auth'
@@ -13,14 +14,12 @@ import { byDay } from '../lib/crewStats'
 import { demoPreview } from '../lib/demo'
 import { useHistory } from '../lib/history'
 import { useLibrary, type ImportJob } from '../lib/library'
-import { lineOf, ownTitle } from '../lib/sessionLine'
+import { lineOf } from '../lib/sessionLine'
 import { useMissingScores } from '../lib/missingScores'
 import { useOthersPerf } from '../lib/othersNumbers'
-import { usePlace } from '../lib/places'
 import { isMyName, useSettings, type Settings } from '../lib/settings'
 import type { SessionRecord } from '../lib/store'
 import type { SessionSummary } from '../lib/types'
-import { fmtShortDate, fmtTime } from '../lib/units'
 
 const STATUS: Record<ImportJob['status'], string> = {
   reading: 'Lettura…',
@@ -35,42 +34,12 @@ const STATUS: Record<ImportJob['status'], string> = {
 
 const PAGE = 30
 
-/** How your latest session reads at the head of your list: as in the list, with its day. */
-function heroText(title: string, place: string | null | undefined, at: number) {
-  const own = ownTitle(title)
-  const when = `${fmtShortDate(at)}, ${fmtTime(at)}`
-  const heading = own || place || when
-  return { heading, about: [own && place, heading !== when && when].filter(Boolean).join(', ') }
-}
-
-const WEEKDAY = new Intl.DateTimeFormat('it-IT', { weekday: 'short' })
-const MONTH = new Intl.DateTimeFormat('it-IT', { month: 'short' })
-
-/** What heads a day (today, yesterday or the day of the week), and its year if it is not this one. */
-function dayWords(d: Date): { top: string; year: string } {
-  const today = new Date()
-  const yest = new Date()
-  yest.setDate(today.getDate() - 1)
-  const same = (a: Date, b: Date) => a.toDateString() === b.toDateString()
-  return {
-    top: same(d, today) ? 'Oggi' : same(d, yest) ? 'Ieri' : WEEKDAY.format(d),
-    year: d.getFullYear() === today.getFullYear() ? '' : ` ${String(d.getFullYear()).slice(2)}`,
-  }
-}
-
-/** A day as in a ship's log: down the left of its sessions, staying in sight while they scroll past. */
-function DayMark({ at }: { at: number }) {
-  const d = new Date(at)
-  const { top, year } = dayWords(d)
+/** The day down the left of its sessions, staying in sight while they scroll past. */
+function DayMark({ at, as: Tag }: { at: number; as: 'h2' | 'h3' }) {
   return (
-    <h2 className="sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-10 self-start text-center font-display leading-none md:top-3">
-      <span className="block text-[15px] font-semibold text-ink-2 first-letter:uppercase">{top}</span>
-      <span className="big-number my-0.5 block text-[34px]">{d.getDate()}</span>
-      <span className="block text-[15px] font-semibold whitespace-nowrap text-ink-2">
-        {MONTH.format(d)}
-        {year}
-      </span>
-    </h2>
+    <Tag className="sticky top-[calc(env(safe-area-inset-top)+0.75rem)] z-10 self-start md:top-3">
+      <DayStamp at={at} />
+    </Tag>
   )
 }
 
@@ -152,17 +121,8 @@ export default function HomePage() {
   }, [rows, othersPerf, view, myLocal, local])
   // The crew's project answers after this device: the head waits for it, or it would change under your eyes.
   const waiting = !!user && loaded.mine == null && !listError
-  // Your latest session with an overall score heads your own list.
-  const latest = useMemo(() => {
-    if (view !== 'mine' || waiting) return null
-    for (const g of days) {
-      for (const e of g.items) {
-        const scores = e.row ? sessionScores(e.row.summary.perf, e.row.wind_speed) : sessionScores(e.rec.summary.perf, e.rec.windSpeed)
-        if (scores?.overall != null) return { e, scores }
-      }
-    }
-    return null
-  }, [view, waiting, days])
+  // Your last session heads your own list.
+  const latest = view === 'mine' && !waiting ? days[0]?.items[0] : undefined
   // Your average scores over all your sessions, in the crew and on this device (not the examples);
   // those in the list are the freshest (brought up to date as they are worked out again).
   const history = useHistory(view === 'mine' ? userId : null)
@@ -177,13 +137,9 @@ export default function HomePage() {
       ...myLocal.flatMap((s) => (s.demo ? [] : [sessionScores(s.summary.perf, s.windSpeed)])),
     ])
   }, [view, history, loaded.mine, myLocal])
-  // Without a crew spot, the place it started from.
-  const latestPlace = usePlace(latest && !latest.e.row?.spot ? (latest.e.row ? latest.e.row.preview[0] : latest.e.rec.preview[0]) : null)
   const canShareRec = (s: SessionRecord) => !!user && !s.demo && isMine(s)
-  // The session at the head is not repeated in the list, unless it still has to be sent to the crew.
-  const listed = days
-    .map((g) => ({ ...g, items: g.items.filter((e) => e !== latest?.e || (e.rec != null && canShareRec(e.rec))) }))
-    .filter((g) => g.items.length > 0)
+  // The one at the head is not repeated in the list.
+  const listed = days.map((g) => ({ ...g, items: g.items.filter((e) => e !== latest) })).filter((g) => g.items.length > 0)
 
   const onFiles = async (files: File[]) => {
     const created = await importFiles(files)
@@ -205,19 +161,22 @@ export default function HomePage() {
   // No session of your own yet: a picture and how to bring the first take the place of your list.
   const empty = sessions != null && myLocal.length === 0 && (!user || loaded.mine?.length === 0)
   const welcome = view === 'mine' && empty
+  // What the page shows first is what it is called; nothing until that is known.
+  const known = ready && sessions != null
+  const title = view === 'feed' || (known && !waiting && !latest) ? 'Uscite' : !known ? '' : latest?.rec?.demo ? 'Esempio' : 'Ultima uscita'
 
   return (
     <div className="space-y-5">
       {/* On a phone the picture at the head of your list starts behind this row, which lets taps through. */}
       <div className={`pointer-events-none relative z-10 flex h-11 items-center justify-between gap-3 [&>*]:pointer-events-auto ${latest || welcome ? 'max-md:text-white' : ''}`}>
-        <h1 className="page-title">
+        <h1 className="page-title text-[clamp(1.85rem,9.6vw,2.5rem)] whitespace-nowrap">
           {empty && (
             <span translate="no" className="flex items-center gap-2 md:hidden">
               <Logo className="h-8 w-8" />
               FoilLog
             </span>
           )}
-          <span className={empty ? 'max-md:hidden' : ''}>Uscite</span>
+          <span className={empty ? 'max-md:hidden' : ''}>{title}</span>
         </h1>
         <Segmented
           label="Quali uscite vedere"
@@ -238,17 +197,20 @@ export default function HomePage() {
         <div className={welcome ? '' : 'space-y-4 lg:sticky lg:top-4'}>
           {waiting && <div className="water-hero skeleton" />}
           {latest && (
-            <Link to={latest.e.row ? `/c/${latest.e.row.id}` : `/s/${latest.e.rec.id}`} className="press block md:rounded-3xl">
-              <ScoreHero
-                scores={latest.scores}
-                average={average}
-                {...heroText((latest.e.row ?? latest.e.rec).title, latest.e.row?.spot?.name ?? latestPlace, latest.e.at)}
-                track={latest.e.row ? latest.e.row.preview : latest.e.rec.preview}
-                windDir={(latest.e.row ?? latest.e.rec).summary.windDir}
-                windSpeed={latest.e.row ? latest.e.row.wind_speed : latest.e.rec.windSpeed}
-                unit={settings.speedUnit}
-              />
-            </Link>
+            <div>
+              <Link to={latest.row ? `/c/${latest.row.id}` : `/s/${latest.rec.id}`} className="press block md:rounded-3xl">
+                <LastSession
+                  s={latest.row ?? latest.rec}
+                  at={latest.at}
+                  windSpeed={latest.row ? latest.row.wind_speed : latest.rec.windSpeed}
+                  spot={latest.row?.spot?.name}
+                  line={(place) => lineOf(latest.row ?? latest.rec, place, latest.row?.visibility === 'private' && 'solo per te')}
+                  average={average}
+                  settings={settings}
+                />
+              </Link>
+              {latest.rec && canShareRec(latest.rec) && <ShareButton state={sharing[latest.rec.id]} onShare={() => shareOne(latest.rec.id)} />}
+            </div>
           )}
           {welcome ? (
             <Welcome
@@ -332,9 +294,10 @@ export default function HomePage() {
       {user && rows == null && !listError && <Skeleton label={view === 'mine' ? 'Carico le tue uscite' : 'Carico il feed della crew'} />}
       {view === 'feed' && user && rows != null && days.length === 0 && !!crewCount && <p className="text-sm text-ink-2">Ancora nessuna uscita nella crew.</p>}
 
+      {latest && listed.length > 0 && <h2 className="page-title pt-2 text-[28px] lg:pt-0">Uscite precedenti</h2>}
       {listed.map((g) => (
         <section key={g.key} className={`grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-2.5 ${view === 'feed' ? 'pb-3' : ''}`}>
-          <DayMark at={g.items[0].at} />
+          <DayMark at={g.items[0].at} as={latest ? 'h3' : 'h2'} />
           <div className="min-w-0 space-y-3">
             {view === 'feed' && new Set(g.items.flatMap((e) => e.row?.user_id ?? [])).size > 1 && (
               <Link to={`/giornata/${g.key}`} className={`${btnSecondary} w-full lg:w-auto`}>
@@ -476,15 +439,20 @@ function LocalCard({
 }) {
   return (
     <OutingCard to={`/s/${s.id}`} s={s} windSpeed={s.windSpeed} spot={null} about={[showRider && s.rider, s.demo && 'esempio']} {...rest}>
-      {canShare && (
-        <div className="mt-1 flex items-center gap-2 pl-[6.5rem]">
-          <button type="button" className={`${btnGhost} -ml-3`} onClick={onShare} disabled={sharing === 'busy'}>
-            <IconShare width={16} height={16} />
-            {sharing === 'busy' ? 'Invio…' : 'Condividi con la crew'}
-          </button>
-          {sharing && sharing !== 'busy' && <span className="text-xs text-critical">{sharing}</span>}
-        </div>
-      )}
+      {canShare && <ShareButton state={sharing} onShare={onShare} className="pl-[6.5rem]" />}
     </OutingCard>
+  )
+}
+
+/** Sends a session kept on this device to the crew. `state`: on its way, or why it did not go. */
+function ShareButton({ state, onShare, className = '' }: { state?: 'busy' | string; onShare: () => void; className?: string }) {
+  return (
+    <div className={`mt-1 flex items-center gap-2 ${className}`}>
+      <button type="button" className={`${btnGhost} -ml-3`} onClick={onShare} disabled={state === 'busy'}>
+        <IconShare width={16} height={16} />
+        {state === 'busy' ? 'Invio…' : 'Condividi con la crew'}
+      </button>
+      {state && state !== 'busy' && <span className="text-xs text-critical">{state}</span>}
+    </div>
   )
 }

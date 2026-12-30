@@ -3,9 +3,10 @@ import { useCountUp, useSeen } from '../lib/motion'
 import { usePlace } from '../lib/places'
 import type { Settings } from '../lib/settings'
 import type { SessionPerf, SessionSummary } from '../lib/types'
-import type { SpeedUnit } from '../lib/units'
+import { fmtDist, fmtDuration, fmtSpeed, SPEED_SHORT } from '../lib/units'
 import { CoastThumb } from './CoastThumb'
-import { LedBar } from './ui'
+import { DayStamp } from './DayStamp'
+import { LedBar, StatTile, zones } from './ui'
 import { WindMark } from './Wind'
 
 const TICKS = 50
@@ -33,7 +34,7 @@ export function ScoreDial({ value, mark, size, run }: { value: number | null; ma
     <span
       role="img"
       aria-label={
-        value == null ? 'Punteggio overall non disponibile' : `Punteggio overall ${value} su 100${mark != null ? `, media delle uscite ${mark}` : ''}`
+        value == null ? 'Punteggio non disponibile' : `Punteggio ${value} su 100${mark != null ? `, media delle uscite ${mark}` : ''}`
       }
       className="relative block shrink-0"
       style={{ width: size, height: size }}
@@ -48,7 +49,7 @@ export function ScoreDial({ value, mark, size, run }: { value: number | null; ma
         {value == null ? '–' : shown}
       </span>
       <span aria-hidden className="absolute inset-x-0 bottom-[5%] text-center font-display text-[14px] font-semibold text-ink-2">
-        Overall
+        Punteggio
       </span>
     </span>
   )
@@ -91,59 +92,6 @@ function AverageKey({ sessions, className = '' }: { sessions: number; className?
       <span aria-hidden className="mr-1.5 inline-block h-3 w-[3px] rounded-sm bg-good align-[-2px]" />
       media di {sessions} uscite
     </p>
-  )
-}
-
-/**
- * The head of your own list: the water of your last session, large, with its track drawing itself, and
- * its scores under it. On a phone the picture fills the top of the screen, behind the name of the page.
- */
-export function ScoreHero({
-  scores,
-  average,
-  heading,
-  about,
-  track,
-  windDir,
-  windSpeed,
-  unit,
-}: {
-  scores: SessionScores
-  /** Over the rider's sessions, shown as green notches. */
-  average?: ScoreAverages | null
-  /** As in the list: the name the rider gave the session, else the spot, else the day. */
-  heading: string
-  /** Under it: the spot and the day. */
-  about: string
-  track: [number, number][]
-  windDir: number | null | undefined
-  windSpeed: number | null | undefined
-  unit: SpeedUnit
-}) {
-  const [ref, seen] = useSeen<HTMLDivElement>()
-  const over = notchedOver(scores, average)
-  return (
-    <div ref={ref} className="md:overflow-hidden md:rounded-3xl md:bg-surface">
-      <div className="water-hero">
-        <CoastThumb points={track} draw={seen} runner weight={2.2} className="water-hero-track size-full" />
-        <span aria-hidden className="water-hero-shade absolute inset-0" />
-        <div className="absolute inset-x-4 bottom-3 flex items-end gap-3 text-white">
-          <div className="min-w-0 flex-1">
-            <p className="sr-only">La tua ultima uscita</p>
-            <p className="line-clamp-2 font-display text-[32px] leading-[1.02] font-bold text-balance">{heading}</p>
-            {about && <p className="mt-1 truncate text-[15px] leading-tight text-white/80">{about}</p>}
-          </div>
-          <WindMark dir={windDir} speed={windSpeed} unit={unit} className="shrink-0 font-display text-[22px] leading-tight font-semibold" />
-        </div>
-      </div>
-      <div className="flex items-center gap-4 pt-3 md:p-4">
-        <ScoreDial value={scores.overall} mark={average?.overall} size={136} run={seen} />
-        <div className="min-w-0 flex-1">
-          <ScoreParts scores={scores} average={average} className="space-y-2" />
-          {over != null && <AverageKey sessions={over} className="mt-2.5" />}
-        </div>
-      </div>
-    </div>
   )
 }
 
@@ -197,6 +145,55 @@ interface LineProps {
    */
   line: LineText
   settings: Settings
+}
+
+/**
+ * The head of your own list, your last session: its day as the list writes it, the water it was sailed
+ * on, large, with the track drawing itself, and its scores, or a few figures when there is nothing to
+ * score. On a phone the picture fills the top of the screen, behind the name of the page.
+ */
+export function LastSession({ s, at, windSpeed, spot, line, average, settings }: LineProps & { at: number; average?: ScoreAverages | null }) {
+  const [ref, seen] = useSeen<HTMLDivElement>()
+  const place = usePlace(spot ? null : s.preview[0], seen)
+  const { heading, about = [] } = line(spot || place)
+  const rest = about.filter(Boolean).join(', ')
+  const scores = sessionScores(s.summary.perf, windSpeed)
+  const over = scores && notchedOver(scores, average)
+  return (
+    <div ref={ref} className="md:overflow-hidden md:rounded-3xl md:bg-surface">
+      <div className="water-hero">
+        <CoastThumb points={s.preview} draw={seen} runner weight={2.2} className="water-hero-track size-full" />
+        <span aria-hidden className="water-hero-shade absolute inset-0" />
+        <div className="absolute inset-x-4 bottom-3 flex items-end gap-3.5 text-white">
+          <DayStamp at={at} quiet="text-white/80" className="w-11 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="line-clamp-2 font-display text-[32px] leading-[1.02] font-bold text-balance">{heading}</p>
+            <p className="mt-1 flex items-baseline gap-2.5 leading-tight">
+              <WindMark dir={s.summary.windDir} speed={windSpeed} unit={settings.speedUnit} className="shrink-0 font-display text-[20px] font-semibold" />
+              {rest && <span className="min-w-0 truncate text-[15px] text-white/80">{rest}</span>}
+            </p>
+          </div>
+        </div>
+      </div>
+      {scores ? (
+        <div className="flex items-center gap-4 pt-3 md:p-4">
+          <ScoreDial value={scores.overall} mark={average?.overall} size={136} run={seen} />
+          <div className="min-w-0 flex-1">
+            <ScoreParts scores={scores} average={average} className="space-y-2" />
+            {over != null && <AverageKey sessions={over} className="mt-2.5" />}
+          </div>
+        </div>
+      ) : (
+        <div className="pt-3 md:p-4">
+          <div className={`${zones} [--cols:3] md:[--zone:var(--surface-2)]`}>
+            <StatTile small label="Durata" value={fmtDuration(s.summary.duration)} />
+            <StatTile small label="Distanza" value={fmtDist(s.summary.distance, settings.distUnit)} />
+            <StatTile small label="Velocità max" value={fmtSpeed(s.summary.records.s2, settings.speedUnit)} unit={SPEED_SHORT[settings.speedUnit]} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 /** A session in a list: its track on the coast where it was sailed, where and when, the wind, and its overall score. Goes inside a link. */
