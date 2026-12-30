@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { btnSecondary, card } from '../components/ui'
 import { OWNER } from '../config'
+import { SATELLITE_NAMES } from '../lib/satellite'
 
 /** Who receives what, and why. */
 const SERVICES = [
@@ -83,8 +84,8 @@ export default function PrivacyPage() {
         </Part>
         <Part title="Crediti">
           <p>
-            Foto satellitari Esri, Vantor, Earthstar Geographics e la comunità GIS (Powered by <Out href="https://www.esri.com">Esri</Out>): si guardano qui, non si estraggono né si ridistribuiscono, secondo
-            le <Out href="https://www.esri.com/en-us/legal/requirements/arcgis-location-platform-agreement">condizioni di Esri</Out>. Mappe{' '}
+            Foto satellitari {SATELLITE_NAMES} (Powered by <Out href="https://www.esri.com">Esri</Out>): si guardano qui, non si estraggono né si ridistribuiscono, secondo le{' '}
+            <Out href="https://www.esri.com/en-us/legal/requirements/arcgis-location-platform-agreement">condizioni di Esri</Out>. Mappe{' '}
             <Out href="https://openfreemap.org">OpenFreeMap</Out>, © <Out href="https://www.openmaptiles.org">OpenMapTiles</Out>. Dati delle mappe e nomi dei posti ©{' '}
             <Out href="https://www.openstreetmap.org/copyright">OpenStreetMap</Out>, cercati con <Out href="https://nominatim.org">Nominatim</Out>. Vento e altitudini{' '}
             <Out href="https://open-meteo.com/">Open-Meteo</Out> (<Out href="https://creativecommons.org/licenses/by/4.0/deed.it">CC BY 4.0</Out>).
