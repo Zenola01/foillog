@@ -342,6 +342,8 @@ describe('supabase schema', () => {
     it('passes to who has been in it longest when its owner leaves, and goes with the last one', async () => {
       const { invite_code } = (await crew())!
       await join(C, invite_code)
+      // The clock here ticks once a millisecond: without this, now and then both joined at the same moment.
+      await db.query(`update public.crew_members set joined_at = joined_at - interval '1 minute' where user_id = $1`, [C])
       await join(B, invite_code)
       await leave(A)
       expect(await rows(`select user_id, role from public.crew_members order by joined_at`)).toEqual([
