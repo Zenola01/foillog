@@ -11,10 +11,13 @@ const POLAR_MIN_SECONDS = 5
  */
 const AWAY_FROM_TURNS_MS = 4000
 
-/** How the polar is worked out; a summary with an older one gets it worked out again. */
-export const POLAR_VERSION = 2
+/**
+ * How the polar is worked out, less the manoeuvres; a summary with an older one gets everything worked
+ * out again. 3: the falls while turning, and those under water without GPS, are manoeuvres too.
+ */
+export const POLAR_VERSION = 3
 
-/** A summary whose polar was worked out the older way, with the moments around the manoeuvres in it. */
+/** A summary whose polar, and manoeuvres, were worked out the older way. */
 export const lacksPolar = (s: SessionSummary) => s.windDir != null && s.polarV !== POLAR_VERSION
 
 /**

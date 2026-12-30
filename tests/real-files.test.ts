@@ -102,6 +102,17 @@ describe.skipIf(files.length === 0)('real sessions', () => {
     }
   })
 
+  it.skipIf(!files.includes('Atlas III 29-12-2026.vkx'))('falls while turning count as failed manoeuvres', () => {
+    // 29/12/2026: a jibe and a tack cut short by a fall, and a jibe that never got its speed back.
+    const name = 'Atlas III 29-12-2026.vkx'
+    const buf = readFileSync(join(DIR, name))
+    const parsed = parseFile(name, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer)
+    const { maneuvers, summary } = analyzeTrack(processTrack(parsed.track).track, parsed.wind, { foilOnKn: 7, windOverride: 297 })
+    expect([summary.jibesFoiled, summary.jibes, summary.tacksFoiled, summary.tacks]).toEqual([4, 6, 3, 5])
+    expect(maneuvers.filter((m) => m.fell).map((m) => m.kind)).toEqual(['jibe', 'jibe', 'tack'])
+    expect(summary.falls).toBe(6)
+  })
+
   it.skipIf(!files.includes('Atlas III 19-12-2026.vkx'))('a session of reaches with a few real runs has a downwind score', () => {
     // 19/12/2026: back and forth across the wind, 70 s beyond 130° and about 4 minutes from 115°.
     const name = 'Atlas III 19-12-2026.vkx'
