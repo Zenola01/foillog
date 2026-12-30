@@ -304,7 +304,7 @@ function gearUse(items) {
 			foilTime: 0,
 			distance: 0,
 			best10s: null,
-			first: Infinity,
+			first: 1e400,
 			last: 0
 		};
 		use.set(g.id, {
@@ -611,7 +611,7 @@ function sessionList(all, q, now) {
 		...s.gear.map(gearLabel)
 	]));
 	const byWind = q.vento_min != null || q.vento_max != null;
-	const found = named.filter((s) => !byWind || s.windSpeed != null && knots(s.windSpeed) >= (q.vento_min ?? 0) && knots(s.windSpeed) <= (q.vento_max ?? Infinity));
+	const found = named.filter((s) => !byWind || s.windSpeed != null && knots(s.windSpeed) >= (q.vento_min ?? 0) && knots(s.windSpeed) <= (q.vento_max ?? 1e400));
 	const left = found.length - q.quante;
 	const noWind = byWind ? named.filter((s) => s.windSpeed == null).length : 0;
 	const unnamed = q.cerca ? inDays.filter((s) => !s.named && !named.includes(s)).length : 0;
