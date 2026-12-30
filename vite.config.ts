@@ -8,8 +8,6 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { POLICY } from './policy.ts'
 import { OWNER } from './src/config.ts'
 
-if (process.env.GITHUB_ACTIONS && !(OWNER.name && OWNER.email)) throw new Error('Nella pagina Privacy mancano il nome e il contatto di chi gestisce il sito: src/config.ts')
-
 /** A line from git about the commit being built, or empty outside a repository. */
 const git = (args: string) => {
   try {
@@ -24,6 +22,17 @@ const policy: Plugin = {
   name: 'policy',
   apply: 'build',
   transformIndexHtml: (html) => html.replace('<meta charset="UTF-8" />', `$&\n    <meta http-equiv="Content-Security-Policy" content="${POLICY}" />`),
+}
+
+/** What the site is not published without. */
+const needed: Plugin = {
+  name: 'needed',
+  apply: 'build',
+  configResolved() {
+    if (!process.env.GITHUB_ACTIONS) return
+    if (!(OWNER.name && OWNER.email)) throw new Error('Nella pagina Privacy mancano il nome e il contatto di chi gestisce il sito: src/config.ts')
+    if (!process.env.VITE_ESRI_KEY) throw new Error('Manca la chiave di Esri per le foto satellitari: npm run esri')
+  },
 }
 
 const LICENCES = 'licenze.txt'
@@ -59,6 +68,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    needed,
     policy,
     otherLicences,
     VitePWA({

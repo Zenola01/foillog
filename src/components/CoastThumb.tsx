@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { prefersReducedMotion, useInView } from '../lib/motion'
+import { SATELLITE_TILES } from '../lib/satellite'
 
-/** The same satellite pictures as the map's (Esri World Imagery); their credit goes under the list. */
-const tileUrl = (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
+/** The same satellite pictures as the map's; their credit goes under the list. */
+const tileUrl = (z: number, x: number, y: number) => SATELLITE_TILES.replace('{z}', `${z}`).replace('{y}', `${y}`).replace('{x}', `${x}`)
 
 /** Whose the satellite pictures are. */
 export const PICTURE_CREDIT = 'Foto satellitari Esri, Vantor, Earthstar Geographics e la comunità GIS (Powered by Esri)'

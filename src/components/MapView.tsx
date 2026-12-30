@@ -9,6 +9,7 @@ import { EARTH_RADIUS, RAD } from '../lib/geo'
 import { placeLabels, spotBox, type Box } from '../lib/labelPlace'
 import type { BoardRow, Tone } from '../lib/liveMetrics'
 import { gapChange, leadOnScreen, raceOrder, type Pt, type RacePoint } from '../lib/race'
+import { SATELLITE_TILES } from '../lib/satellite'
 import { useSettings, type Settings } from '../lib/settings'
 import { isCoarsePointer, useTheme, type ThemeColors } from '../lib/theme'
 import type { Maneuver, Track, WindCurve } from '../lib/types'
@@ -18,13 +19,13 @@ import { Segmented } from './ui'
 // MapLibre 6 looks for its worker next to its own module, which no longer exists once bundled.
 setWorkerUrl(workerUrl)
 
-/** Satellite pictures: Esri World Imagery, credited in the words of its own service. */
+/** The satellite pictures, credited in the words of their own service. */
 const SATELLITE: StyleSpecification = {
   version: 8,
   sources: {
     satellite: {
       type: 'raster',
-      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      tiles: [SATELLITE_TILES],
       tileSize: 256,
       maxzoom: 19,
       attribution: 'Foto satellitari Esri, Vantor, Earthstar Geographics e la comunità GIS (Powered by <a href="https://www.esri.com" target="_blank" rel="noreferrer">Esri</a>)',

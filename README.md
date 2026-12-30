@@ -68,6 +68,7 @@ In Supabase servono:
 
 - `OWNER` in `src/config.ts`: nome e contatto di chi gestisce il sito, mostrati nella pagina Privacy. Finché mancano, GitHub non lo pubblica.
 - `policy.ts`: i soli servizi esterni con cui la pagina può parlare. Uno nuovo va aggiunto lì e nella pagina Privacy.
+- Foto satellitari: Esri vuole una chiave del sito, fuori dal codice pubblico. `npm run esri` prende quella appena copiata dalla sua pagina, la prova e la salva in `.env.local` e tra i segreti di GitHub (`ESRI_KEY`). Dura al massimo un anno: prima della scadenza se ne crea un'altra, si ripete il comando e si pubblica. Senza, le foto non si vedono e GitHub non pubblica il sito.
 
 ## Struttura del codice
 

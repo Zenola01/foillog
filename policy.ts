@@ -1,6 +1,6 @@
 import { SUPABASE_URL } from './src/config.ts'
 
-const MAPS = 'https://server.arcgisonline.com https://tiles.openfreemap.org'
+const MAPS = 'https://ibasemaps-api.arcgis.com https://tiles.openfreemap.org'
 const OTHERS = 'https://api.open-meteo.com https://historical-forecast-api.open-meteo.com https://archive-api.open-meteo.com https://nominatim.openstreetmap.org'
 
 /**
