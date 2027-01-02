@@ -134,6 +134,12 @@ export const IconNotes = (p: SVGProps<SVGSVGElement>) => (
     <path d="M9 2.5v3M15 2.5v3M8.5 10h7M8.5 13.5h7M8.5 17h4" />
   </svg>
 )
+export const IconVideo = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2.2" />
+    <path d="m15.5 11 5.5-3v8l-5.5-3" />
+  </svg>
+)
 export const IconComment = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="M5 18.5V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8.5z" />

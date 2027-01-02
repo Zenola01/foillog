@@ -7,10 +7,10 @@ import { SATELLITE_NAMES } from '../lib/satellite'
 /** Who receives what, and why. */
 const SERVICES = [
   ['Supabase', 'gli account e i loro dati, in un database in Irlanda'],
-  ['GitHub', 'le pagine del sito; registra l’indirizzo IP di chi le apre'],
+  ['GitHub', 'le pagine del sito e l’ora esatta; registra l’indirizzo IP di chi le apre'],
   ['Esri e OpenFreeMap', 'le mappe; ricevono l’indirizzo IP e la zona che guardi'],
   ['Open-Meteo', 'il vento; riceve l’indirizzo IP, il giorno dell’uscita e la zona arrotondata a circa 1 km'],
-  ['OpenStreetMap', 'il nome del posto; riceve l’indirizzo IP e il punto di partenza arrotondato a circa 200 m (come Open-Meteo, per l’altitudine)'],
+  ['OpenStreetMap', 'il nome del posto; riceve l’indirizzo IP e il punto di partenza, o quello da cui filmi, arrotondato a circa 200 m (come Open-Meteo, per l’altitudine)'],
   ['Claude', 'solo se lo colleghi tu: legge le tue uscite, l’attrezzatura e gli appunti'],
 ]
 
@@ -31,8 +31,8 @@ export default function PrivacyPage() {
         </Part>
         <Part title="Senza account">
           <p>
-            Uscite, appunti e foto restano su questo dispositivo. Ai servizi qui sotto arriva solo ciò che serve per le mappe, il vento e il nome del posto. I video non lo lasciano mai, neanche con
-            un account.
+            Uscite, appunti e foto restano su questo dispositivo. Ai servizi qui sotto arriva solo ciò che serve per le mappe, il vento e il nome del posto. I video, anche quelli filmati qui, non lo
+            lasciano mai, neanche con un account.
           </p>
         </Part>
         <Part title="Con un account">
@@ -62,11 +62,14 @@ export default function PrivacyPage() {
           </p>
         </Part>
         <Part title="Su questo dispositivo">
-          <p>Nessun cookie. Il browser tiene l’accesso, le impostazioni e le uscite importate; quelle della crew che hai aperto spariscono quando esci dall’account.</p>
+          <p>
+            Nessun cookie. Il browser tiene l’accesso, le impostazioni, i video filmati e le uscite importate; quelle della crew che hai aperto spariscono quando esci dall’account. Fotocamera, microfono
+            e posizione si usano solo mentre filmi: la posizione resta scritta nel video.
+          </p>
         </Part>
         <Part title="Per quanto tempo">
           <p>
-            Finché non li elimini: ogni uscita, commento e appunto dalla sua pagina, tutto l’account dalle{' '}
+            Finché non li elimini: ogni uscita, video, commento e appunto dalla sua pagina, tutto l’account dalle{' '}
             <Link to="/impostazioni" className="underline">
               Impostazioni
             </Link>
@@ -93,7 +96,7 @@ export default function PrivacyPage() {
           <Licences />
         </Part>
       </div>
-      <p className="px-1 pb-4 text-xs text-ink-2">Aggiornata il 30 dicembre 2026</p>
+      <p className="px-1 pb-4 text-xs text-ink-2">Aggiornata il 2 gennaio 2027</p>
     </div>
   )
 }

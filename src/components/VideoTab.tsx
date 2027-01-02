@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WindField } from '../lib/analysis/windShift'
+import { useObjectUrl } from '../lib/objectUrl'
+import { fileOf, useRecordings, type Recording } from '../lib/recordings'
 import { useSettings, type VideoMetric, type VideoStyle } from '../lib/settings'
-import { isCoarsePointer } from '../lib/theme'
 import type { Track } from '../lib/types'
 import { fmtClockDuration, fmtNum, fmtTime, fmtTimeSec } from '../lib/units'
 import { overlayBeat, overlayValuesAt, videoInSession, type OverlaySource } from '../lib/videoData'
-import { exportVideo, readVideoInfo, type VideoExport, type VideoInfo } from '../lib/videoFile'
+import { exportVideo, readVideoInfo, saveVideo, type VideoExport, type VideoInfo } from '../lib/videoFile'
 import { drawOverlay, overlayCells, VALUE_COLORS, VIDEO_METRICS } from '../lib/videoOverlay'
 import { IconPause, IconPlay } from './icons'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from './ui'
@@ -32,30 +33,19 @@ function saveStart(f: File, start: number) {
   }
 }
 
-/** On a phone the share sheet saves the video to the photos; on a computer it is an ordinary download. */
-async function saveVideo(f: File) {
-  if (isCoarsePointer() && navigator.canShare?.({ files: [f] })) {
-    await navigator.share({ files: [f] }).catch(() => {})
-    return
-  }
-  const url = URL.createObjectURL(f)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = f.name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
-
 /** A video filmed during the session, with the session's numbers over it. It stays on this device. */
 export function VideoTab({
   tr,
   wind,
   visible,
   onTime,
+  open,
 }: {
   tr: Track
   /** The wind at each point (or one for the whole session); null when unknown. */
   wind: WindField | null
+  /** A video filmed with the app to start with. */
+  open?: string
   /** The tab is kept mounted while hidden, so the chosen video is not lost. */
   visible: boolean
   /** The moment of the track being shown, for the map. */
@@ -66,21 +56,32 @@ export function VideoTab({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const session: [number, number] = [tr.t[0], tr.t[tr.t.length - 1]]
+  const filmed = useRecordings().list?.filter((r) => !r.unfinished && videoInSession(r.start, r.duration, session)) ?? []
 
-  const choose = async (f: File | undefined) => {
+  const choose = async (f: File | undefined, start?: number) => {
     if (!f) return
     setBusy(true)
     setError(null)
     try {
       const i = await readVideoInfo(f, session)
       setFile(f)
-      setInfo({ ...i, start: loadSavedStart(f) ?? i.start })
+      setInfo({ ...i, start: loadSavedStart(f) ?? start ?? i.start })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Questo file non si riesce a leggere.')
     } finally {
       setBusy(false)
     }
   }
+  const chooseFilmed = async (r: Recording) => choose(await fileOf(r), r.start)
+
+  const asked = open ? filmed.find((r) => r.id === open) : undefined
+  const opened = useRef(false)
+  const top = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!asked || opened.current) return
+    opened.current = true
+    void chooseFilmed(asked).then(() => top.current?.scrollIntoView({ block: 'start' }))
+  })
 
   const picker = (label: string, className: string) => (
     <label className={`${className} cursor-pointer`}>
@@ -99,9 +100,19 @@ export function VideoTab({
 
   if (!file || !info) {
     return (
-      <div className={`${card} space-y-3 p-4`}>
-        <p className="text-sm text-ink-2">Scegli un video girato durante questa uscita: resta sul tuo dispositivo.</p>
-        {picker('Scegli un video', btnPrimary)}
+      <div ref={top} className={`${card} space-y-3 p-4`}>
+        {filmed.length > 0 ? (
+          <ul className="flex flex-wrap gap-2.5" aria-label="Filmati durante questa uscita">
+            {filmed.map((r) => (
+              <li key={r.id}>
+                <Filmed r={r} disabled={busy} onOpen={() => void chooseFilmed(r)} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-ink-2">Scegli un video girato durante questa uscita: resta sul tuo dispositivo.</p>
+        )}
+        {picker(filmed.length > 0 ? 'Scegline un altro' : 'Scegli un video', filmed.length > 0 ? btnSecondary : btnPrimary)}
         {error && <p className="text-sm text-critical">{error}</p>}
       </div>
     )
@@ -118,6 +129,20 @@ export function VideoTab({
       session={session}
       changeButton={picker('Cambia video', btnGhost)}
     />
+  )
+}
+
+/** A video filmed with the app, by the time it starts at. */
+function Filmed({ r, disabled, onOpen }: { r: Recording; disabled: boolean; onOpen: () => void }) {
+  const url = useObjectUrl(r.poster)
+  return (
+    <button type="button" disabled={disabled} onClick={onOpen} className="press block w-36 overflow-hidden rounded-xl bg-surface-2 text-left">
+      <span className="block aspect-video bg-black">{url && <img src={url} alt="" className="size-full object-cover" />}</span>
+      <span className="flex items-baseline justify-between px-2.5 py-1.5">
+        <span className="font-display text-[19px] leading-tight font-semibold">{fmtTimeSec(r.start)}</span>
+        <span className="text-xs text-ink-2 tabular">{fmtClockDuration(r.duration)}</span>
+      </span>
+    </button>
   )
 }
 

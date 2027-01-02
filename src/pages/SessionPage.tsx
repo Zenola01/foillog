@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AngleMark } from '../components/AngleMark'
 import { Conditions, ConditionsForm } from '../components/Conditions'
 import { useConfirm } from '../components/Confirm'
@@ -262,7 +262,9 @@ export function SessionView({
   const replay = useReplay(t0, t1)
   const [range, setRange] = useState<[number, number] | null>(null)
   const [selMnv, setSelMnv] = useState<number | null>(null)
-  const [tab, setTab] = useState<Tab>('andature')
+  // Coming from a video filmed with the app, to see it with this session's numbers over it.
+  const filmed = (useLocation().state as { video?: string } | null)?.video
+  const [tab, setTab] = useState<Tab>(filmed ? 'video' : 'andature')
   // Once opened, the video tab stays mounted: leaving it must not lose the chosen video.
   const videoOpened = useRef(false)
   if (tab === 'video') videoOpened.current = true
@@ -649,7 +651,7 @@ export function SessionView({
           )}
           {videoOpened.current && (
             <div className={tab === 'video' ? '' : 'hidden'}>
-              <VideoTab tr={tr} wind={a.windAt} visible={tab === 'video'} onTime={replay.setT} />
+              <VideoTab tr={tr} wind={a.windAt} visible={tab === 'video'} onTime={replay.setT} open={filmed} />
             </div>
           )}
 

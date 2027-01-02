@@ -28,6 +28,8 @@ const GearAdvicePage = lazy(() => import('./pages/GearAdvicePage'))
 const ExportPage = lazy(() => import('./pages/ExportPage'))
 const ClaudePage = lazy(() => import('./pages/ClaudePage'))
 const ClaudeConsentPage = lazy(() => import('./pages/ClaudePage').then((m) => ({ default: m.ClaudeConsentPage })))
+const VideosPage = lazy(() => import('./pages/VideosPage'))
+const VideoPage = lazy(() => import('./pages/VideoPage'))
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
 const JoinPage = lazy(() => import('./pages/CrewPage').then((m) => ({ default: m.JoinPage })))
 
@@ -58,6 +60,8 @@ export default function App() {
                       <Route path="/record" element={<RecordsPage />} />
                       <Route path="/rider/:id" element={<RecordsPage />} />
                       <Route path="/spot/:id" element={<SpotPage />} />
+                      <Route path="/video" element={<VideosPage />} />
+                      <Route path="/video/:id" element={<VideoPage />} />
                       <Route path="/attrezzatura" element={<GearPage />} />
                       <Route path="/attrezzatura/usura" element={<GearWearPage />} />
                       <Route path="/appunti" element={<NotesPage />} />

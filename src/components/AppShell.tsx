@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { IconCompare, IconCrew, IconList, IconNotes, IconSettings, IconTrophy, Logo } from './icons'
+import { IconCompare, IconCrew, IconList, IconNotes, IconSettings, IconTrophy, IconVideo, Logo } from './icons'
 
 const NAV = [
   { to: '/', label: 'Uscite', Icon: IconList, end: true },
   { to: '/crew', label: 'Crew', Icon: IconCrew, end: false },
   { to: '/record', label: 'Record', Icon: IconTrophy, end: false },
+  { to: '/video', label: 'Video', Icon: IconVideo, end: false },
   { to: '/confronta', label: 'Confronta', Icon: IconCompare, end: false },
   { to: '/appunti', label: 'Appunti', Icon: IconNotes, end: false },
   { to: '/impostazioni', label: 'Altro', Icon: IconSettings, end: false },
@@ -89,7 +90,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `relative flex flex-col items-center gap-0.5 pt-2 pb-1.5 font-display text-[12.5px] font-semibold transition-colors ${isActive ? 'text-ink' : 'text-ink-2'}`
+                `relative flex flex-col items-center gap-0.5 pt-2 pb-1.5 font-display text-[12.5px] max-[350px]:text-[11.5px] font-semibold transition-colors ${isActive ? 'text-ink' : 'text-ink-2'}`
               }
             >
               <Icon />

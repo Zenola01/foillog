@@ -110,6 +110,55 @@ export function parseCreationDate(text: string | null | undefined): number | nul
   return Number.isFinite(ms) ? ms : null
 }
 
+/** The other way round: a moment (UTC ms) as iPhones write it, to the second. */
+export function localIso(ms: number): string {
+  const ahead = -new Date(ms).getTimezoneOffset()
+  const two = (n: number) => String(Math.trunc(n)).padStart(2, '0')
+  const offset = Math.abs(ahead)
+  return `${new Date(ms + ahead * 60_000).toISOString().slice(0, 19)}${ahead < 0 ? '-' : '+'}${two(offset / 60)}${two(offset % 60)}`
+}
+
+/** Nothing is drawn for this long (ms) once a recording starts, to tell what the browser put first: see `writtenTimes`. */
+export const HOLD_MS = 200
+
+/** Over this many frames, a few seconds, the hundredths each can be off by even out. */
+const SOME = 100
+
+const middle = (v: Float64Array) => v.sort()[v.length >> 1]
+
+/**
+ * The time written on each frame of a video filmed with the app (ms). `at`: where the frames are in the file (s),
+ * which browsers get right to a few hundredths; `times`: what was written on the frame there as the recording
+ * started, then on each one drawn since.
+ */
+export function writtenTimes(at: Float64Array, times: Float64Array): Float64Array {
+  // Some browsers put in the file first the frame that was there already: the wait after it gives it away.
+  const gap = (at[1] - at[0]) * 1000
+  const skip = Math.abs(times[1] - times[0] - gap) < Math.abs(times[2] - times[1] - gap) ? 0 : 1
+  const ahead = (from: number, to: number) => middle(at.slice(from, to).map((s, i) => times[from + i + skip] - s * 1000))
+  const n = Math.min(at.length, times.length - skip)
+  if (n < 1) return at.map((s) => times[0] + (s - at[0]) * 1000)
+  const start = ahead(0, Math.min(n, SOME))
+  const half = (times[times.length - 1] - times[0]) / times.length / 2
+  // One to one when they are all there. Of a video cut short the last ones are not: then the file must be as far
+  // ahead at the end as at the beginning.
+  const even = Math.abs(times.length - skip - at.length) <= 2 || Math.abs(ahead(Math.max(0, n - SOME), n) - start) < half
+  // A busy phone leaves some out: the file's own clock is then the nearest thing.
+  return at.map((s, i) => (!even ? start + s * 1000 : i < n ? times[i + skip] : times[n - 1 + skip] + (s - at[n - 1]) * 1000))
+}
+
+/** The exact time at the file's own zero (ms): what most of its frames agree on. */
+export const startOf = (at: Float64Array, time: Float64Array) => middle(time.map((t, i) => t - at[i] * 1000))
+
+/** The whole minutes that fall within a video starting at `start` (ms), where starts are given: the first frame of each. */
+export function wholeMinutes(start: number, at: Float64Array): { ms: number; frame: number }[] {
+  const out: { ms: number; frame: number }[] = []
+  if (!at.length) return out
+  const last = start + at[at.length - 1] * 1000
+  for (let ms = Math.ceil((start + at[0] * 1000) / 60_000) * 60_000; ms <= last; ms += 60_000) out.push({ ms, frame: at.findIndex((s) => start + s * 1000 >= ms) })
+  return out
+}
+
 /**
  * When a video starts on the track's clock (ms). From its own date when it has one; otherwise from
  * the file's date, but only if that falls within the session, since copying a file changes it.
