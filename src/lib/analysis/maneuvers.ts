@@ -1,5 +1,6 @@
-import { angDiff, circularMean, norm180, norm360 } from '../geo'
+import { angDiff, circularMean, haversine, norm180, norm360 } from '../geo'
 import type { Fall, Maneuver, Tack, Track } from '../types'
+import { MS_TO_KN } from '../units'
 import { meanBetween, movingAverage, segmentIds } from './series'
 import { windOf, type WindField } from './windShift'
 
@@ -147,7 +148,7 @@ function inArc(from: number, delta: number, x: number): boolean {
 /** What a session's changes of tack turn out to be. */
 export interface FoundManeuvers {
   maneuvers: Maneuver[]
-  /** Falls while turning that were neither a tack nor a jibe: heading up or bearing away, and in the water. */
+  /** Falls that were neither a tack nor a jibe: a sudden stop, going straight, heading up or bearing away. */
   falls: Fall[]
 }
 
@@ -155,9 +156,10 @@ export interface FoundManeuvers {
  * A manoeuvre is a change of tack between two legs; it is a tack if the bow passed through the wind.
  * `wind`: one direction, or one per point when it turned (each manoeuvre is judged on the wind then).
  *
- * In the water while turning is a fall. Two things are not (the rule is the riders' own, 2 January 2027):
- * stopping on a straight course, and half a tack with which the session ends, made to stop before the
- * shallows.
+ * In the water from a tack or a jibe, even half done, the manoeuvre failed. Anywhere else a fall is a
+ * sudden stop: slowing down to the least speed that keeps the board up and then stopping is a rest. Half a
+ * tack with which the session ends is neither, made to stop before the shallows (the riders' own rules,
+ * 2 January 2027).
  */
 export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Uint8Array, wind: WindField): FoundManeuvers {
   const { t, spd } = tr
@@ -212,16 +214,23 @@ export function findManeuvers(tr: Track, legs: RawLeg[], turns: Turn[], foil: Ui
     if (among(c, taken) || among(c, dropped)) continue
     add(c.i0, c.i1, c.through, c.from, c.to)
   }
-  // Fourth pass: in the water while still turning, before getting through. A manoeuvre that failed,
-  // whatever tack the rider set off on afterwards; or a fall, if it was no tack or jibe.
+  // Fourth pass: the other times in the water. Turning into a tack or a jibe, it failed, whatever tack the
+  // rider set off on afterwards. Otherwise a fall, if sudden; not when heading up to stop as the session ends.
   const lastFoil = foil.lastIndexOf(1)
   const falls: Fall[] = []
-  for (const c of turningFalls(tr, s3, foil, wind)) {
-    if (among(c, taken)) continue
-    if (c.through) {
-      const m = measure(tr, s3, foil, wind, c.i0, c.i1, c.through, c.from, c.to)
-      if (m?.fell) keep(m)
-    } else if (!(c.up && lastFoil <= c.stop)) falls.push({ i0: c.stop, i1: c.i1 })
+  for (const { off, last, i0, i1 } of splashes(tr, s3, foil)) {
+    if (among({ i0, i1: i0 }, taken)) continue
+    const seen = lastMoments(tr, wind, last)
+    const turning = seen && !seen.straight ? seen : null
+    if (turning?.kind) {
+      const from: Tack = norm180(windOf(wind, turning.start) - tr.crs[turning.start]) > 0 ? 'S' : 'P'
+      const m = measure(tr, s3, foil, wind, turning.start, i1, turning.kind, from, from === 'S' ? 'P' : 'S')
+      if (m?.fell) {
+        keep(m)
+        continue
+      }
+    }
+    if (sudden(tr, off) && !(turning?.up && lastFoil <= i0)) falls.push({ i0, i1 })
   }
   out.sort((x, y) => x.i0 - y.i0)
   // A failed manoeuvre takes in the fall that ended it: nothing else found in it counts.
@@ -268,6 +277,19 @@ const NO_SAIL = 20
 const LAST_MOMENTS_MS = 1500
 /** The speed goes at most this long before the rider comes off the foil (ms). */
 const CRASH_BACK_MS = 6000
+/** Flying (m/s): just above the 10–11 kn it takes to stay up, as the riders put it. */
+const FLYING = 12 / MS_TO_KN
+/** A sudden stop: still flying at most this long before coming off the foil (ms)… */
+const SUDDEN_BACK_MS = 3000
+/**
+ * …and this much speed lost (m/s)… On the sessions this was set on (2 January 2027) falls lost 8 kn or
+ * more, and who was slowing down 5 at most.
+ */
+const SUDDEN_LOSS = 7 / MS_TO_KN
+/** …within this long (ms). */
+const SUDDEN_MS = 2000
+/** In the water the wind takes the rider along at this speed at most (m/s). */
+const DRIFT = 0.7
 /** Sailing on for this long after crossing over (ms), the manoeuvre is over. */
 const SETTLE_MS = 8000
 /**
@@ -514,10 +536,10 @@ function measure(
       // In the water before getting going again: the manoeuvre failed, and the fall is part of it.
       i1 = backUp(tr, s3, out.stop)
     } else {
-      // Sailing on for a few seconds on the new tack, the manoeuvre was over: a fall after getting
-      // back up to speed is another matter.
+      // Sailing on for a few seconds on the new tack, the manoeuvre was over: coming off the foil after
+      // getting back up to speed is another matter.
       let cut = p.at
-      while (cut < i1 && t[cut + 1] - t[p.at] <= SETTLE_MS) cut++
+      while (cut < i1 && t[cut + 1] - t[p.at] <= SETTLE_MS && (out || foil[cut + 1])) cut++
       if (cut < stoppedAt(tr, s3, i0, i1)) i1 = cut
       // Off the foil before getting back up to speed: touched.
       touched = out != null
@@ -630,25 +652,38 @@ function lastMoments(tr: Track, wind: WindField, last: number): { straight: bool
   return { straight: deg < STRAIGHT_DEG && up > NO_SAIL, kind: tack ? 'tack' : jibe ? 'jibe' : null, up: off(last) < before, start }
 }
 
-interface TurningFall {
-  /** From the turn to the end of the stop. */
-  i0: number
-  i1: number
-  /** Where the rider went in the water. */
-  stop: number
-  from: Tack
-  to: Tack
-  /** The manoeuvre it was going to be, if any. */
-  through: Maneuver['kind'] | null
-  /** Turning towards the wind. */
-  up: boolean
+/** Whether the speed went all of a sudden, from flying, as the rider came off the foil after `off`. */
+function sudden(tr: Track, off: number): boolean {
+  const { t, lat, lon, spd } = tr
+  for (let i = off; i >= 0 && t[off] - t[i] <= SUDDEN_BACK_MS; i--) {
+    if (spd[i] < FLYING) continue
+    let j = i
+    while (j + 1 < t.length && t[j + 1] - t[i] <= SUDDEN_MS) j++
+    if (spd[i] - spd[j] >= SUDDEN_LOSS) return true
+    // With the GPS lost under water, what tells is that the rider moved no further than it takes to stop
+    // in a second, and then drift.
+    const lost = (t[j + 1] - t[j]) / 1000
+    if (lost > 3 && haversine(lat[j], lon[j], lat[j + 1], lon[j + 1]) < spd[j] + DRIFT * lost) return true
+  }
+  return false
 }
 
-/** Falls while turning, one for each time the rider came off the foil and went in the water without sailing again. */
-function turningFalls(tr: Track, s3: Float32Array, foil: Uint8Array, wind: WindField): TurningFall[] {
-  const { t, crs, gap } = tr
+interface Splash {
+  /** The last point on the foil. */
+  off: number
+  /** The last point at sailing speed, before the speed went. */
+  last: number
+  /** In the water, from here… */
+  i0: number
+  /** …to here. */
+  i1: number
+}
+
+/** The times the rider came off the foil and went in the water without sailing again. */
+function splashes(tr: Track, s3: Float32Array, foil: Uint8Array): Splash[] {
+  const { t, gap } = tr
   const n = t.length
-  const out: TurningFall[] = []
+  const out: Splash[] = []
   for (let e = 0; e + 1 < n; e++) {
     if (!foil[e] || foil[e + 1]) continue
     let stop = e + 1
@@ -661,11 +696,7 @@ function turningFalls(tr: Track, s3: Float32Array, foil: Uint8Array, wind: WindF
     if (stop >= n || !inWater(tr, s3, foil, stop)) continue
     let from = e
     while (from > 0 && !gap[from] && t[e] - t[from - 1] <= CRASH_BACK_MS) from--
-    const turn = lastMoments(tr, wind, sailingBefore(s3, from, sailedUntil(tr, s3, from, stop)))
-    // Who had only just got up on the foil was still getting going.
-    if (!turn || turn.straight || !foil[turn.start]) continue
-    const side: Tack = norm180(windOf(wind, turn.start) - crs[turn.start]) > 0 ? 'S' : 'P'
-    out.push({ i0: turn.start, i1: backUp(tr, s3, stop), stop, from: side, to: side === 'S' ? 'P' : 'S', through: turn.kind, up: turn.up })
+    out.push({ off: e, last: sailingBefore(s3, from, sailedUntil(tr, s3, from, stop)), i0: stop, i1: backUp(tr, s3, stop) })
   }
   return out
 }

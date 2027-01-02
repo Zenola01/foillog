@@ -13,10 +13,10 @@ const AWAY_FROM_TURNS_MS = 4000
 
 /**
  * How the polar is worked out, less the manoeuvres; a summary with an older one gets everything worked
- * out again. 4: a tack or a jibe cut short by a fall is a manoeuvre too; stopping on a straight course is
- * not a fall.
+ * out again. 5: a tack or a jibe cut short by a fall is a manoeuvre too; elsewhere only a sudden stop is a
+ * fall.
  */
-export const POLAR_VERSION = 4
+export const POLAR_VERSION = 5
 
 /** A summary whose polar, and manoeuvres, were worked out the older way. */
 export const lacksPolar = (s: SessionSummary) => s.windDir != null && s.polarV !== POLAR_VERSION

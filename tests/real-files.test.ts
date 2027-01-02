@@ -102,13 +102,13 @@ describe.skipIf(files.length === 0)('real sessions', () => {
     }
   })
 
-  // Looked at one fall at a time (2 January 2027): a tack or a jibe cut short is a failed one, stopping on
-  // a straight course and half a tack at the end of the session are nothing.
+  // Looked at one fall at a time (2 January 2027): a tack or a jibe cut short is a failed one, a sudden stop
+  // is a fall; slowing down and stopping, and half a tack at the end of the session, are nothing.
   const counts: [string, number, string][] = [
     ['Atlas III 7-9-2026.vkx', 70, 'tacks 1/1, jibes 6/6, falls 0'],
     ['Atlas III 07-12-2026.vkx', 69, 'tacks 17/20, jibes 22/24, falls 3'],
-    ['Atlas III 18-12-2026.vkx', 151, 'tacks 26/32, jibes 36/38, falls 9'],
-    ['Atlas III 19-12-2026.vkx', 218, 'tacks 10/12, jibes 17/17, falls 2'],
+    ['Atlas III 18-12-2026.vkx', 151, 'tacks 26/32, jibes 36/38, falls 13'],
+    ['Atlas III 19-12-2026.vkx', 218, 'tacks 10/12, jibes 17/17, falls 5'],
     ['Atlas III 29-12-2026.vkx', 297, 'tacks 3/4, jibes 5/6, falls 1'],
   ]
   it.each(counts.filter(([name]) => files.includes(name)))('%s: manoeuvres and falls', (name, windOverride, expected) => {

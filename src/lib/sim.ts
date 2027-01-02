@@ -112,6 +112,8 @@ export function simulate(o: SimOptions): SimPoint[] {
   })
 
   const last = o.legs[o.legs.length - 1]
+  // Slowing down little by little: stopping all of a sudden would be a fall.
+  if (slow > 0) for (let s = 0; s < 8 * hz; s++) step(courseOf(last.twa), last.kn + ((2 - last.kn) * s) / (8 * hz))
   for (let s = 0; s < slow * hz; s++) step(courseOf(last.twa), 2)
   return pts
 }

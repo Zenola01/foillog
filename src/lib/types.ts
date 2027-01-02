@@ -114,7 +114,7 @@ export interface Maneuver {
   fell: boolean
 }
 
-/** A fall while turning, but not in a tack or a jibe: from where the rider went in the water to the end of the stop. */
+/** A fall outside tacks and jibes: from where the rider went in the water to the end of the stop. */
 export interface Fall {
   i0: number
   i1: number
@@ -298,7 +298,7 @@ export interface SessionSummary {
   jibesFoiled: number
   tacks: number
   tacksFoiled: number
-  /** Falls: in the tacks and jibes, and while turning outside them. Stopping on a straight course is not one. */
+  /** Falls: in the tacks and jibes, and the sudden stops outside them. Slowing down and stopping is not one. */
   falls: number
   windDir: number | null
   windSource: WindSource | null

@@ -358,27 +358,73 @@ describe('falls', () => {
     expect(a.summary.falls).toBe(1)
   })
 
-  it('does not count stopping on a straight course', () => {
-    const slow = { minKn: 0.5, seconds: 2 }
-    const reach: SimLeg = { twa: -120, seconds: 60, kn: 18 }
-    const water = (seconds: number): SimLeg => ({ twa: -120, seconds, kn: 0.5 })
+  it('counts stopping all of a sudden as a fall, on a straight course too', () => {
+    const crash = { minKn: 0.5, seconds: 2 }
+    const reach = (kn: number, twa = -120): SimLeg => ({ twa, seconds: 60, kn })
+    const water: SimLeg = { twa: -120, seconds: 30, kn: 0.5 }
     // Off again on the same tack, on the other one (the board turned round in the water), or not at all.
-    expect(session([reach, water(30), reach], { 0: slow, 1: slow }, 43)).toEqual([])
-    expect(session([reach, water(30), { ...reach, twa: 120 }], { 0: slow, 1: { minKn: 0.5, seconds: 4 } }, 43)).toEqual([])
-    expect(session([reach, water(30)], { 0: slow }, 43)).toEqual([])
-    // All of a sudden, or slowing down little by little.
-    expect(session([reach, water(30), reach], { 0: { minKn: 0.5, seconds: 1 }, 1: slow }, 47)).toEqual([])
-    expect(session([reach, { ...reach, seconds: 1, kn: 7.5 }, water(30), reach], { 0: { minKn: 7.5, seconds: 12 }, 1: slow, 2: slow }, 47)).toEqual([])
-    // Turned up before, but going straight by then, and off again on the other tack.
+    expect(session([reach(19), water, reach(19)], { 0: crash, 1: crash }, 43)).toEqual(['fall'])
+    expect(session([reach(19), water, reach(19, 120)], { 0: crash, 1: { minKn: 0.5, seconds: 4 } }, 43)).toEqual(['fall'])
+    expect(session([reach(19), water], { 0: crash }, 43)).toEqual(['fall'])
+    // Nor does heading up a little make it a stop for the end of the session.
+    expect(session([reach(19), { twa: -108, seconds: 2, kn: 19 }, { ...water, twa: -108 }], { 0: { seconds: 4, minKn: 18 }, 1: crash }, 43)).toEqual(['fall'])
+    // A light day: slower, but still flying.
+    expect(session([reach(13.5), water, reach(13.5)], { 0: crash, 1: crash }, 43)).toEqual(['fall'])
+    // Turned up before, but going straight by then: no tack, even when off again on the other one.
     expect(
       session(
-        [{ twa: -75, seconds: 60, kn: 17 }, { twa: -38, seconds: 7, kn: 14 }, { twa: -38, seconds: 30, kn: 0.5 }, { twa: 75, seconds: 60, kn: 17 }],
-        { 0: { seconds: 4, minKn: 14 }, 1: slow, 2: { minKn: 0.5, seconds: 4 } },
+        [{ twa: -75, seconds: 60, kn: 17 }, { twa: -38, seconds: 7, kn: 14 }, { ...water, twa: -38 }, { twa: 75, seconds: 60, kn: 17 }],
+        { 0: { seconds: 4, minKn: 14 }, 1: crash, 2: { minKn: 0.5, seconds: 4 } },
         53,
       ),
-    ).toEqual([])
-    // Slogging for a while, in the water again.
-    expect(session([reach, water(8), { twa: -120, seconds: 18, kn: 3.5 }, water(12), { twa: -57, seconds: 60, kn: 16 }], { 0: slow, 1: slow, 2: slow, 3: slow }, 101)).toEqual([])
+    ).toEqual(['fall'])
+  })
+
+  it('does not count slowing down to the least speed that keeps the board up, and then stopping', () => {
+    const down = { minKn: 0.5, seconds: 2 }
+    const reach = (twa = -120): SimLeg => ({ twa, seconds: 60, kn: 19 })
+    const water: SimLeg = { twa: -120, seconds: 30, kn: 0.5 }
+    // From 19 to 10.5 kn little by little; then down, at once or after flying on for a while.
+    for (const seconds of [1, 15]) {
+      const slowly = (...then: SimLeg[]) =>
+        session([reach(), { twa: -120, seconds, kn: 10.5 }, water, ...then], { 0: { minKn: 10.5, seconds: 12 }, 1: down, 2: { minKn: 0.5, seconds: 4 } }, 47)
+      expect(slowly(reach())).toEqual([])
+      expect(slowly(reach(120))).toEqual([])
+      expect(slowly()).toEqual([])
+    }
+    // Or all the way down without a break, some 2 kn a second.
+    const evenly = [17, 15.5, 14, 12.5, 10, 7.5, 5, 2.5].map((kn): SimLeg => ({ twa: -120, seconds: 0, kn }))
+    expect(session([reach(), ...evenly, water], Object.fromEntries([...evenly, water].map((_, k) => [k, { seconds: 1 }])), 47)).toEqual([])
+    // Slowed down in a moment, but then flying on.
+    expect(session([reach(), { twa: -120, seconds: 6, kn: 10.5 }, water, reach()], { 0: { minKn: 10.5, seconds: 2 }, 1: down, 2: down }, 47)).toEqual([])
+    // Off the foil and slogging, heading up in the water.
+    expect(session([{ twa: -135, seconds: 60, kn: 19 }, { twa: -57, seconds: 60, kn: 16 }], { 0: { minKn: 0, seconds: 40 } }, 29)).toEqual([])
+    // Heading up or bearing away a little in the meantime.
+    for (const twa of [-85, -130]) expect(session([reach(-105), { twa, seconds: 1, kn: 9 }, { ...water, twa }, reach()], { 0: { minKn: 9, seconds: 8 }, 1: down, 2: down }, 61)).toEqual([])
+  })
+
+  it('tells a fall when a watch loses the GPS under water', () => {
+    const legs: SimLeg[] = [
+      { twa: -110, seconds: 60, kn: 15 },
+      { twa: -110, seconds: 60, kn: 0.5 },
+      { twa: -110, seconds: 60, kn: 15 },
+    ]
+    const raw = simRaw({ windFrom: 270, legs, noiseM: 0.5, seed: 67, slowSeconds: 0, turns: { 0: { minKn: 0.5, seconds: 1 }, 1: { minKn: 0.5, seconds: 2 } } }, true)
+    // Still sailing 64 s in, stopped a second later.
+    const falls = (...lost: [number, number][]) => {
+      const b = new TrackBuilder()
+      raw.t.forEach((t, i) => {
+        if (!lost.some(([from, seconds]) => t >= T0 + from * 1000 && t <= T0 + (from + seconds) * 1000)) b.push(t, raw.lat[i], raw.lon[i], { sog: raw.sog![i] })
+      })
+      return analyzeTrack(processTrack(b.build()).track, null, { foilOnKn: 7, windOverride: 270 }).summary.falls
+    }
+    // For long, or for a few seconds.
+    expect(falls([65, 30])).toBe(1)
+    expect(falls([65, 6])).toBe(1)
+    // A hole a little before does not hide it.
+    expect(falls([56, 4])).toBe(1)
+    // Lost while still sailing: nobody knows how it stopped.
+    expect(falls([56, 30])).toBe(0)
   })
 
   it('counts heading up or bearing away into the water as a fall, once each time off the foil', () => {
@@ -396,14 +442,16 @@ describe('falls', () => {
     expect(into(105, 60, on)).toEqual(['fall'])
     // Off on the other tack: changed in the water, neither a tack nor a jibe.
     expect(into(105, 60, [{ twa: -60, seconds: 60, kn: 16 }])).toEqual(['fall'])
-    // Hardly up on the foil after a water start: still getting going.
-    expect(
+    // Hardly up on the foil after a water start, and heading up: no tack, just getting going, unless it
+    // went wrong at speed.
+    const gettingGoing = (kn: number) =>
       session(
-        [reach(110), water(110), { twa: 110, seconds: 1, kn: 9 }, { twa: 60, seconds: 1, kn: 9 }, water(60), reach(60)],
-        { 0: slow, 1: slow, 2: { seconds: 3, minKn: 9 }, 3: slow, 4: slow },
+        [reach(80), { ...water(80), kn: 4 }, { twa: 25, seconds: 1, kn }, water(25), reach(60)],
+        { 0: { minKn: 4, seconds: 10 }, 1: { minKn: 9, seconds: 4 }, 2: slow, 3: slow },
         107,
-      ),
-    ).toEqual([])
+      )
+    expect(gettingGoing(9)).toEqual([])
+    expect(gettingGoing(14)).toEqual(['fall'])
     // Off the foil and slow for a while before stopping; or sailing again, and then stopping.
     const off = (...then: SimLeg[]) =>
       session([reach(105), { twa: 60, seconds: 1, kn: 12 }, ...then, water(60), reach(60)], { 0: { seconds: 3, minKn: 13 }, 1: slow, 2: slow, 3: slow, 4: slow }, 109)
@@ -506,7 +554,7 @@ describe('falls', () => {
     const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 71, slowSeconds: 0, turns })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
     expect(a.maneuvers).toHaveLength(0)
-    expect(a.summary.falls).toBe(0)
+    expect(a.summary.falls).toBe(1)
   })
 
   it('counts a jibe cut short by a fall, though the rider sets off again on the same tack', () => {
@@ -573,28 +621,21 @@ describe('falls', () => {
 
   it('ends a jibe once the rider goes straight again at a good speed', () => {
     // Out of the same jibe, and in the water after some seconds on a straight course.
-    const after = (kn: number, seconds: number) =>
+    const after = (kn: number, seconds: number, turning = 5) =>
       session(
         [{ twa: 130, seconds: 60, kn: 20 }, { twa: -110, seconds, kn }, { twa: -110, seconds: 30, kn: 0.5 }, { twa: -60, seconds: 60, kn: 16 }],
-        { 0: { via: 'jibe', seconds: 5, minKn: kn }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 4 } },
+        { 0: { via: 'jibe', seconds: turning, minKn: kn }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 4 } },
         97,
       )
     // Never got its speed back.
     expect(after(9, 9)).toEqual(['jibe S>P fell'])
     // Hardly on the new course.
     expect(after(15, 2)).toEqual(['jibe S>P fell'])
-    // Sailing again, or slow but up for long enough: then the rider stopped going straight.
-    expect(after(15, 9)).toEqual(['jibe S>P foiled'])
+    // Sailing again: then it was a fall of its own.
+    expect(after(15, 9)).toEqual(['jibe S>P foiled', 'fall'])
+    expect(after(20, 5, 2)).toEqual(['jibe S>P foiled', 'fall'])
+    // Slow, but up for long enough: then the rider stopped.
     expect(after(9, 17)).toEqual(['jibe S>P foiled'])
-  })
-
-  it('does not count slowing down to a stop and heading up in the water', () => {
-    // Port downwind, stop, then port upwind.
-    const legs: SimLeg[] = [
-      { twa: -135, seconds: 60, kn: 19 },
-      { twa: -57, seconds: 60, kn: 16 },
-    ]
-    expect(session(legs, { 0: { minKn: 0, seconds: 40 } }, 29)).toEqual([])
   })
 })
 
