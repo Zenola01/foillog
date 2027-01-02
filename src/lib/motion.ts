@@ -90,11 +90,14 @@ export function useSlidingMarker(box: RefObject<HTMLElement | null>, selector: s
       setMarker(el ? { x: el.offsetLeft, w: el.offsetWidth } : null)
     }
     measure()
-    // The labels change width when their font arrives.
+    // The labels change width when their font arrives, and the box when the phone is turned.
     let alive = true
     void document.fonts?.ready.then(() => alive && measure())
+    const turned = new ResizeObserver(measure)
+    if (box.current) turned.observe(box.current)
     return () => {
       alive = false
+      turned.disconnect()
     }
   }, [box, selector, key])
   return marker

@@ -1,21 +1,23 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
+import { useSlidingMarker } from '../lib/motion'
 import { IconCompare, IconCrew, IconList, IconNotes, IconSettings, IconTrophy, IconVideo, Logo } from './icons'
 
 const NAV = [
   { to: '/', label: 'Uscite', Icon: IconList, end: true },
-  { to: '/crew', label: 'Crew', Icon: IconCrew, end: false },
-  { to: '/record', label: 'Record', Icon: IconTrophy, end: false },
-  { to: '/video', label: 'Video', Icon: IconVideo, end: false },
   { to: '/confronta', label: 'Confronta', Icon: IconCompare, end: false },
+  { to: '/record', label: 'Record', Icon: IconTrophy, end: false },
+  { to: '/crew', label: 'Crew', Icon: IconCrew, end: false },
+  { to: '/video', label: 'Video', Icon: IconVideo, end: false },
   { to: '/appunti', label: 'Appunti', Icon: IconNotes, end: false },
-  { to: '/impostazioni', label: 'Altro', Icon: IconSettings, end: false },
+  { to: '/impostazioni', label: 'Impostazioni', Icon: IconSettings, end: false },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   const main = useRef<HTMLElement>(null)
-  const active = NAV.findIndex((n) => (n.end ? pathname === n.to : pathname.startsWith(n.to)))
+  const bar = useRef<HTMLDivElement>(null)
+  const marker = useSlidingMarker(bar, '[aria-current="page"]', pathname)
   // A block body: an effect must return nothing or a cleanup function, never scrollTo's result.
   useEffect(() => {
     main.current?.scrollTo(0, 0)
@@ -71,26 +73,20 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </main>
       <nav className="bottom-safe absolute inset-x-3 z-30 md:hidden" aria-label="Sezioni">
+        {/* All as wide, but for the names that need more. */}
         <div
+          ref={bar}
           className="relative grid rounded-2xl border border-line bg-surface shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
-          style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(0, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${NAV.length}, minmax(max-content, 1fr))` }}
         >
-          {active >= 0 && (
-            <span
-              aria-hidden
-              className="slide absolute inset-y-1 left-0 px-1"
-              style={{ width: `${100 / NAV.length}%`, transform: `translateX(${active * 100}%)` }}
-            >
-              <span className="block size-full rounded-xl bg-surface-2" />
-            </span>
-          )}
+          {marker && <span aria-hidden className="slide absolute inset-y-1 left-0 rounded-xl bg-surface-2" style={{ width: marker.w, transform: `translateX(${marker.x}px)` }} />}
           {NAV.map(({ to, label, Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `relative flex flex-col items-center gap-0.5 pt-2 pb-1.5 font-display text-[12.5px] max-[350px]:text-[11.5px] font-semibold transition-colors ${isActive ? 'text-ink' : 'text-ink-2'}`
+                `relative flex flex-col items-center gap-0.5 px-1 pt-2 pb-1.5 font-display text-[12.5px] max-[350px]:text-[11.5px] font-semibold transition-colors ${isActive ? 'text-ink' : 'text-ink-2'}`
               }
             >
               <Icon />
