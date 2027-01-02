@@ -3,9 +3,9 @@ import type { VideoMetric, VideoStyle } from './settings'
 import { compass, fmtDist, fmtNum, fmtSpeed, SPEED_SHORT, type DistUnit, type SpeedUnit } from './units'
 import type { OverlaySource, OverlayValues } from './videoData'
 
-export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-export const FONT = '"Barlow Condensed", "Helvetica Neue", Helvetica, Arial, sans-serif'
+const FONT = '"Barlow Condensed", "Helvetica Neue", Helvetica, Arial, sans-serif'
 /** Colours the numbers can wear, bright enough over water and sky; the first is the app's own. */
 export const VALUE_COLORS: { value: string; label: string }[] = [
   { value: '#ff7a1a', label: 'Arancione' },
@@ -74,7 +74,7 @@ export function overlayColumns(n: number): number {
  * A value with each digit in a cell of the same width, as this face's digits differ and the numbers
  * would otherwise shake as they change. Returns how wide it came out.
  */
-export function drawValue(ctx: Ctx, text: string, x: number, y: number, put: (s: string, x: number, y: number) => void): number {
+function drawValue(ctx: Ctx, text: string, x: number, y: number, put: (s: string, x: number, y: number) => void): number {
   const cell = Math.max(...[...'0123456789'].map((d) => ctx.measureText(d).width))
   let at = x
   for (const ch of text) {
