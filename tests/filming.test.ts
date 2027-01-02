@@ -4,7 +4,7 @@ import { finishLeft, startTake } from '../src/lib/recorder'
 import { deleteRecording, fileName, fileOf, joined, lasting, listRecordings, pieceWriter, putPiece, saveRecording, type Recording } from '../src/lib/recordings'
 import { localIso, parseCreationDate, startOf, wholeMinutes, writtenTimes } from '../src/lib/videoData'
 import { readFrames, readVideoInfo, tidyVideo } from '../src/lib/videoFile'
-import { fmtExact, fmtPosition, stampLines } from '../src/lib/videoStamp'
+import { drawStamp, fmtExact, stampLines } from '../src/lib/videoStamp'
 
 const AT = new Date(2027, 0, 2, 14, 4, 58, 250).getTime()
 const TORBOLE: [number, number] = [45.87012, 10.8734]
@@ -17,9 +17,55 @@ describe('what is written on the picture', () => {
   })
 
   it('has the place and the day, and says when nobody has checked the time', () => {
-    expect(stampLines({ at: AT, sure: true, pos: TORBOLE, place: 'Torbole' })).toEqual(['Torbole, 2 gen 2027', '45.8701° N  10.8734° E'])
-    expect(stampLines({ at: AT, sure: false, pos: null, place: null })).toEqual(['2 gen 2027', 'Ora del telefono'])
-    expect(fmtPosition([-33.9, -18.4])).toBe('33.9000° S  18.4000° O')
+    expect(stampLines({ at: AT, sure: true, place: 'Torbole' })).toEqual(['Torbole, 2 gen 2027'])
+    expect(stampLines({ at: AT, sure: false, place: null })).toEqual(['2 gen 2027', 'Ora del telefono'])
+  })
+
+  /** What is drawn in a frame of 1920×1080: the box behind, if any, then each piece of writing. */
+  const drawn = (style: { size: number; clear: number; color: string }) => {
+    const out = { box: null as { fill: string; w: number; h: number } | null, text: '', fills: new Set<string>(), edges: new Set<string>(), right: 0, bottom: 0 }
+    let shape = [0, 0]
+    const size = () => Number(/([\d.]+)px/.exec(ctx.font)![1])
+    const ctx = {
+      font: '',
+      fillStyle: '',
+      strokeStyle: '',
+      save() {},
+      restore() {},
+      beginPath() {},
+      measureText: (s: string) => ({ width: s.length * size() * 0.45 }),
+      roundRect: (x: number, y: number, w: number, h: number) => (shape = [x + w, y + h]),
+      fill: () => (out.box = { fill: ctx.fillStyle, w: shape[0], h: shape[1] }),
+      strokeText: () => out.edges.add(ctx.strokeStyle),
+      fillText: (s: string, x: number, y: number) => {
+        out.text += s
+        out.fills.add(ctx.fillStyle)
+        out.right = Math.max(out.right, x + ctx.measureText(s).width)
+        out.bottom = Math.max(out.bottom, y)
+      },
+    }
+    drawStamp(ctx as unknown as CanvasRenderingContext2D, 1920, 1080, { at: AT, sure: true, place: 'Torbole' }, style)
+    return out
+  }
+
+  it('wears the colour and the size chosen, inside its background', () => {
+    const usual = drawn({ size: 1, clear: 0.3, color: '#ffffff' })
+    expect(usual.text).toBe('14:04:58,2Torbole, 2 gen 2027')
+    expect([...usual.fills]).toEqual(['#ffffff'])
+    expect(usual.box!.fill).toBe('rgba(10, 13, 15, 0.70)')
+    expect(usual.right).toBeLessThan(usual.box!.w)
+    expect(usual.bottom).toBeLessThan(usual.box!.h)
+    const big = drawn({ size: 1.6, clear: 0.3, color: '#ffd60a' })
+    expect([...big.fills]).toEqual(['#ffd60a'])
+    expect((big.box!.h - 37.8) / (usual.box!.h - 37.8)).toBeCloseTo(1.6, 6)
+  })
+
+  it('has a dark edge in place of the background, the less there is of it', () => {
+    expect(drawn({ size: 1, clear: 0, color: '#ffffff' }).edges.size).toBe(0)
+    expect([...drawn({ size: 1, clear: 0.7, color: '#ffffff' }).edges]).toEqual(['rgba(0, 0, 0, 0.40)'])
+    const none = drawn({ size: 1, clear: 1, color: '#ffffff' })
+    expect(none.box).toBeNull()
+    expect([...none.edges]).toEqual(['rgba(0, 0, 0, 0.70)'])
   })
 })
 

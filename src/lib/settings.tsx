@@ -23,6 +23,9 @@ export interface VideoStyle {
   color?: string
 }
 
+/** How the time looks on the videos filmed with the app. */
+export type StampStyle = Required<Pick<VideoStyle, 'size' | 'clear' | 'color'>>
+
 export interface Settings {
   speedUnit: SpeedUnit
   distUnit: DistUnit
@@ -32,6 +35,7 @@ export interface Settings {
   /** The numbers written over a video. */
   videoMetrics: VideoMetric[]
   videoStyle: VideoStyle
+  stampStyle: StampStyle
   /** Several riders on one map: whole tracks, or only the trail each one leaves. */
   trailMode: 'full' | 'tail'
   /** Share of the upwind and downwind legs, best first, behind the "best legs" averages (1 = all). */
@@ -55,6 +59,7 @@ const DEFAULTS: Settings = {
   liveMetrics: ['spd', 'vmg'],
   videoMetrics: ['spd', 'vmg', 'twa'],
   videoStyle: { look: 'panel', place: 'bottom', size: 1, clear: 0.26 },
+  stampStyle: { size: 1, clear: 0.3, color: '#ffffff' },
   trailMode: 'full',
   topShare: 0.2,
   gear: [],

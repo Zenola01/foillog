@@ -11,7 +11,7 @@ import { fileOf, useRecordings, type Recording } from '../lib/recordings'
 import { fmtClockDuration, fmtDate, fmtNum, fmtTime, fmtTimeSec } from '../lib/units'
 import { videoInSession, wholeMinutes } from '../lib/videoData'
 import { readFrames, saveVideo } from '../lib/videoFile'
-import { fmtExact, fmtPosition } from '../lib/videoStamp'
+import { fmtExact } from '../lib/videoStamp'
 
 /** /video/:id — a video filmed with the app, to be gone through frame by frame with its exact time. */
 export default function VideoPage() {
@@ -60,10 +60,7 @@ function Review({ r, remove }: { r: Recording; remove: (r: Recording) => Promise
         <Link to="/video" aria-label="Torna ai video" className={`${btnIcon} -ml-2.5`}>
           <IconBack />
         </Link>
-        <div className="min-w-0">
-          <h1 className="truncate font-display text-[22px] leading-tight font-semibold first-letter:uppercase">{[fmtDate(r.start), place].filter(Boolean).join(', ')}</h1>
-          {r.pos && <p className="text-sm text-ink-2 tabular">{fmtPosition(r.pos)}</p>}
-        </div>
+        <h1 className="min-w-0 truncate font-display text-[22px] leading-tight font-semibold first-letter:uppercase">{[fmtDate(r.start), place].filter(Boolean).join(', ')}</h1>
       </div>
 
       <Player file={file} at={at} start={r.start} sure={r.within != null} aspect={r.width / r.height} duration={r.duration} />

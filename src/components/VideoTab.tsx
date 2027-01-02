@@ -9,6 +9,7 @@ import { overlayBeat, overlayValuesAt, videoInSession, type OverlaySource } from
 import { exportVideo, readVideoInfo, saveVideo, type VideoExport, type VideoInfo } from '../lib/videoFile'
 import { drawOverlay, overlayCells, VALUE_COLORS, VIDEO_METRICS } from '../lib/videoOverlay'
 import { IconPause, IconPlay } from './icons'
+import { ColorPicker, PercentSlider } from './StyleControls'
 import { btnGhost, btnPrimary, btnSecondary, card, Segmented } from './ui'
 
 /** How often the slider, the clock and the map follow the video. */
@@ -154,30 +155,6 @@ const PLACES: { value: VideoStyle['place']; label: string; at: string }[] = [
   { value: 'bottom', label: 'In basso al centro', at: 'bottom-1.5 left-1/2 -translate-x-1/2' },
   { value: 'bottom-right', label: 'In basso a destra', at: 'bottom-1.5 right-1.5' },
 ]
-
-/** The colour of the numbers, from a few that read well over the sea. */
-function ColorPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-ink-2">Colore dei numeri</p>
-      <div role="radiogroup" aria-label="Colore dei numeri" className="flex flex-wrap gap-3">
-        {VALUE_COLORS.map((c) => (
-          <button
-            key={c.value}
-            type="button"
-            role="radio"
-            aria-checked={value === c.value}
-            aria-label={c.label}
-            title={c.label}
-            onClick={() => onChange(c.value)}
-            className={`size-9 rounded-full border border-black/25 ring-offset-2 ring-offset-surface ${value === c.value ? 'ring-2 ring-ink' : ''}`}
-            style={{ backgroundColor: c.value }}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
 
 /** Where the numbers go, picked on a small frame of the video's own shape. */
 function PlacePicker({ value, onChange, aspect }: { value: VideoStyle['place']; onChange: (v: VideoStyle['place']) => void; aspect: number }) {
@@ -468,42 +445,16 @@ function Player({
                 { value: 'text', label: 'Solo testo' },
               ]}
             />
-            <ColorPicker value={style.color ?? VALUE_COLORS[0].value} onChange={(color) => restyle({ color })} />
+            <ColorPicker label="Colore dei numeri" value={style.color ?? VALUE_COLORS[0].value} onChange={(color) => restyle({ color })} />
             <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
               <div className="space-y-1">
                 <p className="text-ink-2">Posizione</p>
                 <PlacePicker value={style.place} onChange={(place) => restyle({ place })} aspect={aspect} />
               </div>
               <div className="min-w-[12rem] flex-1 space-y-3">
-                <label className="block">
-                  <span className="flex justify-between text-ink-2">
-                    Dimensione <span className="tabular">{fmtNum(style.size * 100, 0)}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={1.6}
-                    step={0.1}
-                    value={style.size}
-                    onChange={(e) => restyle({ size: Number(e.target.value) })}
-                    className="w-full accent-[var(--accent-btn)]"
-                  />
-                </label>
+                <PercentSlider label="Dimensione" value={style.size} min={0.6} max={1.6} step={0.1} onChange={(size) => restyle({ size })} />
                 {style.look !== 'text' && (
-                  <label className="block">
-                    <span className="flex justify-between text-ink-2">
-                      Trasparenza dello sfondo <span className="tabular">{fmtNum(style.clear * 100, 0)}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={0.9}
-                      step={0.05}
-                      value={style.clear}
-                      onChange={(e) => restyle({ clear: Number(e.target.value) })}
-                      className="w-full accent-[var(--accent-btn)]"
-                    />
-                  </label>
+                  <PercentSlider label="Trasparenza dello sfondo" value={style.clear} min={0} max={0.9} step={0.05} onChange={(clear) => restyle({ clear })} />
                 )}
               </div>
             </div>

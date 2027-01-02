@@ -64,7 +64,7 @@ export default function PrivacyPage() {
         <Part title="Su questo dispositivo">
           <p>
             Nessun cookie. Il browser tiene l’accesso, le impostazioni, i video filmati e le uscite importate; quelle della crew che hai aperto spariscono quando esci dall’account. Fotocamera, microfono
-            e posizione si usano solo mentre filmi: la posizione resta scritta nel video.
+            e posizione si usano solo mentre filmi: la posizione resta nel file del video.
           </p>
         </Part>
         <Part title="Per quanto tempo">

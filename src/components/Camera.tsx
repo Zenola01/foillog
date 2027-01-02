@@ -5,9 +5,12 @@ import { useExactTime, type CheckedTime } from '../lib/exactTime'
 import { usePlace } from '../lib/places'
 import { filmSize, openCamera, setZoom, startTake, zoomRange, type Take } from '../lib/recorder'
 import { useRecordings, type Recording } from '../lib/recordings'
+import { useSettings, type StampStyle } from '../lib/settings'
 import { fmtClockDuration, fmtNum } from '../lib/units'
 import { drawStamp } from '../lib/videoStamp'
 import { useObjectUrl } from '../lib/objectUrl'
+import { ColorPicker, PercentSlider } from './StyleControls'
+import { card } from './ui'
 
 /** How much closer, as the phone's own camera offers it. */
 const ZOOMS = [0.5, 1, 2, 5]
@@ -37,8 +40,11 @@ export function Camera({ onClose }: { onClose: () => void }) {
   const take = useRef<Take | null>(null)
   /** When the last frame drawn was taken (performance.now()). */
   const drawn = useRef(0)
-  const facts = useRef({ time, pos, place })
-  facts.current = { time, pos, place }
+  const { settings, update } = useSettings()
+  const style = settings.stampStyle
+  const [styling, setStyling] = useState(false)
+  const facts = useRef({ time, place, style })
+  facts.current = { time, place, style }
   useAwake()
 
   useEffect(() => {
@@ -86,7 +92,7 @@ export function Camera({ onClose }: { onClose: () => void }) {
       const clock = t?.time(facts.current.time) ?? facts.current.time
       const at = captureTime ?? now
       drawWhole(ctx, v, c.width, c.height)
-      drawStamp(ctx, c.width, c.height, { at: at + clock.shift, sure: clock.within != null, pos: facts.current.pos ?? null, place: facts.current.place })
+      drawStamp(ctx, c.width, c.height, { at: at + clock.shift, sure: clock.within != null, place: facts.current.place }, facts.current.style)
       drawn.current = at
       t?.frame(at)
     }
@@ -103,6 +109,7 @@ export function Camera({ onClose }: { onClose: () => void }) {
     if (take.current) return take.current.stop()
     if (!camera || !canvas.current || !drawn.current) return
     setProblem(null)
+    setStyling(false)
     try {
       take.current = startTake(canvas.current, camera, { time, before: drawn.current, pos: pos ?? null }, (why) => {
         take.current = null
@@ -129,7 +136,18 @@ export function Camera({ onClose }: { onClose: () => void }) {
       <div className="relative min-h-0 min-w-0 flex-1">
         <video ref={video} muted playsInline className="absolute inset-0 size-full opacity-0" />
         <canvas ref={canvas} className={`absolute inset-0 size-full object-contain ${camera && !error ? '' : 'invisible'}`} />
-        {!error && zooms.length > 1 && (
+        {camera && !error && !filming && (
+          <button
+            type="button"
+            aria-expanded={styling}
+            onClick={() => setStyling((s) => !s)}
+            className="press absolute top-3 right-3 min-h-11 rounded-full bg-surface-2/85 px-4 font-display text-[17px] font-semibold"
+          >
+            Scritte {styling ? '▴' : '▾'}
+          </button>
+        )}
+        {styling && !filming && <Writing style={style} onChange={(patch) => update({ stampStyle: { ...style, ...patch } })} />}
+        {!error && !styling && zooms.length > 1 && (
           <div role="radiogroup" aria-label="Zoom" className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1.5 landscape:top-1/2 landscape:right-3 landscape:bottom-auto landscape:left-auto landscape:translate-x-0 landscape:-translate-y-1/2 landscape:flex-col">
             {zooms.map((z) => (
               <button
@@ -141,7 +159,7 @@ export function Camera({ onClose }: { onClose: () => void }) {
                   zoomTo(z)
                   void setZoom(camera!, z)
                 }}
-                className={`press size-10 rounded-full font-display text-[16px] font-semibold ${z === zoom ? 'bg-white text-black' : 'bg-black/55'}`}
+                className={`press size-10 rounded-full font-display text-[16px] font-semibold ${z === zoom ? 'bg-white text-black' : 'bg-surface-2/85'}`}
               >
                 {fmtNum(z, z < 1 ? 1 : 0)}×
               </button>
@@ -179,6 +197,21 @@ export function Camera({ onClose }: { onClose: () => void }) {
       </div>
     </div>,
     document.body,
+  )
+}
+
+/** How the time and the place are written, seen at once on the picture behind. */
+function Writing({ style, onChange }: { style: StampStyle; onChange: (patch: Partial<StampStyle>) => void }) {
+  return (
+    <div
+      role="group"
+      aria-label="Aspetto delle scritte"
+      className={`${card} absolute inset-x-3 bottom-3 space-y-2.5 p-3.5 text-sm landscape:top-1/2 landscape:bottom-auto landscape:left-auto landscape:w-[18.5rem] landscape:-translate-y-1/2`}
+    >
+      <PercentSlider label="Dimensione" value={style.size} min={0.6} max={1.6} step={0.1} onChange={(size) => onChange({ size })} />
+      <PercentSlider label="Trasparenza dello sfondo" value={style.clear} min={0} max={1} step={0.05} onChange={(clear) => onChange({ clear })} />
+      <ColorPicker label="Colore" value={style.color} onChange={(color) => onChange({ color })} />
+    </div>
   )
 }
 

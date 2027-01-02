@@ -15,7 +15,7 @@ export const VALUE_COLORS: { value: string; label: string }[] = [
   { value: '#3fc8ff', label: 'Azzurro' },
   { value: '#ff4f7b', label: 'Rosa' },
 ]
-export const LABEL_COLOR = 'rgba(255, 255, 255, 0.78)'
+const LABEL_COLOR = 'rgba(255, 255, 255, 0.78)'
 
 /** The numbers a video can show, in the order they are drawn. */
 export const VIDEO_METRICS: { key: VideoMetric; label: string; available: (s: OverlaySource) => boolean }[] = [
