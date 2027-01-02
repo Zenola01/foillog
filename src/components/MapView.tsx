@@ -111,8 +111,8 @@ interface Props {
   /** Index ranges on the first track to pick out (the best legs), the rest dimmed; a range wins over them. */
   segments?: [number, number][] | null
   maneuvers?: Maneuver[]
-  /** Falls or rests outside manoeuvres: index of the stop on the first track. */
-  stops?: number[]
+  /** Falls outside tacks and jibes: where the rider went in the water, on the first track. */
+  falls?: number[]
   selectedManeuver?: number | null
   onManeuverClick?: (k: number) => void
   /** Point labelled on the map (e.g. top speed): index into the first track. */
@@ -636,7 +636,7 @@ function arrange(map: MapLibreMap, boats: (Boat | null)[], bottom: number) {
 }
 
 function MapViewImpl(props: Props) {
-  const { tracks, cursor, range, segments, maneuvers, stops, selectedManeuver, onManeuverClick, pin, windDir, windCurve, legend, boardInfo, compareInfo, fullscreen, className } =
+  const { tracks, cursor, range, segments, maneuvers, falls, selectedManeuver, onManeuverClick, pin, windDir, windCurve, legend, boardInfo, compareInfo, fullscreen, className } =
     props
   // The wind at the moment replayed, to the degree: the map itself stays turned to the session's.
   const windNow = windDir != null && windCurve && cursor != null ? Math.round(windAtTime(windDir, windCurve, cursor)) : (windDir ?? null)
@@ -975,18 +975,18 @@ function MapViewImpl(props: Props) {
       map.addLayer({ id: 'fl-sel-casing', type: 'line', source: 'fl-sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': colors.surface, 'line-width': 8 } })
       map.addLayer({ id: 'fl-sel-line', type: 'line', source: 'fl-sel', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: paint({ 'line-color': ['get', 'c'], 'line-width': 4.5 }) })
     }
-    if (!map.getSource('fl-stop')) {
-      map.addSource('fl-stop', { type: 'geojson', data: empty })
-      // Hollow ring: a stop, as opposed to the filled manoeuvre dots.
+    if (!map.getSource('fl-fall')) {
+      map.addSource('fl-fall', { type: 'geojson', data: empty })
+      // Hollow ring, as opposed to the filled manoeuvre dots.
       map.addLayer({
-        id: 'fl-stop',
+        id: 'fl-fall',
         type: 'circle',
-        source: 'fl-stop',
+        source: 'fl-fall',
         paint: { 'circle-radius': 5, 'circle-color': colors.surface, 'circle-stroke-color': colors.critical, 'circle-stroke-width': 2.5 },
       })
     } else {
-      map.setPaintProperty('fl-stop', 'circle-color', colors.surface)
-      map.setPaintProperty('fl-stop', 'circle-stroke-color', colors.critical)
+      map.setPaintProperty('fl-fall', 'circle-color', colors.surface)
+      map.setPaintProperty('fl-fall', 'circle-stroke-color', colors.critical)
     }
     if (!map.getSource('fl-mnv')) {
       map.addSource('fl-mnv', { type: 'geojson', data: empty })
@@ -1084,15 +1084,15 @@ function MapViewImpl(props: Props) {
     cursorMarkers.current = []
   }, [colors, tracks])
 
-  // Stops outside manoeuvres.
+  // Falls outside tacks and jibes.
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !styleReady.current || !map.getSource('fl-stop')) return
+    if (!map || !styleReady.current || !map.getSource('fl-fall')) return
     const t = tracks[0]?.track
     const feats: Feature[] =
-      t && stops ? stops.map((i) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [t.lon[i], t.lat[i]] } })) : []
-    ;(map.getSource('fl-stop') as GeoJSONSource).setData({ type: 'FeatureCollection', features: feats })
-  }, [styleGen, tracks, stops])
+      t && falls ? falls.map((i) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [t.lon[i], t.lat[i]] } })) : []
+    ;(map.getSource('fl-fall') as GeoJSONSource).setData({ type: 'FeatureCollection', features: feats })
+  }, [styleGen, tracks, falls])
 
   // Replay / hover position: a board per rider, turned to its course, and (several riders) the
   // trail it leaves, fading out after tailSeconds.
@@ -1211,7 +1211,7 @@ function MapViewImpl(props: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleReady.current) return
-    for (const id of ['fl-mnv', 'fl-stop']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', bare ? 'none' : 'visible')
+    for (const id of ['fl-mnv', 'fl-fall']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', bare ? 'none' : 'visible')
     const pinEl = pinMarker.current?.getElement()
     if (pinEl) pinEl.style.display = bare ? 'none' : ''
   }, [bare, pin, tracks, colors, styleGen])

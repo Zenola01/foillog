@@ -173,7 +173,7 @@ describe('FoilLog in Claude: the sessions', () => {
     expect(days(text)).toEqual(['2026-12-27 13:30', '2026-12-20 00:30', '2026-12-05 12:00'])
     const first = text.split('\n').find((l) => l.startsWith('- 2026-12-27'))!
     expect(first).toContain('- 2026-12-27 13:30, Torbole, «Prima con l’ala nuova»: vento 12 kn in acqua, da O (270°); onde 0,5 m; tante alghe; ')
-    expect(first).toMatch(/; \d+ min, [\d,]+ km, in foil \d+%; bolina VMG 12,\d kn a 45°; poppa VMG 18,\d kn a 140°; velocità massima [\d,]+ kn su 2 s, [\d,]+ kn su 10 s; virate \d+ \(\d+ in foil\), strambate \d+ \(\d+ in foil\), cadute e soste \d+; punteggi: complessivo \d+, /)
+    expect(first).toMatch(/; \d+ min, [\d,]+ km, in foil \d+%; bolina VMG 12,\d kn a 45°; poppa VMG 18,\d kn a 140°; velocità massima [\d,]+ kn su 2 s, [\d,]+ kn su 10 s; virate \d+ \(\d+ in foil\), strambate \d+ \(\d+ in foil\), cadute \d+; punteggi: complessivo \d+, /)
     // The gear reads as it is called now.
     expect(first).toMatch(/; attrezzatura: Unit SLS 5 m², Sky 85 L; ha delle note$/)
     // No wind typed in: what the weather model says.

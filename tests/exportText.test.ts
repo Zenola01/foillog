@@ -70,7 +70,7 @@ describe('the file for NotebookLM', () => {
     expect(session).toMatch(/- Velocità massima su 2 s [\d,]+ kn, su 5 s [\d,]+ kn, su 10 s [\d,]+ kn/)
     expect(session).toMatch(/- Bolina: VMG 12,\d kn, angolo 45°, velocità 18,0 kn, per \d+ min\n/)
     expect(session).toMatch(/- Poppa: VMG 18,\d kn, angolo 140°, velocità 24,0 kn/)
-    expect(session).toMatch(/- Virate \d+, \d+ in foil, VMG nella virata [\d,]+ kn; strambate \d+, \d+ in foil/)
+    expect(session).toMatch(/- Virate \d+, \d+ in foil, VMG nella virata [\d,]+ kn; strambate \d+, \d+ in foil, VMG nella strambata [\d,]+ kn; cadute 0\n/)
     expect(session).toMatch(/- Punteggi: complessivo \d+, bolina \d+, poppa \d+/)
     expect(session).toContain('- Note: Raffiche forti.\n  Mare formato.\n')
   })
@@ -83,6 +83,9 @@ describe('the file for NotebookLM', () => {
     expect(older).toContain('- Attrezzatura: non scelta\n')
     expect(older).not.toContain('Bolina')
     expect(older).not.toContain('Punteggi')
+    // Without the wind, nothing about the turns.
+    const calm = exportText(input({ sessions: [{ title: '', place: null, notes: '', windSpeed: null, gear: [], summary: { ...summary, windDir: null, tacks: 0, jibes: 0 } }] }))
+    expect(calm).not.toContain('adute')
   })
 
   it('adds the notes kind by kind, the latest first', () => {

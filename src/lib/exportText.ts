@@ -168,9 +168,9 @@ export function sessionLines(s: ExportSession, { speedUnit, distUnit }: ExportUn
   const turns = [
     m.tacks ? `virate ${m.tacks}, ${m.tacksFoiled} in foil${perf?.tack ? `, VMG nella virata ${sp(perf.tack.vmg)}` : ''}` : null,
     m.jibes ? `strambate ${m.jibes}, ${m.jibesFoiled} in foil${perf?.jibe ? `, VMG nella strambata ${sp(perf.jibe.vmg)}` : ''}` : null,
-    `cadute e soste ${m.falls}`,
+    m.windDir != null ? `cadute ${m.falls}` : null,
   ].filter(Boolean) as string[]
-  out.push(`- ${turns.join('; ').replace(/^./, (c) => c.toUpperCase())}`)
+  if (turns.length) out.push(`- ${turns.join('; ').replace(/^./, (c) => c.toUpperCase())}`)
   const scores = scoresOf(s)
   if (scores) out.push(`- Punteggi: ${scores}`)
   if (m.avgHr != null) out.push(`- Battito medio ${fmtNum(m.avgHr, 0)} bpm${m.maxHr != null ? `, massimo ${fmtNum(m.maxHr, 0)} bpm` : ''}`)

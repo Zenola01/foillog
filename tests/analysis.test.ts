@@ -8,7 +8,7 @@ import { estimateWind, sharedWind, surestWind } from '../src/lib/analysis/wind'
 import { curveMean, ownWind } from '../src/lib/analysis/windShift'
 import { angDiff, axialDist, bearing, haversine, norm180 } from '../src/lib/geo'
 import { TrackBuilder } from '../src/lib/parsers/trackBuilder'
-import { simulate, type SimLeg } from '../src/lib/sim'
+import { simulate, type SimLeg, type SimOptions } from '../src/lib/sim'
 import { kn, simRaw, simTrack, T0 } from './helpers'
 
 const KN = 1852 / 3600
@@ -301,15 +301,25 @@ describe('placeholder device data', () => {
 })
 
 describe('falls', () => {
+  /** The tacks and jibes of a made-up session with the wind from 270°, and the falls outside them. */
+  const session = (legs: SimLeg[], turns: NonNullable<SimOptions['turns']>, seed: number) => {
+    const a = analyzeTrack(simTrack({ windFrom: 270, legs, noiseM: 0.5, seed, slowSeconds: 0, turns }), null, { foilOnKn: 7, windOverride: 270 })
+    expect(a.summary.falls).toBe(a.maneuvers.filter((m) => m.fell).length + a.falls.length)
+    return [...a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.fell ? 'fell' : m.foiled ? 'foiled' : 'touched'}`), ...a.falls.map(() => 'fall')]
+  }
+
   it('counts a change of tack with a long stop in the water as a failed manoeuvre', () => {
-    // Second jibe: the rider falls and needs a minute to water start.
-    const tr = simTrack({ windFrom: 270, legs: zigzag, noiseM: 1.5, seed: 23, turns: { 5: { minKn: 0, seconds: 70 } } })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    const jibes = a.maneuvers.filter((m) => m.kind === 'jibe')
-    expect(jibes).toHaveLength(3)
-    expect(jibes.filter((m) => m.fell)).toHaveLength(1)
-    expect(jibes.filter((m) => m.foiled)).toHaveLength(2)
-    expect(a.summary.falls).toBe(1)
+    // Second jibe: the rider falls on the way out and needs a minute to water start.
+    const legs: SimLeg[] = [
+      { twa: 130, seconds: 60, kn: 18 },
+      { twa: -130, seconds: 60, kn: 18 },
+      { twa: 150, seconds: 1, kn: 12 },
+      { twa: 150, seconds: 60, kn: 0.5 },
+      { twa: 130, seconds: 60, kn: 18 },
+      { twa: -130, seconds: 60, kn: 18 },
+    ]
+    const turns = { 1: { seconds: 4, minKn: 12 }, 2: { minKn: 0.5, seconds: 2 }, 3: { minKn: 0.5, seconds: 4 } }
+    expect(session(legs, turns, 23)).toEqual(['jibe S>P foiled', 'jibe P>S fell', 'jibe S>P foiled'])
   })
 
   it('tells a jibe from a tack by where the course crossed over, when the rider fell on the way out', () => {
@@ -344,22 +354,64 @@ describe('falls', () => {
     const tr = simTrack({ windFrom: 270, legs, noiseM: 0.5, seed: 41, slowSeconds: 0, turns })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
     expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.foiled}`)).toEqual(['jibe S>P true'])
-    expect(a.stops).toHaveLength(1)
+    expect(a.falls).toHaveLength(1)
     expect(a.summary.falls).toBe(1)
   })
 
-  it('counts a fall on a straight course as a fall, even when the rider sets off on the other tack', () => {
-    // Port broad reach, in the water, the board turned round there, then off on starboard.
-    const legs: SimLeg[] = [
-      { twa: -120, seconds: 60, kn: 18 },
-      { twa: -120, seconds: 3, kn: 2 },
-      { twa: 120, seconds: 60, kn: 18 },
-    ]
-    const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 43, slowSeconds: 0, turns: { 0: { minKn: 0, seconds: 30 }, 1: { minKn: 1, seconds: 4 } } })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.maneuvers).toHaveLength(0)
-    expect(a.stops).toHaveLength(1)
-    expect(a.summary.falls).toBe(1)
+  it('does not count stopping on a straight course', () => {
+    const slow = { minKn: 0.5, seconds: 2 }
+    const reach: SimLeg = { twa: -120, seconds: 60, kn: 18 }
+    const water = (seconds: number): SimLeg => ({ twa: -120, seconds, kn: 0.5 })
+    // Off again on the same tack, on the other one (the board turned round in the water), or not at all.
+    expect(session([reach, water(30), reach], { 0: slow, 1: slow }, 43)).toEqual([])
+    expect(session([reach, water(30), { ...reach, twa: 120 }], { 0: slow, 1: { minKn: 0.5, seconds: 4 } }, 43)).toEqual([])
+    expect(session([reach, water(30)], { 0: slow }, 43)).toEqual([])
+    // All of a sudden, or slowing down little by little.
+    expect(session([reach, water(30), reach], { 0: { minKn: 0.5, seconds: 1 }, 1: slow }, 47)).toEqual([])
+    expect(session([reach, { ...reach, seconds: 1, kn: 7.5 }, water(30), reach], { 0: { minKn: 7.5, seconds: 12 }, 1: slow, 2: slow }, 47)).toEqual([])
+    // Turned up before, but going straight by then, and off again on the other tack.
+    expect(
+      session(
+        [{ twa: -75, seconds: 60, kn: 17 }, { twa: -38, seconds: 7, kn: 14 }, { twa: -38, seconds: 30, kn: 0.5 }, { twa: 75, seconds: 60, kn: 17 }],
+        { 0: { seconds: 4, minKn: 14 }, 1: slow, 2: { minKn: 0.5, seconds: 4 } },
+        53,
+      ),
+    ).toEqual([])
+    // Slogging for a while, in the water again.
+    expect(session([reach, water(8), { twa: -120, seconds: 18, kn: 3.5 }, water(12), { twa: -57, seconds: 60, kn: 16 }], { 0: slow, 1: slow, 2: slow, 3: slow }, 101)).toEqual([])
+  })
+
+  it('counts heading up or bearing away into the water as a fall, once each time off the foil', () => {
+    const slow = { minKn: 0.5, seconds: 2 }
+    const reach = (twa: number): SimLeg => ({ twa, seconds: 60, kn: 18 })
+    const water = (twa: number): SimLeg => ({ twa, seconds: 20, kn: 0.5 })
+    const into = (from: number, to: number, then: SimLeg[]) =>
+      session(
+        [{ twa: from, seconds: 60, kn: 18 }, { twa: to, seconds: 1, kn: 15 }, { twa: to, seconds: 8, kn: 0.5 }, { twa: to, seconds: 18, kn: 3.5 }, { twa: to, seconds: 12, kn: 0.5 }, ...then],
+        { 0: { seconds: 3, minKn: 15 }, 1: slow, 2: slow, 3: slow, 4: { minKn: 0.5, seconds: 4 } },
+        103,
+      )
+    const on: SimLeg[] = [{ twa: 60, seconds: 60, kn: 16 }]
+    expect(into(95, 130, on)).toEqual(['fall'])
+    expect(into(105, 60, on)).toEqual(['fall'])
+    // Off on the other tack: changed in the water, neither a tack nor a jibe.
+    expect(into(105, 60, [{ twa: -60, seconds: 60, kn: 16 }])).toEqual(['fall'])
+    // Hardly up on the foil after a water start: still getting going.
+    expect(
+      session(
+        [reach(110), water(110), { twa: 110, seconds: 1, kn: 9 }, { twa: 60, seconds: 1, kn: 9 }, water(60), reach(60)],
+        { 0: slow, 1: slow, 2: { seconds: 3, minKn: 9 }, 3: slow, 4: slow },
+        107,
+      ),
+    ).toEqual([])
+    // Off the foil and slow for a while before stopping; or sailing again, and then stopping.
+    const off = (...then: SimLeg[]) =>
+      session([reach(105), { twa: 60, seconds: 1, kn: 12 }, ...then, water(60), reach(60)], { 0: { seconds: 3, minKn: 13 }, 1: slow, 2: slow, 3: slow, 4: slow }, 109)
+    expect(off({ twa: 60, seconds: 12, kn: 3.5 })).toEqual(['fall'])
+    expect(off({ twa: 60, seconds: 4, kn: 3.5 }, { twa: 60, seconds: 5, kn: 6.6 })).toEqual([])
+    // The session ends there: heading up was to stop.
+    expect(into(105, 60, [])).toEqual([])
+    expect(into(95, 130, [])).toEqual(['fall'])
   })
 
   it('leaves out a change of tack that starts off the foil', () => {
@@ -394,7 +446,7 @@ describe('falls', () => {
     const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 53, slowSeconds: 0, turns })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
     expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.fell}`)).toEqual(['jibe S>P true'])
-    expect(a.stops).toHaveLength(0)
+    expect(a.falls).toHaveLength(0)
     expect(a.summary.falls).toBe(1)
   })
 
@@ -402,15 +454,15 @@ describe('falls', () => {
     // Out of the tack on the foil, but slower, bearing away to stay up, and in the water 12 s later.
     const legs: SimLeg[] = [
       { twa: 50, seconds: 60, kn: 18 },
-      { twa: -100, seconds: 9, kn: 14 },
+      { twa: -100, seconds: 9, kn: 10 },
       { twa: -100, seconds: 20, kn: 0.5 },
       { twa: -60, seconds: 60, kn: 17 },
     ]
-    const turns = { 0: { via: 'tack' as const, seconds: 4, minKn: 11 }, 1: { minKn: 0.5, seconds: 3 }, 2: { minKn: 0.5, seconds: 4 } }
+    const turns = { 0: { via: 'tack' as const, seconds: 4, minKn: 9 }, 1: { minKn: 0.5, seconds: 3 }, 2: { minKn: 0.5, seconds: 4 } }
     const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 59, slowSeconds: 0, turns })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
     expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.fell}`)).toEqual(['tack S>P true'])
-    expect(a.stops).toHaveLength(0)
+    expect(a.falls).toHaveLength(0)
     expect(a.summary.falls).toBe(1)
   })
 
@@ -418,13 +470,13 @@ describe('falls', () => {
     // Out of the tack, down off the foil 10 s later, a few seconds slogging, then stopped.
     const legs: SimLeg[] = [
       { twa: 50, seconds: 60, kn: 18 },
-      { twa: -90, seconds: 8, kn: 14 },
+      { twa: -90, seconds: 8, kn: 10 },
       { twa: -90, seconds: 6, kn: 3.5 },
       { twa: -90, seconds: 30, kn: 0.5 },
       { twa: -60, seconds: 60, kn: 17 },
     ]
     const turns = {
-      0: { via: 'tack' as const, seconds: 4, minKn: 11 },
+      0: { via: 'tack' as const, seconds: 4, minKn: 9 },
       1: { minKn: 3.5, seconds: 3 },
       2: { minKn: 0.5, seconds: 3 },
       3: { minKn: 0.5, seconds: 4 },
@@ -454,8 +506,7 @@ describe('falls', () => {
     const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 71, slowSeconds: 0, turns })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
     expect(a.maneuvers).toHaveLength(0)
-    expect(a.stops).toHaveLength(1)
-    expect(a.summary.falls).toBe(1)
+    expect(a.summary.falls).toBe(0)
   })
 
   it('counts a jibe cut short by a fall, though the rider sets off again on the same tack', () => {
@@ -470,36 +521,34 @@ describe('falls', () => {
     const tr = simTrack({ windFrom: 270, legs, noiseM: 0.5, seed: 73, slowSeconds: 0, turns })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
     expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.fell}`)).toEqual(['jibe S>P true'])
-    expect(a.stops).toHaveLength(0)
+    expect(a.falls).toHaveLength(0)
     expect(a.summary.falls).toBe(1)
   })
 
-  it('counts a tack cut short by a fall that ends the session', () => {
-    const legs: SimLeg[] = [
-      { twa: -65, seconds: 60, kn: 16 },
-      { twa: -15, seconds: 1, kn: 11 },
-      { twa: -15, seconds: 40, kn: 0.5 },
-    ]
-    const tr = simTrack({ windFrom: 270, legs, noiseM: 0.5, seed: 79, slowSeconds: 0, turns: { 0: { seconds: 3, minKn: 13 }, 1: { minKn: 0.5, seconds: 2 } } })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.maneuvers.map((m) => `${m.kind} ${m.from}>${m.to} ${m.fell}`)).toEqual(['tack P>S true'])
-    expect(a.stops).toHaveLength(0)
-    expect(a.summary.falls).toBe(1)
+  it('counts half a tack as failed, unless the session ends with it', () => {
+    // Heading up, quickly or slowly, and in the water before getting through the wind.
+    const half = (seconds: number, then: SimLeg[]) =>
+      session(
+        [{ twa: -75, seconds: 60, kn: 16 }, { twa: -15, seconds: 1, kn: 11 }, { twa: -15, seconds: 30, kn: 0.5 }, ...then],
+        { 0: { seconds, minKn: 12 }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 6 } },
+        79,
+      )
+    for (const seconds of [3, 10, 20]) {
+      expect(half(seconds, [{ twa: -75, seconds: 60, kn: 16 }])).toEqual(['tack P>S fell'])
+      expect(half(seconds, [{ twa: 75, seconds: 60, kn: 16 }])).toEqual(['tack P>S fell'])
+      // Made to stop before the shallows, whether or not the rider then drifts ashore.
+      expect(half(seconds, [])).toEqual([])
+      expect(half(seconds, [{ twa: 100, seconds: 40, kn: 4 }])).toEqual([])
+    }
   })
 
-  it('does not take heading up slowly to stop for a tack', () => {
+  it('counts a whole tack that ends in the water as failed, even at the end of the session', () => {
     const legs: SimLeg[] = [
-      { twa: 85, seconds: 60, kn: 15 },
-      { twa: 30, seconds: 1, kn: 7 },
-      { twa: 30, seconds: 60, kn: 0.5 },
-      { twa: 85, seconds: 60, kn: 16 },
+      { twa: -55, seconds: 60, kn: 16 },
+      { twa: 70, seconds: 2, kn: 9 },
+      { twa: 70, seconds: 40, kn: 0.5 },
     ]
-    const turns = { 0: { seconds: 10, minKn: 10 }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 6 } }
-    const tr = simTrack({ windFrom: 270, legs, noiseM: 0.5, seed: 83, slowSeconds: 0, turns })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.maneuvers).toHaveLength(0)
-    expect(a.stops).toHaveLength(1)
-    expect(a.summary.falls).toBe(1)
+    expect(session(legs, { 0: { via: 'tack', seconds: 4, minKn: 9 }, 1: { minKn: 0.5, seconds: 2 } }, 83)).toEqual(['tack P>S fell'])
   })
 
   it('counts a jibe as failed when the watch loses the GPS under water for a long time', () => {
@@ -522,69 +571,30 @@ describe('falls', () => {
     expect(a.summary.falls).toBe(1)
   })
 
-  it('counts a jibe as failed when the speed never comes back before the fall', () => {
-    // Out of it at less than half the speed, 17 s to go down; at two thirds of it the jibe was good.
-    const after = (kn: number) => {
-      const legs: SimLeg[] = [
-        { twa: 130, seconds: 60, kn: 20 },
-        { twa: -110, seconds: 15, kn },
-        { twa: -110, seconds: 30, kn: 0.5 },
-        { twa: -60, seconds: 60, kn: 16 },
-      ]
-      const turns = { 0: { via: 'jibe' as const, seconds: 5, minKn: kn }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 4 } }
-      const tr = simTrack({ windFrom: 270, legs, noiseM: 0.5, seed: 97, slowSeconds: 0, turns })
-      const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-      return `${a.maneuvers.map((m) => (m.fell ? 'fell' : m.foiled ? 'foiled' : 'touched')).join()}, ${a.stops.length} outside, ${a.summary.falls} in all`
-    }
-    expect(after(8.5)).toBe('fell, 0 outside, 1 in all')
-    expect(after(13.5)).toBe('foiled, 1 outside, 1 in all')
+  it('ends a jibe once the rider goes straight again at a good speed', () => {
+    // Out of the same jibe, and in the water after some seconds on a straight course.
+    const after = (kn: number, seconds: number) =>
+      session(
+        [{ twa: 130, seconds: 60, kn: 20 }, { twa: -110, seconds, kn }, { twa: -110, seconds: 30, kn: 0.5 }, { twa: -60, seconds: 60, kn: 16 }],
+        { 0: { via: 'jibe', seconds: 5, minKn: kn }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 4 } },
+        97,
+      )
+    // Never got its speed back.
+    expect(after(9, 9)).toEqual(['jibe S>P fell'])
+    // Hardly on the new course.
+    expect(after(15, 2)).toEqual(['jibe S>P fell'])
+    // Sailing again, or slow but up for long enough: then the rider stopped going straight.
+    expect(after(15, 9)).toEqual(['jibe S>P foiled'])
+    expect(after(9, 17)).toEqual(['jibe S>P foiled'])
   })
 
-  it('counts one fall for each time the rider comes off the foil, however long the drift', () => {
-    // In the water, slogging for 20 s, in the water again.
-    const legs: SimLeg[] = [
-      { twa: -135, seconds: 60, kn: 19 },
-      { twa: -135, seconds: 8, kn: 0.5 },
-      { twa: -135, seconds: 18, kn: 3.5 },
-      { twa: -135, seconds: 12, kn: 0.5 },
-      { twa: -57, seconds: 60, kn: 16 },
-    ]
-    const slow = { minKn: 0.5, seconds: 2 }
-    const tr = simTrack({ windFrom: 270, legs, noiseM: 0.3, seed: 101, slowSeconds: 0, turns: { 0: slow, 1: slow, 2: slow, 3: slow } })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.maneuvers).toHaveLength(0)
-    expect(a.stops).toHaveLength(1)
-    expect(a.summary.falls).toBe(1)
-  })
-
-  it('counts stops close together, without foiling between them, as one fall', () => {
-    // In the water, a few metres dragged by the wing, in the water again.
-    const legs: SimLeg[] = [
-      { twa: -135, seconds: 60, kn: 19 },
-      { twa: -135, seconds: 12, kn: 0.5 },
-      { twa: -135, seconds: 3, kn: 4 },
-      { twa: -135, seconds: 12, kn: 0.5 },
-      { twa: -57, seconds: 60, kn: 16 },
-    ]
-    const slow = { minKn: 0.5, seconds: 3 }
-    const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 67, slowSeconds: 0, turns: { 0: slow, 1: slow, 2: slow, 3: slow } })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.maneuvers).toHaveLength(0)
-    expect(a.stops).toHaveLength(1)
-    expect(a.summary.falls).toBe(1)
-  })
-
-  it('marks a stop that does not change tack', () => {
-    // Port downwind, stop, then port upwind: no tack or jibe, but a stop on the map.
+  it('does not count slowing down to a stop and heading up in the water', () => {
+    // Port downwind, stop, then port upwind.
     const legs: SimLeg[] = [
       { twa: -135, seconds: 60, kn: 19 },
       { twa: -57, seconds: 60, kn: 16 },
     ]
-    const tr = simTrack({ windFrom: 270, legs, noiseM: 1, seed: 29, turns: { 0: { minKn: 0, seconds: 40 } } })
-    const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: 270 })
-    expect(a.maneuvers).toHaveLength(0)
-    expect(a.stops).toHaveLength(1)
-    expect(a.summary.falls).toBe(1)
+    expect(session(legs, { 0: { minKn: 0, seconds: 40 } }, 29)).toEqual([])
   })
 })
 

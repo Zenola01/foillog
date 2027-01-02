@@ -499,9 +499,9 @@ function sessionLines(s, { speedUnit, distUnit }) {
 	const turns = [
 		m.tacks ? `virate ${m.tacks}, ${m.tacksFoiled} in foil${perf?.tack ? `, VMG nella virata ${sp(perf.tack.vmg)}` : ""}` : null,
 		m.jibes ? `strambate ${m.jibes}, ${m.jibesFoiled} in foil${perf?.jibe ? `, VMG nella strambata ${sp(perf.jibe.vmg)}` : ""}` : null,
-		`cadute e soste ${m.falls}`
+		m.windDir != null ? `cadute ${m.falls}` : null
 	].filter(Boolean);
-	out.push(`- ${turns.join("; ").replace(/^./, (c) => c.toUpperCase())}`);
+	if (turns.length) out.push(`- ${turns.join("; ").replace(/^./, (c) => c.toUpperCase())}`);
 	const scores = scoresOf(s);
 	if (scores) out.push(`- Punteggi: ${scores}`);
 	if (m.avgHr != null) out.push(`- Battito medio ${fmtNum(m.avgHr, 0)} bpm${m.maxHr != null ? `, massimo ${fmtNum(m.maxHr, 0)} bpm` : ""}`);
@@ -640,7 +640,7 @@ function sessionLine(s) {
 		[
 			m.tacks && `virate ${m.tacks} (${m.tacksFoiled} in foil)`,
 			m.jibes && `strambate ${m.jibes} (${m.jibesFoiled} in foil)`,
-			`cadute e soste ${m.falls}`
+			m.windDir != null && `cadute ${m.falls}`
 		].filter(Boolean).join(", "),
 		scores && `punteggi: ${scores}`,
 		s.gear.length > 0 && `attrezzatura: ${s.gear.map(gearLabel).join(", ")}`,

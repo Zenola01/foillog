@@ -83,7 +83,7 @@ function sessionLine(s: AskedSession): string {
     course('bolina', m.perf?.up),
     course('poppa', m.perf?.down),
     m.records.s2 != null && `velocità massima ${kn(m.records.s2)} su 2 s, ${kn(m.records.s10)} su 10 s`,
-    [m.tacks && `virate ${m.tacks} (${m.tacksFoiled} in foil)`, m.jibes && `strambate ${m.jibes} (${m.jibesFoiled} in foil)`, `cadute e soste ${m.falls}`].filter(Boolean).join(', '),
+    [m.tacks && `virate ${m.tacks} (${m.tacksFoiled} in foil)`, m.jibes && `strambate ${m.jibes} (${m.jibesFoiled} in foil)`, m.windDir != null && `cadute ${m.falls}`].filter(Boolean).join(', '),
     scores && `punteggi: ${scores}`,
     s.gear.length > 0 && `attrezzatura: ${s.gear.map(gearLabel).join(', ')}`,
     s.notes.trim() && 'ha delle note',

@@ -114,11 +114,10 @@ export interface Maneuver {
   fell: boolean
 }
 
-/** A stop after foiling outside any manoeuvre: a fall, or a rest. */
-export interface Stop {
+/** A fall while turning, but not in a tack or a jibe: from where the rider went in the water to the end of the stop. */
+export interface Fall {
   i0: number
   i1: number
-  duration: number
 }
 
 /** `mixed`: the track fixed the axis, the weather model its rotation (back-and-forth reaching). */
@@ -299,7 +298,7 @@ export interface SessionSummary {
   jibesFoiled: number
   tacks: number
   tacksFoiled: number
-  /** Falls and stops: failed manoeuvres plus stops outside manoeuvres. */
+  /** Falls: in the tacks and jibes, and while turning outside them. Stopping on a straight course is not one. */
   falls: number
   windDir: number | null
   windSource: WindSource | null
@@ -345,7 +344,8 @@ export interface SessionAnalysis {
   /** The steady sailing of the legs, 10-20 s at a time (see cutStretches): what the best upwind and downwind come from. Empty without the wind. */
   stretches: Leg[]
   maneuvers: Maneuver[]
-  stops: Stop[]
+  /** The falls outside tacks and jibes. */
+  falls: Fall[]
   wind: WindEstimate
   /** The wind at each point (deg it blows FROM), when it is known: the same everywhere unless it turned. */
   windAt: Float32Array | null

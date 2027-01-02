@@ -15,7 +15,7 @@ import type {
 } from '../types'
 import { detectFoil } from './foil'
 import { heelAnalysis } from './heel'
-import { findLegs, findManeuvers, findStops, findTurns, tackOf, type RawLeg, type Turn } from './maneuvers'
+import { findLegs, findManeuvers, findTurns, tackOf, type RawLeg, type Turn } from './maneuvers'
 import { pointsOfSail, POLAR_VERSION } from './pointsOfSail'
 import { sessionPerf } from './scores'
 import { MIN_HR, segmentIds } from './series'
@@ -92,7 +92,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
   const windAt = W != null ? windPerPoint(tr.t, W, wind.curve) : null
   const found = windAt ? findManeuvers(tr, rawLegs, turns, foil, windAt) : null
   const maneuvers = found?.maneuvers ?? []
-  const stops = findStops(tr, foil, maneuvers, found?.falls)
+  const falls = found?.falls ?? []
   const sail = windAt ? pointsOfSail(tr, foil, windAt, rawLegs, maneuvers) : null
   const legs = rawLegs.map((l) => describeLeg(tr, l, foil, windAt))
   const stretches = sail ? cutStretches(tr, rawLegs, sail.steady).map((l) => describeLeg(tr, l, foil, windAt)) : []
@@ -159,7 +159,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     jibesFoiled: maneuvers.filter((m) => m.kind === 'jibe' && m.foiled).length,
     tacks: maneuvers.filter((m) => m.kind === 'tack').length,
     tacksFoiled: maneuvers.filter((m) => m.kind === 'tack' && m.foiled).length,
-    falls: maneuvers.filter((m) => m.fell).length + stops.length,
+    falls: maneuvers.filter((m) => m.fell).length + falls.length,
     windDir: W,
     windSource: wind.source,
     windConfidence: wind.confidence,
@@ -189,7 +189,7 @@ export function analyzeTrack(tr: Track, instrument: InstrumentWind | null, opts:
     legs,
     stretches,
     maneuvers,
-    stops,
+    falls,
     wind,
     windAt,
     twa: sail?.twa ?? null,

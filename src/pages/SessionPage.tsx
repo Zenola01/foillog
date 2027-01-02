@@ -337,7 +337,7 @@ export function SessionView({
     setLegsShown(!legsShown)
     if (!legsShown) showMap()
   }
-  const stopPoints = useMemo(() => a.stops.map((s) => s.i0), [a.stops])
+  const fallPoints = useMemo(() => a.falls.map((f) => f.i0), [a.falls])
   const domain = useMemo<[number, number]>(() => {
     const s = Array.from(tr.spd)
       .filter((v) => v > 1)
@@ -390,7 +390,7 @@ export function SessionView({
               range={range}
               segments={tab === 'andature' && legsShown ? top : null}
               maneuvers={a.maneuvers}
-              stops={stopPoints}
+              falls={fallPoints}
               selectedManeuver={selMnv}
               onManeuverClick={(k) => {
                 // The one already shown, tapped again: off the map.
@@ -446,7 +446,7 @@ export function SessionView({
             </>
           }
           after={
-            (a.maneuvers.length > 0 || a.stops.length > 0) && (
+            (a.maneuvers.length > 0 || a.falls.length > 0) && (
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-ink-2">
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--good)' }} /> manovra in foil
@@ -454,9 +454,9 @@ export function SessionView({
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--critical)' }} /> manovra toccata o caduta
                 </span>
-                {a.stops.length > 0 && (
+                {a.falls.length > 0 && (
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-2.5 rounded-md border-2" style={{ borderColor: 'var(--critical)' }} /> caduta o sosta
+                    <span className="h-2.5 w-2.5 rounded-md border-2" style={{ borderColor: 'var(--critical)' }} /> altra caduta
                   </span>
                 )}
               </p>

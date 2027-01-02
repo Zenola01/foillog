@@ -69,9 +69,11 @@ describe('path of a manoeuvre', () => {
   it('leaves out the falls', () => {
     const legs: SimLeg[] = [
       { twa: 140, seconds: 60, kn: 20 },
+      { twa: -150, seconds: 1, kn: 12 },
+      { twa: -150, seconds: 60, kn: 0.5 },
       { twa: -140, seconds: 60, kn: 20 },
     ]
-    const tr = simTrack({ windFrom: WIND, legs, noiseM: 1, seed: 23, turns: { 0: { minKn: 0, seconds: 70 } } })
+    const tr = simTrack({ windFrom: WIND, legs, noiseM: 1, seed: 23, turns: { 0: { minKn: 12, seconds: 4 }, 1: { minKn: 0.5, seconds: 2 }, 2: { minKn: 0.5, seconds: 4 } } })
     const a = analyzeTrack(tr, null, { foilOnKn: 7, windOverride: WIND })
     expect(a.maneuvers[0].fell).toBe(true)
     expect(maneuverDetails(tr, a.maneuvers, WIND)).toEqual([null])
